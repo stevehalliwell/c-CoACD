@@ -13,7 +13,9 @@ Windows x64, Ryzen 5 7600, Zig 0.17 `fast` native. Serial ABBA on cube, L-prism,
 - Torus: cold `463 → 461 ms`; warm scored cuts `60.6 → 58.8 ms`.
 - Spot holdout: cold `2,456 → 2,453 ms`; warm scored cuts `500 → 488 ms`.
 
-Cold changes on the expensive fixtures overlap observed variation. No general end-to-end speedup claimed. Static and shared C99 tests passed. Checkpoint the bounded buffers; repaired-input comparisons are pending. Raw local reports: `build/bench/perf/nn-storage/`.
+Both public PaMO derivatives also matched exact hull bytes. Their single candidate samples do not establish a gain: Voron `5,449 → 5,342 ms` cold; Menger `49,836 → 49,754 ms` cold. The three unchanged Menger cold samples spanned `47,777–59,263 ms`.
+
+Cold changes on the expensive fixtures overlap observed variation. No general end-to-end speedup claimed. Static and shared C99 tests passed. Checkpoint the bounded buffers; private repaired-input comparisons are pending. Raw local reports: `build/bench/perf/nn-storage/`.
 
 ## Next isolated work removal
 

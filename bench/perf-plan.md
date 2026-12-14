@@ -19,6 +19,7 @@ Target: 100× where measurements support it. Measure cold solves, warm scored-cu
 - Public smoke range: generated controls and 3,712–8,432-triangle teapot fixtures. Private and heavier mesh distributions are not yet measured. Reject non-manifold input before timing; record timeouts, capacity errors, and other failures separately.
 - [First profile](results.md): clipping, scoring, and convex-hull construction dominated cold solves. Warm path spent most time in finalization, chiefly Hausdorff scoring. Inspect counts and access patterns before picking new data layouts. No speedup expected or claimed from dead-code deletion alone.
 - Assumption: repeated queries usually change threshold and output caps, not geometry or search configuration. Check real usage before trading memory for more retained state.
+- Budget by mode. Repaired Voron baseline needs about `54 ms` cold for 100×, versus `107 ms` median standalone preparation with the same normalization and manifold check. Solver-only changes cannot meet that cold target if these costs stay unchanged. Prepared and warm targets exclude preparation, not finalization. Report improvements against their own baselines.
 
 ## First verified slice
 
