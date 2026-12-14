@@ -80,7 +80,22 @@ Serial unchanged/candidate/replay, 2/3/2 samples. Warm medians in ms: body `1,31
 
 Do not allocate copies of triangulation inputs or the overlap map used by `FaceOverlap`. Borrow the original collections until the helper returns. Exact on the tuning fixtures, Spot, and repaired Voron. Cold medians in ms, baseline / candidate / replay: body `4,306 / 4,367 / 4,337`, lid `1,395 / 1,390 / 1,419`. No measured speedup; keep to remove unnecessary allocations before the arena comparison. Raw local reports: `build/bench/perf/clip-borrow-scratch/`.
 
-## Allocation experiments
+## 11 — Bounded clip arena candidate
 
-- Compare a single resettable clip buffer with the copy-removal build. Measure allocation requests, fallback counts, and backing high-water. Clip results and CDT's internal storage stay outside the buffer.
-- Next MCTS candidates: stop copying rollout meshes and child lists, then test a contiguous node pool reset after each search. Keep mesh ownership and search order explicit.
+Reuse one lazily allocated `1 MiB` buffer per solver worker. Start the bump cursor at zero for each clip. Destroy clip-local containers before reuse. Allocate excess scratch separately and free it before leaving the clip. Clipped meshes and CDT's internal storage stay outside this arena. Reference: fixed caller-buffer and reset in `c-tool-starter/include/base.h`; no source vendored.
+
+Diagnostic build, one cold solve per fixture, exact ordered hull bytes:
+
+- Lid: `1,737` clips, `1,332,612` requests, `172,960 B` backing high-water, no spill.
+- Body: `5,974` clips, `4,505,090` requests, `488,080 B` backing high-water, no spill.
+- Repaired Voron: `1,710` clips, `4,252,159` requests, `1,030,104 B` backing high-water, `4` spill allocations across `4` clips. Peak live spill `68,040 B`.
+- Repaired Menger: `24,318` clips, `41,516,081` requests, `1,048,568 B` backing high-water, `2,265` spill allocations across `41` clips. Peak live spill `434,944 B`.
+
+One backing allocation per cold solve. Counts cover converted clip scratch only, not the whole solver. A forced `128 B` backing kept all generated cold outputs exact, with `470,511` spill allocations and no live spill bytes left at clip exit. Raw local reports: `build/bench/perf/clip-arena-count/`.
+
+Timing without instrumentation: exact on the five tuning fixtures, Spot, and repaired Voron. Two baseline / three candidate / two replay samples. Cold medians in ms: body `5,213 / 4,796 / 4,881`, lid `1,387 / 1,343 / 1,519`. A body replay sample at `4,312 ms` beat two candidate samples. Body warm under this bracket `1,515 / 1,546 / 1,440 ms`. No cold body or warm gain established. Interleave cold samples again before deciding. Raw local reports: `build/bench/perf/clip-arena/`.
+
+## Next allocation checks
+
+- Compare moved rollout meshes and borrowed child lists with the current checkpoint. Separately test contiguous MCTS node storage, reset after each search; keep child insertion order and growth-safe links. Mesh payloads still own their backing.
+- Remove single-neighbor heap query buffers and the cost-matrix copy in finalization. Keep the order of queries and the first-minimum rule.
