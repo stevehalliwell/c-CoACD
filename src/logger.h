@@ -9,6 +9,7 @@
     #define COACD_RUNTIME_FMT(x) x
 #endif
 #else
+#include <atomic>
 #include <iostream>
 #endif
 #include <string_view>
@@ -20,9 +21,12 @@ namespace coacd
         #ifndef DISABLE_SPDLOG
         std::shared_ptr<spdlog::logger> get();
         #else
+        inline std::atomic<bool> quiet{false};
+
         template <typename Arg, typename... Args>
         void doPrint(std::ostream& out, Arg&& arg, Args&&... args)
         {
+            if (quiet.load(std::memory_order_relaxed)) return;
             out << std::forward<Arg>(arg);
             using expander = int[];
             (void)expander{0, (void(out << ',' << std::forward<Args>(args)), 0)...};

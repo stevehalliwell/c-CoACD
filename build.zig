@@ -60,6 +60,32 @@ pub fn build(b: *std.Build) void {
     const shared_check = addC99Check(b, target, optimize, shared, "check_coacd_shared");
     const shared_run = if (windows) runBesideDll(b, shared_check, shared) else b.addRunArtifact(shared_check);
     test_step.dependOn(&shared_run.step);
+
+    const hash = b.addObject(.{
+        .name = "bench-hash",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("bench/hash.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const bench = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+    bench.addObject(hash);
+    configureCore(bench);
+    bench.addCMacro("COACD_STATIC", "1");
+    bench.addCMacro("BENCH_ZIG", b.fmt("\"{s}\"", .{@import("builtin").zig_version_string}));
+    bench.addCMacro("BENCH_OPTIMIZE", b.fmt("\"{s}\"", .{@tagName(optimize)}));
+    bench.addCMacro("BENCH_CPU", b.fmt("\"{s}\"", .{target.result.cpu.model.name}));
+    bench.addIncludePath(b.path("src"));
+    bench.addIncludePath(b.path("public"));
+    bench.addCSourceFiles(.{
+        .files = &.{ "bench/mesh_bench.cpp", "bench/quality.cpp" },
+        .flags = &.{ "-std=c++20", "-fno-fast-math", "-ffp-contract=off" },
+    });
+    bench.linkLibrary(static);
+    const run_bench = b.addRunArtifact(b.addExecutable(.{ .name = "coacd-bench", .root_module = bench }));
+    run_bench.addPassthruArgs();
+    b.step("bench", "Measure decomposition, exact reuse, and hull fit").dependOn(&run_bench.step);
 }
 
 fn libraryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, linkage_macro: []const u8) *std.Build.Module {

@@ -170,6 +170,8 @@ void set_log_level(std::string_view level) {
   } else {
     throw std::runtime_error("invalid log level " + std::string(level));
   }
+#else
+  logger::quiet.store(level == "off", std::memory_order_relaxed);
 #endif
 }
 
