@@ -52,7 +52,12 @@ Identical sequential instrumentation in the pre-optimization and combined builds
 
 The combined warm profile still scored `203` Hausdorff distances on teapot body (`1,352 ms` exclusive) and `17` on repaired Voron (`82 ms`). This is diagnostic, not a speed comparison. Removing search work did not remove finalization scoring. Raw local profiles: `build/bench/perf/profile-unoptimized/` and `profile-combined/`.
 
-## Next checks
+## 05 — KD-tree vector-reference view
 
-- `kdtree-point-view`: let Hausdorff and pair-distance queries borrow existing ordered points instead of allocating and copying them into a second layout. Check cold and warm paths independently.
-- Reuse exact merge-pair scores across repeated finalization. Start with hit-rate measurements on repeated thresholds. Any retained cache needs ordered geometry identity, bounded storage, and separate warm timing. It is not a final-output lookup.
+Borrow existing ordered points instead of copying vectors in Hausdorff and pair-distance queries. Exact on the original fixtures. Reject this form: the body cold candidate took `4,938–5,120 ms`, versus `4,272–4,771 ms` in unchanged brackets. Its warm median also rose (`1,499 ms` vs `1,408` and `1,377 ms`). Removing copies did not pay for this adaptor. Test a span to remove its extra vector reference indirection before abandoning the idea. Raw local reports: `build/bench/perf/kdtree-point-view/`.
+
+## 06 — Diagnostic: merge-score overlap across thresholds
+
+Hash ordered points and triangles of both inputs to each merge score. Keep scoring unchanged. Public fixtures matched frozen hull bytes. Same-threshold replay matched all score inputs. Across fill at `0.08` and warm at `0.12`, the fill contained only `66/203` warm score inputs for the body and `2/17` for Voron. There were no duplicate warm score inputs within either run. This measures eligibility for exact memoization, not elapsed time or cache hits from a shipped implementation.
+
+Do not rely on merge-score memoization alone for changing thresholds. Next diagnostic: simulate lazy merge scoring with the volume score as a lower bound on the existing `max(volume, Hausdorff)` score. Count Hausdorff calls it would avoid given the original winning score at each step. Preserve strict tie order, pair input order through matrix moves, and exact stop scores used by the advertised output range. Do not change the merger until the counts justify it.
