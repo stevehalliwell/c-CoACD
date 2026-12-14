@@ -76,8 +76,11 @@ Use the three normalized components already computed for the plane. `CalFaceNorm
 
 Serial unchanged/candidate/replay, 2/3/2 samples. Warm medians in ms: body `1,312 / 1,192 / 1,343`, lid `337 / 297 / 340`, torus `58.6 / 50.5 / 59.7`, L-prism `27.1 / 23.6 / 27.6`. Every warm candidate sample beat every unchanged sample on those four. Body cold medians `4,065 / 3,982 / 4,169 ms` overlap in the first bracket; do not make a body cold claim. One sample each for Spot and repaired Voron verified exactness, not speed. Raw local reports: `build/bench/perf/hausdorff-normal-reuse/`.
 
+## 10 — Borrow read-only clip scratch
+
+Do not allocate copies of triangulation inputs or the overlap map used by `FaceOverlap`. Borrow the original collections until the helper returns. Exact on the tuning fixtures, Spot, and repaired Voron. Cold medians in ms, baseline / candidate / replay: body `4,306 / 4,367 / 4,337`, lid `1,395 / 1,390 / 1,419`. No measured speedup; keep to remove unnecessary allocations before the arena comparison. Raw local reports: `build/bench/perf/clip-borrow-scratch/`.
+
 ## Allocation experiments
 
-- Remove read-only copies of clip vectors and maps before measuring reusable scratch. They do not need ownership.
 - Compare a single resettable clip buffer with the copy-removal build. Measure allocation requests, fallback counts, and backing high-water. Clip results and CDT's internal storage stay outside the buffer.
 - Next MCTS candidates: stop copying rollout meshes and child lists, then test a contiguous node pool reset after each search. Keep mesh ownership and search order explicit.

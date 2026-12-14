@@ -9,8 +9,6 @@ using std::endl;
 namespace coacd
 {
     bool Clip(const Model &mesh, Model &pos, Model &neg, Plane &plane, double &cut_area, bool foo = false);
-    bool CreatePlaneRotationMatrix(vector<vec3d> &border, vector<pair<int, int>> border_edges, vec3d &T, double R[3][3], Plane &plane);
-    short Triangulation(vector<vec3d> &border, vector<pair<int, int>> border_edges, vector<vec3i> &border_triangles, Plane &plane);
 
     inline void addPoint(map<int, int> &vertex_map, vector<vec3d> &border, vec3d pt, int id, int &idx)
     {
@@ -66,7 +64,7 @@ namespace coacd
         }
     }
 
-    inline bool FaceOverlap(map<int, bool> overlap_map, vec3i triangle)
+    inline bool FaceOverlap(const map<int, bool> &overlap_map, vec3i triangle)
     {
         int idx0 = triangle[0], idx1 = triangle[1], idx2 = triangle[2];
         if (overlap_map.find(idx0) == overlap_map.end() && overlap_map.find(idx1) == overlap_map.end() &&

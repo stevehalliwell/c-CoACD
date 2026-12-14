@@ -5,7 +5,7 @@
 
 namespace coacd
 {
-    bool CreatePlaneRotationMatrix(vector<vec3d> &border, vector<pair<int, int>> border_edges, vec3d &T, double R[3][3], Plane &plane)
+    static bool CreatePlaneRotationMatrix(const vector<vec3d> &border, vec3d &T, double R[3][3], Plane &plane)
     {
         int idx0 = 0;
         int idx1;
@@ -94,12 +94,12 @@ namespace coacd
         return true;
     }
 
-    short Triangulation(vector<vec3d> &border, vector<pair<int, int>> border_edges, vector<vec3i> &border_triangles, Plane &plane)
+    static short Triangulation(vector<vec3d> &border, const vector<pair<int, int>> &border_edges, vector<vec3i> &border_triangles, Plane &plane)
     {
         double R[3][3];
         vec3d T;
 
-        bool flag = CreatePlaneRotationMatrix(border, border_edges, T, R, plane);
+        bool flag = CreatePlaneRotationMatrix(border, T, R, plane);
         if (!flag)
             return 1;
 
@@ -179,7 +179,8 @@ namespace coacd
         return 0;
     }
 
-    void RemoveOutlierTriangles(vector<vec3d> border, vector<vec3d> overlap, vector<pair<int, int>> border_edges, vector<vec3i> border_triangles, int oriN,
+    static void RemoveOutlierTriangles(const vector<vec3d> &border, const vector<vec3d> &overlap,
+                                       const vector<pair<int, int>> &border_edges, const vector<vec3i> &border_triangles, int oriN,
                                 map<int, int> &vertex_map, vector<vec3d> &final_border, vector<vec3i> &final_triangles)
     {
         deque<pair<int, int>> BFS_edges(border_edges.begin(), border_edges.end());
