@@ -1,8 +1,7 @@
 outputs/*
 build/*
-dist/*
-wheelhouse/*
-coacd.egg-info/*
+/.zig-cache/
+/zig-out/
 *obj
 *wrl
 *ply

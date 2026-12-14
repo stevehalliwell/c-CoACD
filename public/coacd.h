@@ -4,20 +4,9 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "coacd_export.h"
 
 namespace coacd {
-
-#if defined(_WIN32)
-#if defined(COACD_STATIC)
-#define COACD_API
-#elif defined(_coacd_EXPORTS)
-#define COACD_API __declspec(dllexport)
-#else
-#define COACD_API __declspec(dllimport)
-#endif
-#else
-#define COACD_API
-#endif
 
 struct Mesh {
   std::vector<std::array<double, 3>> vertices;
