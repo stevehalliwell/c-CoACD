@@ -14,6 +14,7 @@
 #include <regex>
 
 #include "shape.h"
+#include "../public/coacd.h"
 
 namespace coacd
 {
@@ -45,6 +46,7 @@ namespace coacd
     /////////////// MCTS Config ///////////////
     int mcts_iteration;
     int mcts_max_depth;
+    unsigned cut_axes = CutAuto;
 
     Params()
     {

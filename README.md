@@ -1,4 +1,7 @@
 # Approximate Convex Decomposition for 3D Meshes with Collision-Aware Concavity and Tree Search [SIGGRAPH2022]
+
+This is a fork of [SarahWeiii/CoACD](https://github.com/SarahWeiii/CoACD) for interactive convex decomposition in the Workbench. We’re adding optional cut-axis restrictions, reusable mesh preparation, and exact reuse of scored cuts across searches. We’re also tracking the threshold, hull limit, and vertex limit ranges that produce identical ordered hull output, so the Workbench can reuse results as users adjust sliders.
+
  [\[project\]](https://colin97.github.io/CoACD/) [\[paper\]](https://arxiv.org/pdf/2205.02961.pdf) [\[video\]](https://www.youtube.com/watch?v=r12O0z0723s)
 
  [![Build](https://github.com/SarahWeiii/CoACD/actions/workflows/build.yml/badge.svg)](https://github.com/SarahWeiii/CoACD/actions/workflows/build.yml)

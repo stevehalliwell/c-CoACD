@@ -24,6 +24,39 @@ struct Mesh {
   std::vector<std::array<int, 3>> indices;
 };
 
+// Workbench-only cache boundary before PCA and threshold-dependent search.
+struct PreparedMesh {
+  Mesh mesh;
+  std::array<double, 6> asset_bounds;
+  std::array<double, 6> search_bounds;
+};
+COACD_API PreparedMesh PrepareMesh(Mesh const &input, std::string preprocess, int prep_resolution);
+
+// Part IDs are stable within one prepared mesh and one set of search settings.
+inline constexpr int CutCacheLimit = 4096;
+struct CachedCut {
+  enum State : uint32_t { Unscored, Scored, NoCut, Split };
+  State state = Unscored;
+  double score = 0;
+  std::array<double, 4> plane{};
+  bool three_points = false;
+  std::array<std::array<double, 3>, 3> plane_points{};
+  std::array<int, 2> children{-1, -1};
+};
+// A conservative rectangular subset of settings that take the same geometry branches.
+struct OutputRange {
+  double threshold_begin = 0, threshold_end = 2; // [begin, end), normalized.
+  int hull_min = 1, hull_max = INT32_MAX, vertex_min = 4, vertex_max = INT32_MAX;
+};
+struct CutCache {
+  std::vector<CachedCut> nodes;
+  OutputRange output;
+  uint32_t searched = 0, reused = 0, partition_ms = 0, finalize_ms = 0;
+};
+
+// Workbench cut-plane normal mask. Auto preserves the upstream search order.
+enum CutAxis : unsigned { CutX = 1, CutY = 2, CutZ = 4, CutAuto = CutX | CutY | CutZ };
+
 COACD_API std::vector<Mesh> CoACD(Mesh const &input, double threshold = 0.05,
                         int max_convex_hull = -1, std::string preprocess = "auto",
                         int prep_resolution = 50, int sample_resolution = 2000,
@@ -32,7 +65,8 @@ COACD_API std::vector<Mesh> CoACD(Mesh const &input, double threshold = 0.05,
                         bool merge = true, bool decimate = false, int max_ch_vertex = 256,
                         bool extrude = false, double extrude_margin = 0.01,
                         std::string apx_mode = "ch", unsigned int seed = 0,
-                        bool real_metric = false);
+                        bool real_metric = false, unsigned cut_axes = CutAuto,
+                        PreparedMesh const *prepared = nullptr, CutCache *cuts = nullptr);
 COACD_API void set_log_level(std::string_view level);
 
 } // namespace coacd

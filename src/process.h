@@ -23,15 +23,17 @@
 
 namespace coacd
 {
+  struct CutCache;
   extern thread_local std::mt19937 random_engine;
 
   void DecimateCH(Model &ch, int tgt_pts, std::string apx_mode);
   void DecimateConvexHulls(vector<Model> &cvxs, Params &params);
   void MergeCH(Model &ch1, Model &ch2, Model &ch, Params &params);
-  double MergeConvexHulls(Model &m, vector<Model> &meshs, vector<Model> &cvxs, Params &params, double epsilon = 0.02, double threshold = 0.01);
+  struct OutputRange;
+  double MergeConvexHulls(Model &m, vector<Model> &meshs, vector<Model> &cvxs, Params &params, double epsilon = 0.02, double threshold = 0.01, OutputRange *output = nullptr);
   void ExtrudeCH(Model &ch, Plane overlap_plane, Params &params, double margin = 0.01);
   void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, double eps = 1e-4);
-      vector<Model> Compute(Model &mesh, Params &params);
+      vector<Model> Compute(Model &mesh, Params &params, CutCache *cuts);
   bool IsManifold(Model &input);
 
   inline void addNeighbor(map<pair<int, int>, pair<int, int>> &edge_map, pair<int, int> &edge, vector<int> &neighbors, int idx)

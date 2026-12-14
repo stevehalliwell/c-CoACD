@@ -9,7 +9,7 @@ namespace coacd
         params = _params;
         current_mesh = mesh;
         next_choice = 0;
-        ComputeAxesAlignedClippingPlanes(mesh, params.mcts_nodes, available_moves, true);
+        ComputeAxesAlignedClippingPlanes(mesh, params.mcts_nodes, available_moves, params.cut_axes, true);
     }
     Part Part::operator=(const Part &_part)
     {
@@ -606,25 +606,20 @@ namespace coacd
             throw runtime_error("RefineMCTS Error!");
     }
 
-    void ComputeAxesAlignedClippingPlanes(Model &m, const int mcts_nodes, vector<Plane> &planes, bool shuffle)
+    void ComputeAxesAlignedClippingPlanes(Model &m, int mcts_nodes, vector<Plane> &planes, unsigned cut_axes, bool shuffle)
     {
-        double *bbox = m.GetBBox();
-        double interval;
-        double eps = 1e-6;
-        interval = max(0.01, abs(bbox[0] - bbox[1]) / ((double)mcts_nodes + 1));
-        for (double i = bbox[0] + max(0.015, interval); i <= bbox[1] - max(0.015, interval) + eps; i += interval)
+        const double *bbox = m.GetBBox();
+        const CutAxis axes[] = {CutX, CutY, CutZ};
+        for (int axis = 0; axis < 3; ++axis)
         {
-            planes.push_back(Plane(1.0, 0.0, 0.0, -i));
-        }
-        interval = max(0.01, abs(bbox[2] - bbox[3]) / ((double)mcts_nodes + 1));
-        for (double i = bbox[2] + max(0.015, interval); i <= bbox[3] - max(0.015, interval) + eps; i += interval)
-        {
-            planes.push_back(Plane(0.0, 1.0, 0.0, -i));
-        }
-        interval = max(0.01, abs(bbox[4] - bbox[5]) / ((double)mcts_nodes + 1));
-        for (double i = bbox[4] + max(0.015, interval); i <= bbox[5] - max(0.015, interval) + eps; i += interval)
-        {
-            planes.push_back(Plane(0.0, 0.0, 1.0, -i));
+            if (!(cut_axes & axes[axis])) continue;
+            const double lower = bbox[2 * axis], upper = bbox[2 * axis + 1];
+            const double interval = max(0.01, abs(lower - upper) / (double(mcts_nodes) + 1));
+            const double inset = max(0.015, interval);
+            for (double i = lower + inset; i <= upper - inset + 1e-6; i += interval)
+            {
+                planes.emplace_back(axis == 0 ? 1.0 : 0.0, axis == 1 ? 1.0 : 0.0, axis == 2 ? 1.0 : 0.0, -i);
+            }
         }
 
         if (shuffle)
@@ -718,7 +713,7 @@ namespace coacd
             vector<Plane> planes;
             Plane bestplane;
             double bestcost, cut_area;
-            ComputeAxesAlignedClippingPlanes(current_state.current_parts[current_state.worst_part_idx].current_mesh, MCTS_RANDOM_CUT, planes);
+            ComputeAxesAlignedClippingPlanes(current_state.current_parts[current_state.worst_part_idx].current_mesh, MCTS_RANDOM_CUT, planes, params.cut_axes);
             if ((int)planes.size() == 0)
             {
                 break;
