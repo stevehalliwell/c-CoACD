@@ -34,9 +34,9 @@ Public holdout: Spot (5,856 triangles) passed manifold qualification, both probe
 
 Private Workbench qualification and derivative checks stay local. See [private staging](README.md#private-workbench-fixtures).
 
-Run holdout fixtures before keeping a candidate. Log change, exact/equivalent result, sample timings, memory cost, and keep/revert decision.
+Run holdout fixtures before keeping a candidate. See the [experiment log](perf-experiments.md) for changes, exact/equivalent results, sample timings, memory cost, and keep/revert decisions.
 
-First candidates after baselining: MCTS computes and copies mesh/hull metrics that the current reward does not read; trace their side effects before removing them. Hausdorff scoring allocates two 10-entry buffers per sample query. Merge selection copies its cost vector before scanning it. Measure these independently before changing containers or adding SIMD.
+First candidates: remove Hausdorff query buffer allocations, unused MCTS initial-mesh metrics and hulls, and an unused mesh copy in `Clip`. Merge selection also copies its cost vector before scanning it. Measure changes independently before changing data layout or adding SIMD.
 
 ## Reference
 

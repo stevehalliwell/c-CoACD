@@ -168,15 +168,14 @@ namespace coacd
         indexA.buildIndex();
         indexB.buildIndex();
 
+        constexpr size_t neighbor_count = 10;
         for (int i = 0; i < nB; i++)
         {
-            size_t num_results = 10;
             double query_pt[3] = {XB[i][0], XB[i][1], XB[i][2]};
+            size_t ret_index[neighbor_count]{};
+            double out_dist_sqr[neighbor_count]{};
 
-            std::vector<size_t> ret_index(num_results);
-            std::vector<double> out_dist_sqr(num_results);
-
-            num_results = indexA.knnSearch(&query_pt[0], num_results, &ret_index[0], &out_dist_sqr[0]);
+            const size_t num_results = indexA.knnSearch(query_pt, neighbor_count, ret_index, out_dist_sqr);
 
             double cmin = INF;
             for (int j = 0; j < (int)num_results; j++)
@@ -198,14 +197,11 @@ namespace coacd
 
         for (int i = 0; i < nA; i++)
         {
-            size_t num_results = 10;
-
             double query_pt[3] = {XA[i][0], XA[i][1], XA[i][2]};
+            size_t ret_index[neighbor_count]{};
+            double out_dist_sqr[neighbor_count]{};
 
-            std::vector<size_t> ret_index(num_results);
-            std::vector<double> out_dist_sqr(num_results);
-
-            num_results = indexB.knnSearch(&query_pt[0], num_results, &ret_index[0], &out_dist_sqr[0]);
+            const size_t num_results = indexB.knnSearch(query_pt, neighbor_count, ret_index, out_dist_sqr);
 
             double cmin = INF;
             for (int j = 0; j < (int)num_results; j++)
