@@ -97,7 +97,7 @@ namespace coacd
 
         // judge if the projected point is within the triangle
         // we calculate the cross product of each edge and the line with the point, to see if the results are all along the normal direction
-        vec3d normal = CalFaceNormal(tri_pt0, tri_pt1, tri_pt2);
+        const vec3d normal{a, b, c};
         vec3d AB, BC, CA, AP, BP, CP;
         AB[0] = tri_pt1[0] - tri_pt0[0];
         AB[1] = tri_pt1[1] - tri_pt0[1];

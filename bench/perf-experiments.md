@@ -66,7 +66,18 @@ Do not rely on merge-score memoization alone for changing thresholds.
 
 Simulate delaying Hausdorff until the existing volume score, a lower bound on `max(volume, Hausdorff)`, can beat the true minimum. Preserve exact winning and stop scores. The diagnostic did not bypass work and both public fixtures stayed exact. It would reduce warm merge scoring on the body from `203` to `200` calls and leave Voron at `17`. Fill would go from `378` to `374` on the body and stay at `42` on Voron. Too little avoided work to justify changing the merger.
 
-## Next checks
+## 08 — Rejected: per-plane vertex sides
 
-- `clip-plane-sides`: classify each input vertex once per plane rather than repeating the same calculation at every incident triangle. Do not change coplanar face handling or output order.
-- Warm finalization still needs a more selective way to reduce Hausdorff cost. Measure point-to-triangle substeps with fixed outputs before changing arithmetic or batching queries.
+Classify each vertex once per cut, then load its side at each incident triangle. Keep coplanar face handling and traversal order. Exact with the native benchmark and Spot holdout. Three cold samples per batch: lid `1,305 / 1,301 / 1,293 ms`, body `3,984 / 3,987 / 3,940 ms`, repaired Voron `3,293 / 3,251 / 3,236 ms` (baseline / candidate / replay). Candidate did not beat the unchanged brackets. Do not add the side array. Raw local reports: `build/bench/perf/clip-plane-sides/`.
+
+## 09 — Reuse the point-to-triangle plane normal
+
+Use the three normalized components already computed for the plane. `CalFaceNormal` recomputed the same cross product and normalization. Do not change projection, direction tests, or ties. Exact on the five tuning fixtures, Spot, and repaired Voron.
+
+Serial unchanged/candidate/replay, 2/3/2 samples. Warm medians in ms: body `1,312 / 1,192 / 1,343`, lid `337 / 297 / 340`, torus `58.6 / 50.5 / 59.7`, L-prism `27.1 / 23.6 / 27.6`. Every warm candidate sample beat every unchanged sample on those four. Body cold medians `4,065 / 3,982 / 4,169 ms` overlap in the first bracket; do not make a body cold claim. One sample each for Spot and repaired Voron verified exactness, not speed. Raw local reports: `build/bench/perf/hausdorff-normal-reuse/`.
+
+## Allocation experiments
+
+- Remove read-only copies of clip vectors and maps before measuring reusable scratch. They do not need ownership.
+- Compare a single resettable clip buffer with the copy-removal build. Measure allocation requests, fallback counts, and backing high-water. Clip results and CDT's internal storage stay outside the buffer.
+- Next MCTS candidates: stop copying rollout meshes and child lists, then test a contiguous node pool reset after each search. Keep mesh ownership and search order explicit.
