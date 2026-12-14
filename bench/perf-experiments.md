@@ -33,8 +33,10 @@ All candidate samples were faster than the fastest unchanged sample for that fix
 
 Isolated removal from the same baseline, same checks. Ordered bytes exact. Cold candidate medians: lid `1,704 ms`, body `5,052 ms`, Voron `4,501 ms`. All within unchanged sample ranges. No speedup claim; removal is cleanup only. Raw local reports: `build/bench/perf/clip-dead-copy/`.
 
-## Next isolated work removal
+## 04 — Reuse the winning MCTS rollout split
 
-`mcts-winning-split`: retain the winning split meshes and scores from rollout selection. Do not clip, build hulls, or score that plane again. Keep strict first-minimum tie order and RNG calls. A nonempty candidate set with no usable cut takes the existing failure path instead of reading an uninitialized plane.
+Retain the winning split meshes and scores. Do not clip, build hulls, or score that plane again. Keep strict first-minimum tie order and RNG calls. A nonempty candidate set with no usable cut takes the existing failure path instead of reading an uninitialized plane.
 
-Reprofile after keeping changes, before layout or SIMD. Another lead: reuse exact merge-pair scores across repeated finalization. This needs ordered geometry identity, bounded cache storage, and separate warm timing. It is not a final-output lookup.
+Isolated from experiments 01–03. Same baseline brackets as experiments 02–03. Three cold runs: lid `1,569 ms` (6.3% lower), body `4,724 ms` (7.2% lower), Voron `4,201 ms` (6.0% lower). All candidate samples beat the fastest unchanged sample for that fixture. Ordered hull bytes exact on these fixtures, generated controls and Spot. Generated controls and Spot also matched prepared, fresh and warm modes. Keep. The combined gain is not the sum of isolated results; test the combined build separately. Raw local reports: `build/bench/perf/mcts-winning-split/`.
+
+Reprofile the combined code before layout or SIMD. Another lead: reuse exact merge-pair scores across repeated finalization. This needs ordered geometry identity, bounded cache storage, and separate warm timing. It is not a final-output lookup.

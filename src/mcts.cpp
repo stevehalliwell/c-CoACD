@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <utility>
 #include "mcts.h"
 #include "process.h"
 
@@ -540,41 +541,35 @@ namespace coacd
         }
     }
 
-    bool ComputeBestRvClippingPlane(Model &m, Params &params, vector<Plane> &planes, Plane &bestplane, double &bestcost)
+    struct RolloutSplit
     {
-        if ((int)planes.size() == 0)
-            return false;
-        double H_min = INF;
-        double cut_area;
-        bool flag;
-        for (int i = 0; i < (int)planes.size(); i++)
+        Plane plane;
+        Model pos, neg;
+        double cost_pos, cost_neg;
+    };
+
+    static bool FindRolloutSplit(const Model &mesh, const Params &params, vector<Plane> &planes, RolloutSplit &best)
+    {
+        double best_cost = INF;
+        for (auto &plane : planes)
         {
             Model pos, neg, posCH, negCH;
+            double cut_area;
+            if (!Clip(mesh, pos, neg, plane, cut_area) || pos.points.empty() || neg.points.empty())
+                continue;
 
-            flag = Clip(m, pos, neg, planes[i], cut_area);
-            double H;
-            if (!flag)
-                H = INF;
-            else
+            pos.ComputeAPX(posCH);
+            neg.ComputeAPX(negCH);
+            const double cost_pos = ComputeRv(pos, posCH, params.rv_k);
+            const double cost_neg = ComputeRv(neg, negCH, params.rv_k);
+            const double cost = max(cost_pos, cost_neg);
+            if (cost < best_cost)
             {
-                if (pos.points.size() <= 0 || neg.points.size() <= 0)
-                    continue;
-
-                pos.ComputeAPX(posCH);
-                neg.ComputeAPX(negCH);
-
-                H = ComputeTotalRv(m, pos, posCH, neg, negCH, params.rv_k, planes[i]);
-            }
-
-            if (H < H_min)
-            {
-                H_min = H;
-                bestplane = planes[i];
-                bestcost = H;
+                best_cost = cost;
+                best = {plane, std::move(pos), std::move(neg), cost_pos, cost_neg};
             }
         }
-
-        return true;
+        return best_cost < INF;
     }
 
     Node *tree_policy(Node *node, double initial_cost, bool &flag)
@@ -605,20 +600,15 @@ namespace coacd
         while (current_state.is_terminal() == false)
         {
             vector<Plane> planes;
-            Plane bestplane;
-            double bestcost, cut_area;
-            ComputeAxesAlignedClippingPlanes(current_state.current_parts[current_state.worst_part_idx].current_mesh, MCTS_RANDOM_CUT, planes, params.cut_axes);
-            if ((int)planes.size() == 0)
-            {
+            Model &mesh = current_state.current_parts[current_state.worst_part_idx].current_mesh;
+            ComputeAxesAlignedClippingPlanes(mesh, MCTS_RANDOM_CUT, planes, params.cut_axes);
+            if (planes.empty())
                 break;
-            }
-            ComputeBestRvClippingPlane(current_state.current_parts[current_state.worst_part_idx].current_mesh, params, planes, bestplane, bestcost);
 
-            Model pos, neg, posCH, negCH;
-            bool clipf = Clip(current_state.current_parts[current_state.worst_part_idx].current_mesh, pos, neg, bestplane, cut_area);
-            if (!clipf)
+            RolloutSplit split;
+            if (!FindRolloutSplit(mesh, params, planes, split))
                 throw runtime_error("Wrong MCTS clip proposal!");
-            current_path.push_back(bestplane);
+            current_path.push_back(split.plane);
             vector<double> _current_costs;
             vector<Part> _current_parts;
             for (int i = 0; i < (int)current_state.current_parts.size(); i++)
@@ -629,17 +619,12 @@ namespace coacd
                     _current_parts.push_back(current_state.current_parts[i]);
                 }
             }
-            pos.ComputeAPX(posCH);
-            neg.ComputeAPX(negCH);
-            double cost_pos = ComputeRv(pos, posCH, params.rv_k);
-            double cost_neg = ComputeRv(neg, negCH, params.rv_k);
-
-            Part part_pos(params, pos);
-            Part part_neg(params, neg);
+            Part part_pos(params, split.pos);
+            Part part_neg(params, split.neg);
             _current_parts.push_back(part_pos);
             _current_parts.push_back(part_neg);
-            _current_costs.push_back(cost_pos);
-            _current_costs.push_back(cost_neg);
+            _current_costs.push_back(split.cost_pos);
+            _current_costs.push_back(split.cost_neg);
 
             current_state.current_costs = _current_costs;
             current_state.current_parts = _current_parts;

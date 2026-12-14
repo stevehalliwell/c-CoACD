@@ -65,14 +65,6 @@ namespace coacd
     return h;
   }
 
-  double ComputeTotalRv(Model &mesh, Model &volume1, Model &volumeCH1, Model &volume2, Model &volumeCH2, double k, Plane &plane, double epsilon)
-  {
-    double h_pos = ComputeRv(volume1, volumeCH1, k, epsilon);
-    double h_neg = ComputeRv(volume2, volumeCH2, k, epsilon);
-
-    return max(h_pos, h_neg);
-  }
-
   double ComputeHCost(Model &tmesh1, Model &tmesh2, double k, unsigned int resolution, unsigned int seed, double epsilon, bool flag)
   {
     double h1 = ComputeRv(tmesh1, tmesh2, k, epsilon);
