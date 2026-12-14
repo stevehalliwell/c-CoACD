@@ -43,8 +43,16 @@ Isolated from experiments 01–03. Same baseline brackets as experiments 02–03
 
 Static and shared C99 tests passed. Ordered hull bytes match on the six original fixtures and all repaired timing inputs. Three cold runs per case: lid `1,664 ms`, body `5,089 ms`, Voron `4,249 ms`. Compared with experiment 02's unchanged medians, that is 0.6%, 0.0%, and 4.9% lower. The isolated gains did not add up in this batch. The later public repaired run had `3,677 ms` cold on Voron and `44,049 ms` cold on Menger, one sample each. Repeat against an interleaved baseline before claiming a combined gain.
 
+## Combined profile
+
+Identical sequential instrumentation in the pre-optimization and combined builds. Teapot body and repaired Voron matched ordered bytes against frozen references. Cold call counts, before and after:
+
+- Teapot body: clip `6,901 → 5,974`; hull builds `16,611 → 12,215`; Hausdorff unchanged at `266`.
+- Repaired Voron: clip `1,971 → 1,710`; hull builds `4,717 → 3,457`; Hausdorff unchanged at `36`.
+
+The combined warm profile still scored `203` Hausdorff distances on teapot body (`1,352 ms` exclusive) and `17` on repaired Voron (`82 ms`). This is diagnostic, not a speed comparison. Removing search work did not remove finalization scoring. Raw local profiles: `build/bench/perf/profile-unoptimized/` and `profile-combined/`.
+
 ## Next checks
 
-- Compare scoped profiles of the unchanged and combined builds; check exact bytes and clip/hull call counts before attributing wall-time changes. Instrumented wall times are diagnostic only.
 - `kdtree-point-view`: let Hausdorff and pair-distance queries borrow existing ordered points instead of allocating and copying them into a second layout. Check cold and warm paths independently.
 - Reuse exact merge-pair scores across repeated finalization. Start with hit-rate measurements on repeated thresholds. Any retained cache needs ordered geometry identity, bounded storage, and separate warm timing. It is not a final-output lookup.
