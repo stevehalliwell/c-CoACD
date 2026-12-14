@@ -1,0 +1,14 @@
+{
+  "cases": [
+    {
+      "id": "voron-frame-pamo-s123-r1",
+      "obj": "../build/pamo-setup/public/voron-drive-frame-weld-pamo-s123-r1.obj",
+      "sha256": "580fddb01a3610191aecab1ce8af37e52f3a16dfe0cd14529df55df2035d0ad7"
+    },
+    {
+      "id": "menger-3-pamo-s1-g64",
+      "obj": "../build/pamo-setup/public/menger-3-pamo-s1-g64.obj",
+      "sha256": "852bc8c27cfb30a20c65e49f766dcc66163fd0a206fc23d1ca548cd8ba1d38c3"
+    }
+  ]
+}

@@ -6,7 +6,7 @@ import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 
-const usage = `Usage: node scripts/run-bench-corpus.mjs EXE MANIFEST OUTPUT [--repeat N] [--timeout SECONDS] [--reference DIR]
+const usage = `Usage: node scripts/run-bench-corpus.mjs EXE MANIFEST OUTPUT [--repeat N] [--timeout SECONDS] [--reference DIR] [--cold-only]
 Manifest: {"cases":[{"id":"mesh-id","obj":"mesh.obj","sha256":"64 hex digits",
                     "probes":[["opening","clear",0,0,0,1,0,0]]}]}
 OBJ paths are relative to the manifest. Probes are optional. Output directory must not exist.
@@ -36,14 +36,17 @@ function run(exe, args, out, err, timeout) {
 
 async function main(argv) {
     if (argv.length === 1 && argv[0] === '--help') { console.log(usage); return; }
-    requireThat(argv.length >= 3 && argv.length % 2 === 1, usage);
+    requireThat(argv.length >= 3, usage);
     const [exe, recipe, output] = argv.slice(0, 3).map(path => resolve(path));
-    let repeat = 3, timeout = 120, reference;
-    for (let i = 3; i < argv.length; i += 2) {
-        const value = argv[i + 1];
-        if (argv[i] === '--repeat') repeat = Number(value);
-        else if (argv[i] === '--timeout') timeout = Number(value);
-        else if (argv[i] === '--reference') reference = resolve(value);
+    let repeat = 3, timeout = 120, reference, coldOnly = false;
+    for (let i = 3; i < argv.length; ++i) {
+        const flag = argv[i];
+        if (flag === '--cold-only') { coldOnly = true; continue; }
+        const value = argv[++i];
+        requireThat(value && !value.startsWith('--'), 'missing option value; see --help');
+        if (flag === '--repeat') repeat = Number(value);
+        else if (flag === '--timeout') timeout = Number(value);
+        else if (flag === '--reference') reference = resolve(value);
         else throw new Error('unknown option; see --help');
     }
     requireThat(Number.isInteger(repeat) && repeat >= 1 && repeat <= 10, '--repeat must be 1..10');
@@ -67,6 +70,7 @@ async function main(argv) {
     const results = [];
     for (const { id, mesh, probes } of verified) {
         const args = ['--no-controls', '--repeat', String(repeat), '--mesh', id, mesh];
+        if (coldOnly) args.push('--cold-only');
         if (reference) args.push('--reference', resolve(reference, `${id}.tsv`));
         for (const p of probes) args.push('--probe', id, ...p.map(String));
         const out = await open(resolve(output, `${id}.tsv`), 'wx');
@@ -80,7 +84,7 @@ async function main(argv) {
         if (status.status === 'complete' && !['baseline', 'exact', 'equivalent'].includes(grade)) status.status = 'invalid_report';
         results.push({ id, grade, ...status });
     }
-    const result = JSON.stringify({ repeat, timeout, cases: results });
+    const result = JSON.stringify({ repeat, timeout, coldOnly, cases: results });
     await writeFile(resolve(output, 'result.json'), `${result}\n`, { encoding: 'utf8', flag: 'wx' });
     console.log(result);
     if (results.some(row => row.status !== 'complete')) process.exitCode = 1;

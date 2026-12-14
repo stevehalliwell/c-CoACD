@@ -51,7 +51,7 @@ Keep `build/bench-private/` local. Do not publish the manifest, raw reports, has
 
 ## Repaired-input timing cohort
 
-Keep repaired assets separate from their originals. See [PaMO results](pamo-evaluation.md) for public IDs, output hashes, and drift. Time manifold-qualified derivatives for baseline coverage; this does not establish collision equivalence with the original. Do not publish ungraded results as collision-quality wins.
+Keep repaired assets separate from their originals. [PaMO corpus manifest](pamo-corpus.json) pins two local public derivatives. Geometry is not bundled; see [PaMO results](pamo-evaluation.md) for provenance and drift. Time only CoACD on saved OBJs, not PaMO. Manifold qualification does not establish collision equivalence with the original. Do not publish ungraded results as collision-quality wins.
 
 ```bash
 node scripts/run-bench-corpus.mjs BENCH_EXE MANIFEST OUTPUT_DIR --repeat 3 --timeout 180
@@ -59,7 +59,7 @@ node scripts/run-bench-corpus.mjs CANDIDATE_EXE MANIFEST COMPARE_DIR --repeat 3 
   --reference OUTPUT_DIR
 ```
 
-`--help` shows manifest format. Pin OBJ bytes with SHA-256 and record probes before comparing variants. Run one process per case, serially. Keep timeouts separate from completed `case` reports. Use new output directories for reruns; keep private manifests and reports under `build/bench-private/`.
+`--help` shows manifest format. Pin OBJ bytes with SHA-256 and record probes before comparing variants. Run one process per case, serially. Keep timeouts separate from completed `case` reports. For expensive cases, add `--cold-only` to either command. It retains exact and quality checks but skips prepared solves, scored-cut timings, and the cache-range check. Use new output directories for reruns; keep private manifests and reports under `build/bench-private/`.
 
 ## Timing and cache scope
 

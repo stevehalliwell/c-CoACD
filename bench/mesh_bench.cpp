@@ -39,13 +39,13 @@ struct Options {
     std::map<std::string,double> max_fit_delta;
     std::vector<std::pair<std::string,std::string>> paths;
     std::map<std::string,std::vector<Probe>> probes;
-    bool controls = true, help = false, qualify_only = false;
+    bool controls = true, help = false, qualify_only = false, cold_only = false;
 };
 
 void help() {
     std::cout << "Usage: zig build bench -- [--repeat 1..10] [--mesh ID FILE.obj]...\n"
                  "                       [--probe ID NAME clear|blocked X0 Y0 Z0 X1 Y1 Z1]...\n"
-                 "                       [--no-controls] [--qualify-only]\n"
+                 "                       [--no-controls] [--qualify-only | --cold-only]\n"
                  "                       [--reference REPORT.tsv] [--max-fit-delta ID FRACTION]...\n"
                  "Writes TSV to stdout. Fit distances use the source AABB diagonal as one unit.\n";
 }
@@ -83,6 +83,7 @@ Options parse_args(int argc, char **argv) {
                 !out.max_fit_delta.emplace(id,tolerance).second) fail("expected one fit delta in [0,1] per mesh ID");
         } else if (key == "--no-controls") out.controls = false;
         else if (key == "--qualify-only") out.qualify_only = true;
+        else if (key == "--cold-only") out.cold_only = true;
         else if (key == "--mesh") {
             const auto id = arg(i);
             const auto path = arg(i);
@@ -108,6 +109,7 @@ Options parse_args(int argc, char **argv) {
     if (out.paths.size() > 16 || (!out.controls && out.paths.empty())) fail("select 1..16 explicit meshes, or keep controls enabled");
     if (!out.max_fit_delta.empty() && out.reference.empty()) fail("max-fit-delta requires a reference");
     if (out.qualify_only && !out.reference.empty()) fail("qualify-only does not compare reference reports");
+    if (out.qualify_only && out.cold_only) fail("qualify-only and cold-only are mutually exclusive");
     std::map<std::string,bool> ids;
     if (out.controls) for (auto id : {"cube","l-prism","torus"}) ids.emplace(id,true);
     for (const auto &[id,path] : out.paths) if (!ids.emplace(id,true).second) fail("duplicate mesh ID");
@@ -365,6 +367,7 @@ bool run_case(const Input &input, const Options &o, const Record *ref) {
         sample("cold",cold_ms);
         if (repeat == 0) { cold_bytes = ordered_bytes(cold); reference_hulls = std::move(cold); }
         else if (ordered_bytes(cold) != cold_bytes) fail("ordered cold hulls differed between repeats");
+        if (o.cold_only) continue;
 
         auto [prep,prep_ms] = timed([&] { return coacd::PrepareMesh(input.mesh,"off",20); });
         sample("prepare",prep_ms);
@@ -390,7 +393,7 @@ bool run_case(const Input &input, const Options &o, const Record *ref) {
             std::cout << "range\t" << input.name << '\t' << other->threshold << '\t' << other->hulls << '\t' << other->vertices << "\texact\n";
         }
     }
-    if (!range_tested) std::cout << "range\t" << input.name << "\t-\t-\t-\tuntested\n";
+    if (!o.cold_only && !range_tested) std::cout << "range\t" << input.name << "\t-\t-\t-\tuntested\n";
     for (auto &[mode, times] : samples) {
         std::ranges::sort(times);
         const double median = (times[times.size()/2]+times[(times.size()-1)/2])*.5;
@@ -432,6 +435,7 @@ int main(int argc, char **argv) {
         coacd::set_log_level("off");
         std::cout << "meta\t" << protocol << '\n';
         std::cout << "build\t" << BENCH_ZIG << '\t' << BENCH_OPTIMIZE << '\t' << BENCH_CPU << '\n';
+        if (options.cold_only) std::cout << "scope\tcold-only\n";
         bench::check_quality_controls();
         check_comparison();
         std::cout << "self-test\tquality-controls\tpass\n";
