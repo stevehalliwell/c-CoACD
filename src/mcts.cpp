@@ -111,13 +111,13 @@ namespace coacd
     {
         return current_parts[worst_part_idx].get_one_move();
     }
-    State State::get_next_state_with_random_choice()
+    State State::get_next_state_with_random_choice(ClipScratch &scratch)
     {
         // choose the mesh with highest score and pick one available move
         Plane cutting_plane = one_move(worst_part_idx);
         Model pos, neg, posCH, negCH;
         double cut_area;
-        bool flag = Clip(current_parts[worst_part_idx].current_mesh, pos, neg, cutting_plane, cut_area);
+        bool flag = Clip(current_parts[worst_part_idx].current_mesh, pos, neg, cutting_plane, cut_area, scratch);
         if (!flag)
         {
             State next_state(params, current_costs, current_parts);
@@ -244,7 +244,7 @@ namespace coacd
         children.push_back(sub_node);
     }
 
-    bool clip_by_path(Model &m, double &final_cost, Params &params, Plane &first_plane, vector<Plane> &best_path)
+    bool clip_by_path(Model &m, double &final_cost, Params &params, Plane &first_plane, vector<Plane> &best_path, ClipScratch &scratch)
     {
         int worst_idx = 0;
         vector<double> scores;
@@ -254,7 +254,7 @@ namespace coacd
         double max_cost;
 
         Model pos, neg, posCH, negCH;
-        flag = Clip(m, pos, neg, first_plane, tmp);
+        flag = Clip(m, pos, neg, first_plane, tmp, scratch);
         if (!flag)
         {
             final_cost = INF;
@@ -279,7 +279,7 @@ namespace coacd
         for (int i = 1; i < N; i++)
         {
             Model _pos, _neg, _posCH, _negCH;
-            flag = Clip(parts[worst_idx], _pos, _neg, best_path[N - 1 - i], tmp);
+            flag = Clip(parts[worst_idx], _pos, _neg, best_path[N - 1 - i], tmp, scratch);
             if (!flag)
             {
                 final_cost = INF;
@@ -326,7 +326,8 @@ namespace coacd
         return true;
     }
 
-    bool TernaryMCTS(Model &m, Params &params, Plane &bestplane, vector<Plane> &best_path, double best_cost, bool mode, double epsilon)
+    bool TernaryMCTS(Model &m, Params &params, Plane &bestplane, vector<Plane> &best_path, double best_cost,
+                     ClipScratch &scratch, bool mode, double epsilon)
     {
         double *bbox = m.GetBBox();
         double interval;
@@ -364,10 +365,10 @@ namespace coacd
                 Plane p1 = Plane(1.0, 0.0, 0.0, -m1), p2 = Plane(1.0, 0.0, 0.0, -m2);
 
                 double E1;
-                flag = clip_by_path(m, E1, params, p1, best_path);
+                flag = clip_by_path(m, E1, params, p1, best_path, scratch);
 
                 double E2;
-                flag = clip_by_path(m, E2, params, p2, best_path);
+                flag = clip_by_path(m, E2, params, p2, best_path, scratch);
 
                 if (E1 < E2)
                 {
@@ -382,7 +383,7 @@ namespace coacd
             }
             Plane tp;
             tp = Plane(1.0, 0.0, 0.0, -res);
-            flag = clip_by_path(m, Hmin, params, tp, best_path);
+            flag = clip_by_path(m, Hmin, params, tp, best_path, scratch);
 
             if (Hmin < best_cost)
                 bestplane = tp;
@@ -422,10 +423,10 @@ namespace coacd
                 Plane p1 = Plane(0.0, 1.0, 0.0, -m1), p2 = Plane(0.0, 1.0, 0.0, -m2);
 
                 double E1;
-                flag = clip_by_path(m, E1, params, p1, best_path);
+                flag = clip_by_path(m, E1, params, p1, best_path, scratch);
 
                 double E2;
-                flag = clip_by_path(m, E2, params, p2, best_path);
+                flag = clip_by_path(m, E2, params, p2, best_path, scratch);
                 if (E1 < E2)
                 {
                     right = m2;
@@ -439,7 +440,7 @@ namespace coacd
             }
             Plane tp;
             tp = Plane(0.0, 1.0, 0.0, -res);
-            flag = clip_by_path(m, Hmin, params, tp, best_path);
+            flag = clip_by_path(m, Hmin, params, tp, best_path, scratch);
 
             if (Hmin < best_cost)
                 bestplane = tp;
@@ -479,10 +480,10 @@ namespace coacd
                 Plane p1 = Plane(0.0, 0.0, 1.0, -m1), p2 = Plane(0.0, 0.0, 1.0, -m2);
 
                 double E1;
-                flag = clip_by_path(m, E1, params, p1, best_path);
+                flag = clip_by_path(m, E1, params, p1, best_path, scratch);
 
                 double E2;
-                flag = clip_by_path(m, E2, params, p2, best_path);
+                flag = clip_by_path(m, E2, params, p2, best_path, scratch);
                 if (E1 < E2)
                 {
                     right = m2;
@@ -496,7 +497,7 @@ namespace coacd
             }
             Plane tp;
             tp = Plane(0.0, 0.0, 1.0, -res);
-            flag = clip_by_path(m, Hmin, params, tp, best_path);
+            flag = clip_by_path(m, Hmin, params, tp, best_path, scratch);
 
             if (Hmin < best_cost)
                 bestplane = tp;
@@ -548,14 +549,14 @@ namespace coacd
         double cost_pos, cost_neg;
     };
 
-    static bool FindRolloutSplit(const Model &mesh, const Params &params, vector<Plane> &planes, RolloutSplit &best)
+    static bool FindRolloutSplit(const Model &mesh, const Params &params, vector<Plane> &planes, RolloutSplit &best, ClipScratch &scratch)
     {
         double best_cost = INF;
         for (auto &plane : planes)
         {
             Model pos, neg, posCH, negCH;
             double cut_area;
-            if (!Clip(mesh, pos, neg, plane, cut_area) || pos.points.empty() || neg.points.empty())
+            if (!Clip(mesh, pos, neg, plane, cut_area, scratch) || pos.points.empty() || neg.points.empty())
                 continue;
 
             pos.ComputeAPX(posCH);
@@ -572,7 +573,7 @@ namespace coacd
         return best_cost < INF;
     }
 
-    Node *tree_policy(Node *node, double initial_cost, bool &flag)
+    Node *tree_policy(Node *node, double initial_cost, bool &flag, ClipScratch &scratch)
     {
         while (node->get_state()->is_terminal() == false)
         {
@@ -582,7 +583,7 @@ namespace coacd
             }
             else
             {
-                Node *sub_node = expand(node);
+                Node *sub_node = expand(node, scratch);
                 return sub_node;
             }
         }
@@ -590,7 +591,7 @@ namespace coacd
         return node;
     }
 
-    double default_policy(Node *node, Params &params, vector<Plane> &current_path) // evaluate the quality until the mesh is all cut MAX_ROUND times
+    double default_policy(Node *node, Params &params, vector<Plane> &current_path, ClipScratch &scratch) // evaluate the quality until the mesh is all cut MAX_ROUND times
     {
         State *original_state = node->get_state();
         State current_state = *original_state;
@@ -606,7 +607,7 @@ namespace coacd
                 break;
 
             RolloutSplit split;
-            if (!FindRolloutSplit(mesh, params, planes, split))
+            if (!FindRolloutSplit(mesh, params, planes, split, scratch))
                 throw runtime_error("Wrong MCTS clip proposal!");
             current_path.push_back(split.plane);
             vector<double> _current_costs;
@@ -641,9 +642,9 @@ namespace coacd
         return current_state.current_cost / params.mcts_max_depth; // mean
     }
 
-    Node *expand(Node *node)
+    Node *expand(Node *node, ClipScratch &scratch)
     {
-        State new_state = node->get_state()->get_next_state_with_random_choice();
+        State new_state = node->get_state()->get_next_state_with_random_choice(scratch);
 
         Node *sub_node = new Node(node->params);
         sub_node->set_state(new_state);
@@ -719,7 +720,7 @@ namespace coacd
         return;
     }
 
-    Node *MonteCarloTreeSearch(Params &params, Node *node, vector<Plane> &best_path)
+    Node *MonteCarloTreeSearch(Params &params, Node *node, vector<Plane> &best_path, ClipScratch &scratch)
     {
         int computation_budget = params.mcts_iteration;
         Model initial_mesh = node->get_state()->current_parts[0].current_mesh, initial_ch;
@@ -731,8 +732,8 @@ namespace coacd
         {
             current_path.clear();
             bool flag = false;
-            Node *expand_node = tree_policy(node, cost, flag);
-            double reward = default_policy(expand_node, params, current_path);
+            Node *expand_node = tree_policy(node, cost, flag, scratch);
+            double reward = default_policy(expand_node, params, current_path, scratch);
             backup(expand_node, reward, current_path, best_path);
         }
         Node *best_next_node = best_child(node, false);

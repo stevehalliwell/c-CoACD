@@ -563,6 +563,9 @@ namespace coacd
         logger::info("# Triangles: {}", mesh.triangles.size());
         logger::info(" - Decomposition (MCTS)");
 
+#if !defined(_OPENMP) && !defined(WITH_STD_THREADS)
+        ClipScratch clip_scratch;
+#endif
         size_t iter = 0;
         while ((int)InputParts.size() > 0)
         {
@@ -578,7 +581,7 @@ namespace coacd
             vector<char> has_pos(num_inputs, 0), has_neg(num_inputs, 0), done(num_inputs, 0);
             vector<char> searched(cuts ? num_inputs : 0), reused(cuts ? num_inputs : 0);
             vector<double> scores(cuts ? num_inputs : 0);
-            auto process_mesh_part = [&](int p) {
+            auto process_mesh_part = [&](int p, ClipScratch &scratch) {
                 double local_cut_area;
                 random_engine.seed(params.seed);
                 if (p % (num_inputs / 10 + 1) == 0)
@@ -636,12 +639,12 @@ namespace coacd
                         Node *node = new Node(params);
                         State state(params, pmesh);
                         node->set_state(state);
-                        Node *best_next_node = MonteCarloTreeSearch(params, node, best_path);
+                        Node *best_next_node = MonteCarloTreeSearch(params, node, best_path, scratch);
                         split = best_next_node != nullptr;
                         if (split)
                         {
                             bestplane = best_next_node->state->current_value.first;
-                            TernaryMCTS(pmesh, params, bestplane, best_path, best_next_node->quality_value);
+                            TernaryMCTS(pmesh, params, bestplane, best_path, best_next_node->quality_value, scratch);
                         }
                         free_tree(node, 0);
                         if (cut && cut->state == CachedCut::Scored)
@@ -667,7 +670,7 @@ namespace coacd
                     return;
                 }
                 Model pos, neg;
-                if (!Clip(pmesh, pos, neg, bestplane, local_cut_area))
+                if (!Clip(pmesh, pos, neg, bestplane, local_cut_area, scratch))
                 {
                     logger::error("Wrong clip proposal!");
                     throw runtime_error("Wrong clip proposal!");
@@ -685,10 +688,12 @@ namespace coacd
             };
 
 #if defined(_OPENMP)
-            #pragma omp parallel for default(none) shared(num_inputs, process_mesh_part)
-            for (int p = 0; p < num_inputs; p++)
+            #pragma omp parallel default(none) shared(num_inputs, process_mesh_part)
             {
-            	process_mesh_part(p);
+                ClipScratch scratch;
+                #pragma omp for
+                for (int p = 0; p < num_inputs; p++)
+                    process_mesh_part(p, scratch);
             }
 #elif defined(WITH_STD_THREADS)
             unsigned int num_threads = std::thread::hardware_concurrency();
@@ -706,10 +711,9 @@ namespace coacd
                     try {
                         int start_idx = t * chunk_size;
                         int end_idx = std::min(start_idx + chunk_size, num_inputs);
+                        ClipScratch scratch;
                         for (int p = start_idx; p < end_idx; ++p)
-                        {
-                            process_mesh_part(p);
-                        }
+                            process_mesh_part(p, scratch);
                     } catch (...) {
                         exceptions[t] = std::current_exception();
                     }
@@ -728,9 +732,7 @@ namespace coacd
             }
 #else
             for (int p = 0; p < num_inputs; p++)
-            {
-            	process_mesh_part(p);
-            }
+                process_mesh_part(p, clip_scratch);
 #endif
             vector<int> next_ids;
             auto child_id = [&](int p, int side) -> int {

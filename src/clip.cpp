@@ -2,10 +2,50 @@
 #include "process.h"
 #include "CDTUtils.h"
 #include "CDT.h"
+#include <cstdint>
+#include <deque>
 
 namespace coacd
 {
-    static bool CreatePlaneRotationMatrix(const vector<vec3d> &border, vec3d &T, double R[3][3], Plane &plane)
+    namespace
+    {
+        // Each Clip owns one bump cursor. Destructors free overflow allocations;
+        // scratch allocations are reclaimed together when the cursor goes away.
+        class ClipArena final : public std::pmr::memory_resource
+        {
+        public:
+            ClipArena(std::byte *buffer, std::size_t capacity) : buffer(buffer), capacity(capacity) {}
+
+        private:
+            void *do_allocate(std::size_t bytes, std::size_t alignment) override
+            {
+                void *start = buffer + used;
+                std::size_t remaining = capacity - used;
+                const std::size_t reserved = bytes == 0 ? 1 : bytes;
+                if (std::align(alignment, reserved, start, remaining))
+                {
+                    used = capacity - remaining + reserved;
+                    return start;
+                }
+                return std::pmr::new_delete_resource()->allocate(bytes, alignment);
+            }
+
+            void do_deallocate(void *ptr, std::size_t bytes, std::size_t alignment) override
+            {
+                const auto offset = reinterpret_cast<std::uintptr_t>(ptr) - reinterpret_cast<std::uintptr_t>(buffer);
+                if (offset >= capacity)
+                    std::pmr::new_delete_resource()->deallocate(ptr, bytes, alignment);
+            }
+
+            bool do_is_equal(const std::pmr::memory_resource &other) const noexcept override { return this == &other; }
+
+            std::byte *const buffer;
+            const std::size_t capacity;
+            std::size_t used = 0;
+        };
+    }
+
+    static bool CreatePlaneRotationMatrix(const std::pmr::vector<vec3d> &border, vec3d &T, double R[3][3], Plane &plane)
     {
         int idx0 = 0;
         int idx1;
@@ -94,7 +134,8 @@ namespace coacd
         return true;
     }
 
-    static short Triangulation(vector<vec3d> &border, const vector<pair<int, int>> &border_edges, vector<vec3i> &border_triangles, Plane &plane)
+    static short Triangulation(std::pmr::vector<vec3d> &border, const std::pmr::vector<pair<int, int>> &border_edges,
+                               std::pmr::vector<vec3i> &border_triangles, Plane &plane, ClipArena &arena)
     {
         double R[3][3];
         vec3d T;
@@ -103,7 +144,7 @@ namespace coacd
         if (!flag)
             return 1;
 
-        vector<array<double, 2>> points, nodes;
+        std::pmr::vector<array<double, 2>> points(&arena);
 
         double x_min = INF, x_max = -INF, y_min = INF, y_max = -INF;
         for (int i = 0; i < (int)border.size(); i++)
@@ -179,19 +220,18 @@ namespace coacd
         return 0;
     }
 
-    static void RemoveOutlierTriangles(const vector<vec3d> &border, const vector<vec3d> &overlap,
-                                       const vector<pair<int, int>> &border_edges, const vector<vec3i> &border_triangles, int oriN,
-                                map<int, int> &vertex_map, vector<vec3d> &final_border, vector<vec3i> &final_triangles)
+    static void RemoveOutlierTriangles(const std::pmr::vector<vec3d> &border, const std::pmr::vector<vec3d> &overlap,
+                                       const std::pmr::vector<pair<int, int>> &border_edges, const std::pmr::vector<vec3i> &border_triangles,
+                                       int oriN, std::pmr::map<int, int> &vertex_map, std::pmr::vector<vec3d> &final_border,
+                                       std::pmr::vector<vec3i> &final_triangles, ClipArena &arena)
     {
-        deque<pair<int, int>> BFS_edges(border_edges.begin(), border_edges.end());
-        map<pair<int, int>, pair<int, int>> edge_map;
-        map<pair<int, int>, bool> border_map;
-        map<pair<int, int>, bool> same_edge_map;
-        map<int, bool> overlap_map;
-        const int v_lenth = (int)border.size();
-        const int f_lenth = (int)border_triangles.size();
-        bool *add_vertex = new bool[v_lenth]();
-        bool *remove_map = new bool[f_lenth]();
+        std::pmr::deque<pair<int, int>> BFS_edges(border_edges.begin(), border_edges.end(), &arena);
+        std::pmr::map<pair<int, int>, pair<int, int>> edge_map(&arena);
+        std::pmr::map<pair<int, int>, bool> border_map(&arena);
+        std::pmr::map<pair<int, int>, bool> same_edge_map(&arena);
+        std::pmr::map<int, bool> overlap_map(&arena);
+        std::pmr::vector<char> add_vertex(border.size(), 0, &arena);
+        std::pmr::vector<char> remove_map(border_triangles.size(), 0, &arena);
 
         for (int i = 0; i < (int)overlap.size(); i++)
             for (int j = 0; j < (int)border.size(); j++)
@@ -393,26 +433,24 @@ namespace coacd
                 vertex_map[i + 1] = ++index;
             }
         }
-        delete[] add_vertex;
-        delete[] remove_map;
     }
 
-    bool Clip(const Model &mesh, Model &pos, Model &neg, Plane &plane, double &cut_area, bool foo)
+    bool Clip(const Model &mesh, Model &pos, Model &neg, Plane &plane, double &cut_area, ClipScratch &scratch)
     {
-        vector<vec3d> border;
-        vector<vec3d> overlap;
-        vector<vec3i> border_triangles, final_triangles;
-        vector<pair<int, int>> border_edges;
-        map<int, int> border_map;
-        vector<vec3d> final_border;
+        if (!scratch.buffer)
+            scratch.buffer = std::make_unique_for_overwrite<std::byte[]>(ClipScratch::Capacity);
+        ClipArena arena(scratch.buffer.get(), ClipScratch::Capacity);
+        std::pmr::vector<vec3d> border(&arena), overlap(&arena), final_border(&arena);
+        std::pmr::vector<vec3i> border_triangles(&arena), final_triangles(&arena);
+        std::pmr::vector<pair<int, int>> border_edges(&arena);
+        std::pmr::map<int, int> border_map(&arena);
 
         const int N = (int)mesh.points.size();
         int idx = 0;
-        vector<bool> pos_map(N);
-        vector<bool> neg_map(N);
+        std::pmr::vector<bool> pos_map(N, false, &arena), neg_map(N, false, &arena);
 
-        map<pair<int, int>, int> edge_map;
-        map<int, int> vertex_map;
+        std::pmr::map<pair<int, int>, int> edge_map(&arena);
+        std::pmr::map<int, int> vertex_map(&arena);
 
         for (int i = 0; i < (int)mesh.triangles.size(); i++)
         {
@@ -792,9 +830,9 @@ namespace coacd
         if (border.size() > 2)
         {
             int oriN = (int)border.size();
-            short flag = Triangulation(border, border_edges, border_triangles, plane);
+            short flag = Triangulation(border, border_edges, border_triangles, plane, arena);
             if (flag == 0)
-                RemoveOutlierTriangles(border, overlap, border_edges, border_triangles, oriN, border_map, final_border, final_triangles);
+                RemoveOutlierTriangles(border, overlap, border_edges, border_triangles, oriN, border_map, final_border, final_triangles, arena);
             else if (flag == 1)
                 final_border = border; // remember to fill final_border with border!
             else
@@ -813,8 +851,7 @@ namespace coacd
         double neg_x_min = INF, neg_x_max = -INF, neg_y_min = INF, neg_y_max = -INF, neg_z_min = INF, neg_z_max = -INF;
 
         int pos_idx = 0, neg_idx = 0;
-        vector<int> pos_proj(N);
-        vector<int> neg_proj(N);
+        std::pmr::vector<int> pos_proj(N, 0, &arena), neg_proj(N, 0, &arena);
         for (int i = 0; i < N; i++)
         {
             if (pos_map[i] == true)

@@ -80,7 +80,7 @@ Serial unchanged/candidate/replay, 2/3/2 samples. Warm medians in ms: body `1,31
 
 Do not allocate copies of triangulation inputs or the overlap map used by `FaceOverlap`. Borrow the original collections until the helper returns. Exact on the tuning fixtures, Spot, and repaired Voron. Cold medians in ms, baseline / candidate / replay: body `4,306 / 4,367 / 4,337`, lid `1,395 / 1,390 / 1,419`. No measured speedup; keep to remove unnecessary allocations before the arena comparison. Raw local reports: `build/bench/perf/clip-borrow-scratch/`.
 
-## 11 — Bounded clip arena candidate
+## 11 — Bounded clip arena
 
 Reuse one lazily allocated `1 MiB` buffer per solver worker. Start the bump cursor at zero for each clip. Destroy clip-local containers before reuse. Allocate excess scratch separately and free it before leaving the clip. Clipped meshes and CDT's internal storage stay outside this arena. Reference: fixed caller-buffer and reset in `c-tool-starter/include/base.h`; no source vendored.
 
@@ -93,9 +93,16 @@ Diagnostic build, one cold solve per fixture, exact ordered hull bytes:
 
 One backing allocation per cold solve. Counts cover converted clip scratch only, not the whole solver. A forced `128 B` backing kept all generated cold outputs exact, with `470,511` spill allocations and no live spill bytes left at clip exit. Raw local reports: `build/bench/perf/clip-arena-count/`.
 
-Timing without instrumentation: exact on the five tuning fixtures, Spot, and repaired Voron. Two baseline / three candidate / two replay samples. Cold medians in ms: body `5,213 / 4,796 / 4,881`, lid `1,387 / 1,343 / 1,519`. A body replay sample at `4,312 ms` beat two candidate samples. Body warm under this bracket `1,515 / 1,546 / 1,440 ms`. No cold body or warm gain established. Interleave cold samples again before deciding. Raw local reports: `build/bench/perf/clip-arena/`.
+Candidate static and shared C99 checks passed (`10/10` build steps). Timing without instrumentation: exact on the five tuning fixtures, Spot, and repaired Voron. Two baseline / three candidate / two replay samples. Cold medians in ms: body `5,213 / 4,796 / 4,881`, lid `1,387 / 1,343 / 1,519`. A body replay sample at `4,312 ms` beat two candidate samples. Body warm under this bracket `1,515 / 1,546 / 1,440 ms`. No cold body or warm gain established in that bracket. Raw local reports: `build/bench/perf/clip-arena/`.
+
+Cold retest (`ABBA BAAB`, four samples per variant) stayed exact. Lid `1,721 → 1,650 ms` (4.1% lower); every candidate sample beat every baseline sample. Body `5,265 → 5,074 ms` and Voron `4,572 → 4,483 ms` have overlapping sample ranges. Keep for the measured reduction in heap traffic and the lid cold gain. Do not attribute a warm gain to the arena.
+
+## 12 — Move MCTS meshes and borrow child lists
+
+Move split meshes into their owning parts. Keep survivor order when updating rollout parts. Borrow child lists and reuse backup-path capacity. This removes copies but still allocates node and mesh backing. The five tuning fixtures, Spot, and repaired Voron matched exact bytes. Cold medians in ms, baseline / candidate / replay: body `4,494 / 4,249 / 4,228`, lid `1,310 / 1,394 / 1,427`. No repeatable cold gain. Keep separate from the node storage change. Raw local reports: `build/bench/perf/mcts-move-storage/`.
 
 ## Next allocation checks
 
-- Compare moved rollout meshes and borrowed child lists with the current checkpoint. Separately test contiguous MCTS node storage, reset after each search; keep child insertion order and growth-safe links. Mesh payloads still own their backing.
-- Remove single-neighbor heap query buffers and the cost-matrix copy in finalization. Keep the order of queries and the first-minimum rule.
+- Test contiguous MCTS node storage reset after each search. Keep child order and growth-safe links. Mesh payloads still own their backing.
+- Remove single-neighbor heap query buffers and the cost-matrix copy in finalization. Keep query order and the first-minimum rule.
+- If the clip arena cuts heap traffic without a wall-time gain, test dense vertex-index arrays and a flat edge map. Preserve border insertion order; map iteration must not decide geometry order. Measure CDT and hull workspace separately.

@@ -68,7 +68,7 @@ namespace coacd
     bool is_terminal();
     double compute_reward();
     Plane one_move(int worst_part_idx);
-    State get_next_state_with_random_choice();
+    State get_next_state_with_random_choice(ClipScratch &scratch);
   };
 
   class Node
@@ -103,14 +103,15 @@ namespace coacd
     void add_child(Node *sub_node);
   };
 
-  Node *tree_policy(Node *node, double initial_cost, bool &flag);
-  double default_policy(Node *node, Params &params, vector<Plane> &current_path);
-  Node *expand(Node *node);
+  Node *tree_policy(Node *node, double initial_cost, bool &flag, ClipScratch &scratch);
+  double default_policy(Node *node, Params &params, vector<Plane> &current_path, ClipScratch &scratch);
+  Node *expand(Node *node, ClipScratch &scratch);
   Node *best_child(Node *node, bool is_exploration, double initial_cost = 0.1);
   void backup(Node *node, double reward, vector<Plane> &current_path, vector<Plane> &best_path);
-  Node *MonteCarloTreeSearch(Params &params, Node *node, vector<Plane> &best_path);
+  Node *MonteCarloTreeSearch(Params &params, Node *node, vector<Plane> &best_path, ClipScratch &scratch);
 
-  bool clip_by_path(Model &m, double &final_cost, Params &params, Plane &first_plane, vector<Plane> &best_path);
-  bool TernaryMCTS(Model &m, Params &params, Plane &bestplane, vector<Plane> &best_path, double best_cost, bool mode = 1, double epsilon = 0.0001);
+  bool clip_by_path(Model &m, double &final_cost, Params &params, Plane &first_plane, vector<Plane> &best_path, ClipScratch &scratch);
+  bool TernaryMCTS(Model &m, Params &params, Plane &bestplane, vector<Plane> &best_path, double best_cost,
+                   ClipScratch &scratch, bool mode = 1, double epsilon = 0.0001);
   void free_tree(Node *root, int idx);
 }
