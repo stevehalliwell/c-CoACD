@@ -103,14 +103,6 @@ namespace coacd
     {
         return current_value;
     }
-    void State::set_current_round(int round)
-    {
-        current_round = round;
-    }
-    int State::get_current_round()
-    {
-        return current_round;
-    }
     bool State::is_terminal()
     {
         if (current_round >= params.mcts_max_depth || (int)current_parts[worst_part_idx].available_moves.size() == 0)
@@ -535,75 +527,6 @@ namespace coacd
         }
 
         return true;
-    }
-    void RefineMCTS(Model &m, Params &params, Plane &bestplane, vector<Plane> &best_path, double best_cost, double epsilon)
-    {
-        double *bbox = m.GetBBox();
-        double downsample;
-        double interval = 0.01;
-        bool flag;
-        if (fabs(bestplane.a - 1.0) < 1e-4)
-        {
-            double left, right;
-            downsample = max(0.01, abs(bbox[0] - bbox[1]) / ((double)params.mcts_nodes + 1));
-            left = max(bbox[0] + interval, -1.0 * bestplane.d - downsample);
-            right = min(bbox[1] - interval, -1.0 * bestplane.d + downsample);
-
-            double min_cost = INF;
-            for (double i = left; i <= right; i += interval)
-            {
-                double E;
-                Plane pl = Plane(1.0, 0.0, 0.0, -i);
-                flag = clip_by_path(m, E, params, pl, best_path);
-                if (E < best_cost && E < min_cost)
-                {
-                    min_cost = E;
-                    bestplane = pl;
-                }
-            }
-        }
-        else if (fabs(bestplane.b - 1.0) < 1e-4)
-        {
-            double left, right;
-            downsample = max(0.01, abs(bbox[2] - bbox[3]) / ((double)params.mcts_nodes + 1));
-            left = max(bbox[2] + interval, -1.0 * bestplane.d - downsample);
-            right = min(bbox[3] - interval, -1.0 * bestplane.d + downsample);
-
-            double min_cost = INF;
-            for (double i = left; i <= right; i += interval)
-            {
-                double E;
-                Plane pl = Plane(0.0, 1.0, 0.0, -i);
-                flag = clip_by_path(m, E, params, pl, best_path);
-                if (E < best_cost && E < min_cost)
-                {
-                    min_cost = E;
-                    bestplane = pl;
-                }
-            }
-        }
-        else if (fabs(bestplane.c - 1.0) < 1e-4)
-        {
-            double left, right;
-            downsample = max(0.01, abs(bbox[4] - bbox[5]) / ((double)params.mcts_nodes + 1));
-            left = max(bbox[4] + interval, -1.0 * bestplane.d - downsample);
-            right = min(bbox[5] - interval, -1.0 * bestplane.d + downsample);
-
-            double min_cost = INF;
-            for (double i = left; i <= right; i += interval)
-            {
-                double E;
-                Plane pl = Plane(0.0, 0.0, 1.0, -i);
-                flag = clip_by_path(m, E, params, pl, best_path);
-                if (E < best_cost && E < min_cost)
-                {
-                    min_cost = E;
-                    bestplane = pl;
-                }
-            }
-        }
-        else
-            throw runtime_error("RefineMCTS Error!");
     }
 
     void ComputeAxesAlignedClippingPlanes(Model &m, int mcts_nodes, vector<Plane> &planes, unsigned cut_axes, bool shuffle)

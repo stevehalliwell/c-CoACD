@@ -68,7 +68,6 @@ namespace coacd
         vector<vec3i> triangles;
 
         Model();
-        bool CheckThin();
         bool LoadOBJ(const string &fileName);
         bool Load(vector<vec3d> vertices, vector<vec3i> face_indices);
         void SaveOBJ(const string &fileName);
@@ -78,11 +77,8 @@ namespace coacd
         void RevertPCA(array<array<double, 3>, 3> rot);
         void Clear();
 
-        void GetEigenValues(array<array<double, 3>, 3> eigen_values);
         void AlignToPrincipalAxes();
-        bool IsManifold();
         void ExtractPointSet(vector<vec3d> &samples, vector<int> &sample_tri_ids, unsigned int seed = 1235, size_t resolution = 2000, double base = 0, bool flag = false, Plane plane = Plane(0, 0, 0, 0));
-        vector<vec3d> GetPoints(size_t resolution);
         double *GetBBox() { return bbox; }
         void ComputeAPX(Model &convex, string apx_mode = "ch", bool if_vch = false);
         void ComputeBOX(Model &convex);
@@ -94,9 +90,7 @@ namespace coacd
     double MeshVolume(Model &mesh);
     void RecoverParts(vector<Model> &meshes, vector<double> bbox, array<array<double, 3>, 3> rot, Params &params);
     bool ComputeOverlapFace(Model &convex1, Model &convex2, Plane &plane);
-    void ExtractPointSet(Model convex1, Model convex2, unsigned int seed, vector<vec3d> &samples, size_t resolution = 4000);
     void ExtractPointSet(Model &convex1, Model &convex2, vector<vec3d> &samples, vector<int> &sample_tri_ids, unsigned int seed, size_t resolution);
-    void WritePointSet(const string &fileName, vector<vec3d> &samples);
     void MergeMesh(Model &mesh1, Model &mesh2, Model &merge);
 
 }

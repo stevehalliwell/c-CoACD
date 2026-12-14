@@ -36,16 +36,6 @@ namespace coacd
       vector<Model> Compute(Model &mesh, Params &params, CutCache *cuts);
   bool IsManifold(Model &input);
 
-  inline void addNeighbor(map<pair<int, int>, pair<int, int>> &edge_map, pair<int, int> &edge, vector<int> &neighbors, int idx)
-  {
-    int first = edge_map[edge].first;
-    int second = edge_map[edge].second;
-    if (first != idx && first != -1)
-      neighbors.push_back(first);
-    if (second != idx && second != -1)
-      neighbors.push_back(second);
-  }
-
   inline int32_t FindMinimumElement(const vector<double> d, double *const m, const int32_t begin, const int32_t end)
   {
     int32_t idx = -1;

@@ -65,7 +65,6 @@ namespace coacd
         bool pFlag;       // whether three point form exists
         vec3d p0, p1, p2; // three point form
         short CutSide(vec3d p0, vec3d p1, vec3d p2, Plane plane);
-        short BoolSide(vec3d p);
         short Side(vec3d p, double eps = 1e-6);
         bool IntersectSegment(vec3d p1, vec3d p2, vec3d &pi, double eps = 1e-6);
         Plane();
@@ -115,15 +114,6 @@ namespace coacd
         if (normal[0] * plane.a > 0 || normal[1] * plane.b > 0 || normal[2] * plane.c > 0)
             return -1;
         return 1;
-    }
-
-    inline short Plane::BoolSide(vec3d p)
-    {
-        double res = p[0] * a + p[1] * b + p[2] * c + d;
-        if (res > 0)
-            return 1;
-        else
-            return -1;
     }
 
     inline short Plane::Side(vec3d p, double eps)

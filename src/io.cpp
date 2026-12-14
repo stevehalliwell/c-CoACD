@@ -29,22 +29,6 @@ namespace coacd
         logger::info("\tRandom Seed:                               {}", params.seed);
     }
 
-    void SaveMesh(const std::string &filename, Model &mesh)
-    {
-        std::ofstream os(filename);
-        for (int i = 0; i < (int)mesh.points.size(); ++i)
-        {
-            os << "v " << mesh.points[i][0] << " " << mesh.points[i][1] << " " << mesh.points[i][2] << "\n";
-        }
-        for (int i = 0; i < (int)mesh.triangles.size(); ++i)
-        {
-            os << "f " << mesh.triangles[i][0] + 1
-                << " " << mesh.triangles[i][1] + 1
-                << " " << mesh.triangles[i][2] + 1 << "\n";
-        }
-        os.close();
-    }
-
     void SaveOBJ(const std::string &filename, vector<Model> parts, Params &params)
     {
         vector<int> v_numbers;

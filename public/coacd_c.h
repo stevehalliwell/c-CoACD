@@ -66,6 +66,87 @@ COACD_API const char *coacd_c_generate(const coacd_c_settings *settings,
                                       const uint32_t *indices, size_t index_count,
                                       coacd_c_result *result);
 
+enum {
+    COACD_C_APPROX_HULL = 0,
+    COACD_C_APPROX_BOX = 1
+};
+enum {
+    COACD_C_RUN_REAL_METRIC = 1,
+    COACD_C_RUN_MERGE = 2,
+    COACD_C_RUN_DECIMATE = 4,
+    COACD_C_RUN_EXTRUDE = 8
+};
+
+typedef struct coacd_c_search_config {
+    double volume_weight;      /* Finite and nonnegative. */
+    int32_t sample_resolution; /* Positive. */
+    int32_t mcts_nodes;         /* Positive. */
+    int32_t mcts_iterations;    /* Positive. */
+    int32_t mcts_depth;         /* Positive. */
+    int32_t approximation;      /* COACD_C_APPROX_* */
+    uint32_t cut_axes;           /* COACD_C_CUT_* mask; PCA requires AUTO. */
+    uint32_t seed;
+    int32_t pca;                /* 0 or 1. */
+} coacd_c_search_config;
+
+typedef struct coacd_c_config {
+    coacd_c_search_config search;
+    int32_t preprocess;         /* COACD_C_PREPROCESS_* */
+    int32_t prep_resolution;    /* 5 through 1000. */
+} coacd_c_config;
+
+typedef struct coacd_c_run_params {
+    double threshold;       /* (0, 1] normalized; positive in meters with REAL_METRIC. */
+    double extrude_margin;  /* Finite, nonnegative, in normalized units. */
+    int32_t max_hulls;      /* Merge target; -1 or 0 means no cap. */
+    int32_t max_vertices;   /* Decimation target, at least 4 when enabled. */
+    uint32_t flags;         /* COACD_C_RUN_* bitmask. */
+} coacd_c_run_params;
+
+typedef struct coacd_c_context coacd_c_context;
+
+typedef struct coacd_c_cache_stats {
+    uint32_t searched;    /* New cut searches in this call. */
+    uint32_t reused;      /* Cached cut decisions used; excludes score-only hits. */
+    uint32_t partition_ms;
+    uint32_t finalize_ms;
+} coacd_c_cache_stats;
+
+/* Defaults match coacd_c_generate, including seed 0. */
+COACD_API coacd_c_config coacd_c_config_defaults(void);
+COACD_API coacd_c_run_params coacd_c_run_defaults(void);
+
+/* Prepare one mesh and bind a search profile. Same input mesh contract as
+   coacd_c_generate. Copies needed inputs; writes *out_context on success only.
+   Forced repair is unsupported in the Zig build. */
+COACD_API const char *coacd_c_context_create(const coacd_c_config *config,
+                                            const float *xyz, size_t point_count,
+                                            const uint32_t *indices, size_t index_count,
+                                            coacd_c_context **out_context);
+
+/* Copy prepared geometry into a new, independently owned context with an empty
+   scored-cut cache. search may be NULL to copy the current profile. Does not
+   repeat normalization or manifold qualification. Writes on success only. */
+COACD_API const char *coacd_c_context_clone(const coacd_c_context *source,
+                                           const coacd_c_search_config *search,
+                                           coacd_c_context **out_context);
+
+/* Vary run options without invalidating existing scored cuts. No final hulls
+   are retained. Missing cuts run normally, including when the cache is full.
+   Output capacity is separate from solver targets: no-merge, no-decimation, or
+   extrusion can leave more hulls/vertices than the corresponding target.
+
+   Returns NULL or a static error. Result, buffers, and optional stats are
+   written on success only. None may overlap. Errors may change cached cuts.
+   Calls can allocate. Serialize all calls, including clone and destroy. */
+COACD_API const char *coacd_c_context_run(coacd_c_context *context,
+                                         const coacd_c_run_params *params,
+                                         coacd_c_result *result,
+                                         coacd_c_cache_stats *stats);
+
+/* Release library-owned storage with the library that created it. NULL is allowed. */
+COACD_API void coacd_c_context_destroy(coacd_c_context *context);
+
 #ifdef __cplusplus
 }
 #endif

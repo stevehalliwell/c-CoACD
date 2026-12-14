@@ -1,4 +1,4 @@
-#include "coacd.h"
+#include "../src/decompose.h"
 #include "../src/logger.h"
 #if WITH_3RD_PARTY_LIBS
 #include "../src/preprocess.h"
@@ -111,7 +111,11 @@ std::vector<Mesh> CoACD(Mesh const &input, double threshold,
   params.apx_mode = apx_mode;
   params.seed = seed;
   params.real_metric = real_metric;
+  return RunDecomposition(input, params, prepared, cuts);
+}
 
+std::vector<Mesh> RunDecomposition(const Mesh &input, Params &params,
+                                   const PreparedMesh *prepared, CutCache *cuts) {
   Model m;
   vector<double> bbox;
   if (prepared) {
@@ -124,10 +128,12 @@ std::vector<Mesh> CoACD(Mesh const &input, double threshold,
     bbox = m.Normalize();
   }
 
-  if (real_metric) {
+  if (params.real_metric) {
     double m_len = max(max(bbox[1] - bbox[0], bbox[3] - bbox[2]), bbox[5] - bbox[4]);
     double original_threshold = params.threshold;
     params.threshold = params.threshold * 2.0 / m_len * 0.8;
+    if (!std::isfinite(params.threshold) || !(params.threshold > 0))
+      throw std::invalid_argument("Real-metric threshold is outside the normalized range of this mesh.");
     logger::info("Real metric mode: mesh max length = {:.2f} cm", m_len * 100.0);
     logger::info("Real metric mode: error threshold = {:.2f} cm", original_threshold * 100.0);
     logger::info("Real metric mode: threshold {:.4f} cm (real) -> {:.4f} (normalized)", original_threshold * 100.0, params.threshold);
@@ -139,7 +145,7 @@ std::vector<Mesh> CoACD(Mesh const &input, double threshold,
 
   if (!prepared) PreprocessModel(m, params);
 
-  if (pca) {
+  if (params.pca) {
     rot = m.PCA();
   }
 

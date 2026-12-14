@@ -5,27 +5,6 @@
 
 namespace coacd
 {
-    void Writepoints(vector<array<double, 2>> points, string filename)
-    {
-        std::ofstream os(filename);
-        for (int n = 0; n < (int)points.size(); n++)
-        {
-            os << "v " << points[n][0] << " " << points[n][1] << " 0"
-               << "\n";
-        }
-        os.close();
-    }
-
-    void PrintEdgeSet(vector<pair<int, int>> edges)
-    {
-        ofstream of("../edge.txt");
-        for (int i = 0; i < (int)edges.size(); i++)
-        {
-            of << i + 1 << ' ' << edges[i].first << ' ' << edges[i].second << endl;
-        }
-        of.close();
-    }
-
     bool CreatePlaneRotationMatrix(vector<vec3d> &border, vector<pair<int, int>> border_edges, vec3d &T, double R[3][3], Plane &plane)
     {
         int idx0 = 0;

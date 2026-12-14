@@ -54,7 +54,7 @@ int main(int argc, char *argv[])
       }
       if (strcmp(argv[i], "-c") == 0 || strcmp(argv[i], "--max-convex-hull") == 0)
       {
-        sscanf(argv[i + 1], "%u", &params.max_convex_hull);
+        sscanf(argv[i + 1], "%d", &params.max_convex_hull);
       }
       if (strcmp(argv[i], "-nm") == 0 || strcmp(argv[i], "--no-merge") == 0)
       {
@@ -108,9 +108,14 @@ int main(int argc, char *argv[])
       {
         sscanf(argv[i + 1], "%d", &params.mcts_nodes);
       }
-      if (strcmp(argv[i], "-dt") == 0 || strcmp(argv[i], "--dualmc-threshold") == 0)
+      if (strcmp(argv[i], "--dualmc-threshold") == 0)
       {
+#if WITH_3RD_PARTY_LIBS
         sscanf(argv[i + 1], "%le", &params.dmc_thres);
+#else
+        logger::critical("This build does not support DualMC mesh repair.");
+        return 1;
+#endif
       }
       if (strcmp(argv[i], "-rm") == 0 || strcmp(argv[i], "--real-metric") == 0)
       {

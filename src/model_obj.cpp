@@ -18,90 +18,6 @@ namespace coacd
         barycenter[2] = 0.0;
     }
 
-    bool Model::CheckThin()
-    {
-        int idx0 = 0;
-        int idx1;
-        int idx2;
-        bool flag = 0;
-
-        for (int i = 1; i < (int)points.size(); i++)
-        {
-            double dist = sqrt(pow(points[idx0][0] - points[i][0], 2) + pow(points[idx0][1] - points[i][1], 2) + pow(points[idx0][2] - points[i][2], 2));
-            if (dist > 0.01)
-            {
-                flag = 1;
-                idx1 = i;
-                break;
-            }
-        }
-        if (!flag)
-            return true;
-        flag = 0;
-
-        for (int i = 2; i < (int)points.size(); i++)
-        {
-            if (i == idx1)
-                continue;
-            vec3d p0 = points[idx0];
-            vec3d p1 = points[idx1];
-            vec3d p2 = points[i];
-            vec3d AB, BC;
-            AB[0] = p1[0] - p0[0];
-            AB[1] = p1[1] - p0[1];
-            AB[2] = p1[2] - p0[2];
-            BC[0] = p2[0] - p1[0];
-            BC[1] = p2[1] - p1[1];
-            BC[2] = p2[2] - p1[2];
-
-            double dot_product = AB[0] * BC[0] + AB[1] * BC[1] + AB[2] * BC[2];
-            double res = dot_product / (sqrt(pow(AB[0], 2) + pow(AB[1], 2) + pow(AB[2], 2)) * sqrt(pow(BC[0], 2) + pow(BC[1], 2) + pow(BC[2], 2)));
-            if (fabs(fabs(res) - 1) > 1e-6 && fabs(res) < INF) // AB not \\ BC, dot product != 1
-            {
-                flag = 1;
-                idx2 = i;
-                break;
-            }
-        }
-        if (!flag)
-            return true;
-
-        vec3d p0 = points[idx0], p1 = points[idx1], p2 = points[idx2];
-
-        Plane p;
-        double a = (p1[1] - p0[1]) * (p2[2] - p0[2]) - (p1[2] - p0[2]) * (p2[1] - p0[1]);
-        double b = (p1[2] - p0[2]) * (p2[0] - p0[0]) - (p1[0] - p0[0]) * (p2[2] - p0[2]);
-        double c = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]);
-        p.a = a / sqrt(pow(a, 2) + pow(b, 2) + pow(c, 2));
-        p.b = b / sqrt(pow(a, 2) + pow(b, 2) + pow(c, 2));
-        p.c = c / sqrt(pow(a, 2) + pow(b, 2) + pow(c, 2));
-        p.d = 0 - (p.a * p1[0] + p.b * p1[1] + p.c * p1[2]);
-
-        for (int i = 0; i < (int)points.size(); i++)
-        {
-            if (p.Side(points[i]) != 0)
-                return false;
-        }
-        return true;
-    }
-
-    vector<vec3d> Model::GetPoints(size_t resolution)
-    {
-        if (resolution > (size_t)points.size())
-            return points;
-        else
-        {
-            vector<vec3d> tmp;
-            for (int i = 0; i < (int)points.size(); i++)
-            {
-                srand(i * (unsigned)time(NULL));
-                if (rand() / double(RAND_MAX) < (double(resolution) / (double)points.size()))
-                    tmp.push_back(points[i]);
-            }
-            return tmp;
-        }
-    }
-
     void Model::ComputeAPX(Model &convex, string apx_mode, bool if_vch)
     {
         // clean convex points and triangles
@@ -118,15 +34,23 @@ namespace coacd
 
     void Model::ComputeBOX(Model &convex)
     {
-        // compute the box mesh according to the bounding box of the points
-        convex.points.push_back({bbox[1], bbox[2], bbox[5]});
-        convex.points.push_back({bbox[1], bbox[3], bbox[5]});
-        convex.points.push_back({bbox[0], bbox[3], bbox[5]});
-        convex.points.push_back({bbox[0], bbox[2], bbox[5]});
-        convex.points.push_back({bbox[1], bbox[2], bbox[4]});
-        convex.points.push_back({bbox[1], bbox[3], bbox[4]});
-        convex.points.push_back({bbox[0], bbox[3], bbox[4]});
-        convex.points.push_back({bbox[0], bbox[2], bbox[4]});
+        // Finalization can pass temporary hulls without current search bounds.
+        if (points.empty()) return;
+        vec3d lo = points.front(), hi = lo;
+        for (const auto &p : points)
+            for (size_t axis = 0; axis < 3; ++axis)
+            {
+                lo[axis] = std::min(lo[axis], p[axis]);
+                hi[axis] = std::max(hi[axis], p[axis]);
+            }
+        convex.points.push_back({hi[0], lo[1], hi[2]});
+        convex.points.push_back({hi[0], hi[1], hi[2]});
+        convex.points.push_back({lo[0], hi[1], hi[2]});
+        convex.points.push_back({lo[0], lo[1], hi[2]});
+        convex.points.push_back({hi[0], lo[1], lo[2]});
+        convex.points.push_back({hi[0], hi[1], lo[2]});
+        convex.points.push_back({lo[0], hi[1], lo[2]});
+        convex.points.push_back({lo[0], lo[1], lo[2]});
 
         convex.triangles.push_back({0, 1, 3});
         convex.triangles.push_back({1, 2, 3});
@@ -199,46 +123,6 @@ namespace coacd
         }
     }
 
-    void Model::GetEigenValues(array<array<double, 3>, 3> eigen_values)
-    {
-        array<array<double, 3>, 3> Q;
-        double barycenter[3] = {0};
-        for (int i = 0; i < (int)points.size(); i++)
-        {
-            barycenter[0] += points[i][0];
-            barycenter[1] += points[i][1];
-            barycenter[2] += points[i][2];
-        }
-        barycenter[0] /= (int)points.size();
-        barycenter[1] /= (int)points.size();
-        barycenter[2] /= (int)points.size();
-
-        array<array<double, 3>, 3> covMat = {};
-        double x, y, z;
-        for (int i = 0; i < (int)points.size(); i++)
-        {
-            x = points[i][0] - barycenter[0];
-            y = points[i][1] - barycenter[1];
-            z = points[i][2] - barycenter[2];
-            covMat[0][0] += x * x;
-            covMat[1][1] += y * y;
-            covMat[2][2] += z * z;
-            covMat[0][1] += x * y;
-            covMat[0][2] += x * z;
-            covMat[1][2] += y * z;
-        }
-        covMat[0][0] /= (int)points.size();
-        covMat[1][1] /= (int)points.size();
-        covMat[2][2] /= (int)points.size();
-        covMat[0][1] /= (int)points.size();
-        covMat[0][2] /= (int)points.size();
-        covMat[1][2] /= (int)points.size();
-        covMat[1][0] = covMat[0][1];
-        covMat[2][0] = covMat[0][2];
-        covMat[2][1] = covMat[1][2];
-        Diagonalize(covMat, Q, eigen_values);
-    }
-
     void Model::AlignToPrincipalAxes()
     {
         for (int i = 0; i < (int)points.size(); i++)
@@ -276,14 +160,6 @@ namespace coacd
         covMat[2][1] = covMat[1][2];
         array<array<double, 3>, 3> D;
         Diagonalize(covMat, m_rot, D);
-    }
-
-    inline void addEdge(map<pair<int, int>, bool> &edge_map, int id1, int id2)
-    {
-        pair<int, int> edge1 = make_pair(id1, id2);
-        pair<int, int> edge2 = make_pair(id2, id1);
-        if (edge_map.find(edge1) == edge_map.end() && edge_map.find(edge2) == edge_map.end())
-            edge_map[edge1] = true;
     }
 
     bool ComputeOverlapFace(Model &convex1, Model &convex2, Plane &plane)
@@ -332,16 +208,6 @@ namespace coacd
             }
         }
         return false;
-    }
-
-    void WritePointSet(const string &fileName, vector<vec3d> &samples)
-    {
-        std::ofstream os(fileName);
-        for (int i = 0; i < (int)samples.size(); i++)
-        {
-            os << "v " << samples[i][0] << ' ' << samples[i][1] << ' ' << samples[i][2] << endl;
-        }
-        os.close();
     }
 
     void Model::ExtractPointSet(vector<vec3d> &samples, vector<int> &sample_tri_ids, unsigned int seed, size_t resolution, double base, bool flag, Plane plane)
@@ -405,26 +271,6 @@ namespace coacd
                 sample_tri_ids.push_back(i);
             }
         }
-    }
-
-    void ExtractPointSet(Model convex1, Model convex2, unsigned int seed, vector<vec3d> &samples, size_t resolution)
-    {
-        vector<vec3d> XA, XB;
-        double a1 = 0, a2 = 0;
-        for (int i = 0; i < (int)convex1.triangles.size(); i++)
-            a1 += Area(convex1.points[convex1.triangles[i][0]], convex1.points[convex1.triangles[i][1]], convex1.points[convex1.triangles[i][2]]);
-        for (int i = 0; i < (int)convex2.triangles.size(); i++)
-            a2 += Area(convex2.points[convex2.triangles[i][0]], convex2.points[convex2.triangles[i][1]], convex2.points[convex2.triangles[i][2]]);
-
-        Plane overlap_plane;
-        bool flag = ComputeOverlapFace(convex1, convex2, overlap_plane);
-
-        vector<int> tmp1, tmp2;
-        convex1.ExtractPointSet(XA, tmp1, seed, size_t(a1 / (a1 + a2) * resolution), 1, flag, overlap_plane);
-        convex2.ExtractPointSet(XB, tmp2, seed, size_t(a2 / (a1 + a2) * resolution), 1, flag, overlap_plane);
-
-        samples.insert(samples.end(), XA.begin(), XA.end());
-        samples.insert(samples.end(), XB.begin(), XB.end());
     }
 
     void ExtractPointSet(Model &convex1, Model &convex2, vector<vec3d> &samples, vector<int> &sample_tri_ids, unsigned int seed, size_t resolution)

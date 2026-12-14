@@ -89,13 +89,6 @@ namespace coacd
     return max(h1, h2);
   }
 
-  double ComputeEnergy(Model &mesh, Model &pos, Model &posCH, Model &neg, Model &negCH, double k, double cut_area, unsigned int resolution, unsigned int seed, double epsilon)
-  {
-    double h_pos = ComputeHCost(pos, posCH, k, resolution, seed, epsilon);
-    double h_neg = ComputeHCost(neg, negCH, k, resolution, seed, epsilon);
-    return max(h_pos, h_neg);
-  }
-
   double MeshDist(Model &ch1, Model &ch2)
   {
     vector<vec3d> XA = ch1.points, XB = ch2.points;

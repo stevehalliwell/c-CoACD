@@ -71,8 +71,6 @@ namespace coacd
 
     void set_current_value(pair<Plane, int> value);
     pair<Plane, int> get_current_value();
-    void set_current_round(int round);
-    int get_current_round();
     bool is_terminal();
     double compute_reward();
     Plane one_move(int worst_part_idx);
@@ -120,8 +118,6 @@ namespace coacd
 
   bool clip_by_path(Model &m, double &final_cost, Params &params, Plane &first_plane, vector<Plane> &best_path);
   bool TernaryMCTS(Model &m, Params &params, Plane &bestplane, vector<Plane> &best_path, double best_cost, bool mode = 1, double epsilon = 0.0001);
-  void RefineMCTS(Model &m, Params &params, Plane &bestplane, vector<Plane> &best_path, double best_cost, double epsilon = 0.0001);
   bool ComputeBestRvClippingPlane(Model &m, Params &params, vector<Plane> &planes, Plane &bestplane, double &bestcost);
-  double ComputeReward(Params &params, double meshCH_v, vector<double> &current_costs, vector<Part> &current_parts, int &worst_part_idx, double ori_mesh_area, double ori_mesh_volume);
   void free_tree(Node *root, int idx);
 }

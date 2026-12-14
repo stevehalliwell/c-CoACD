@@ -28,7 +28,6 @@ namespace coacd
 {
 
     //////////////// IO ////////////////
-    void SaveMesh(const std::string &filename, Model &mesh);
     void SaveConfig(Params params);
     void SaveOBJ(const std::string &filename, vector<Model> parts, Params &params);
     void SaveOBJs(const std::string &foldername, const std::string &filename, vector<Model> parts, Params &params);

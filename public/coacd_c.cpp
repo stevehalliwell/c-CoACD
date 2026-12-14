@@ -1,5 +1,6 @@
 #include "coacd_c.h"
-#include "coacd.h"
+#include "../src/decompose.h"
+#include "../src/config.h"
 
 #include <cmath>
 #include <limits>
@@ -10,22 +11,55 @@ static_assert(unsigned(coacd::CutX) == COACD_C_CUT_X &&
               unsigned(coacd::CutZ) == COACD_C_CUT_Z &&
               unsigned(coacd::CutAuto) == COACD_C_CUT_AUTO);
 
+struct coacd_c_context {
+    const coacd_c_search_config search;
+    const coacd::PreparedMesh prepared;
+    coacd::CutCache cuts;
+};
+
 namespace {
 constexpr const char *preprocess_modes[] = {"auto", "on", "off"};
+constexpr const char *approximation_modes[] = {"ch", "box"};
+constexpr uint32_t run_flags = COACD_C_RUN_REAL_METRIC | COACD_C_RUN_MERGE |
+                               COACD_C_RUN_DECIMATE | COACD_C_RUN_EXTRUDE;
 constexpr size_t core_index_limit = std::numeric_limits<int>::max();
 constexpr double float_limit = std::numeric_limits<float>::max();
 
-const char *validate_settings(const coacd_c_settings &s) {
-    if (!(s.threshold > 0 && s.threshold <= 1) || s.max_hulls < 1 || s.max_vertices < 4 ||
-        s.preprocess < COACD_C_PREPROCESS_AUTO || s.preprocess > COACD_C_PREPROCESS_OFF ||
-        s.prep_resolution < 5 || s.prep_resolution > 1000 ||
-        !s.cut_axes || (s.cut_axes & ~uint32_t(COACD_C_CUT_AUTO))) {
-        return "Invalid decomposition settings.";
-    }
+const char *validate_preprocess(int32_t preprocess, int32_t resolution) {
+    if (preprocess < COACD_C_PREPROCESS_AUTO || preprocess > COACD_C_PREPROCESS_OFF ||
+        resolution < 5 || resolution > 1000) return "Invalid preprocessing settings.";
 #if !WITH_3RD_PARTY_LIBS
-    if (s.preprocess == COACD_C_PREPROCESS_ON)
+    if (preprocess == COACD_C_PREPROCESS_ON)
         return "This CoACD build does not support mesh preprocessing.";
 #endif
+    return nullptr;
+}
+
+bool valid_axes(uint32_t axes) {
+    return axes && !(axes & ~uint32_t(COACD_C_CUT_AUTO));
+}
+
+const char *validate_settings(const coacd_c_settings &s) {
+    if (!(s.threshold > 0 && s.threshold <= 1) || s.max_hulls < 1 || s.max_vertices < 4 ||
+        !valid_axes(s.cut_axes)) return "Invalid decomposition settings.";
+    return validate_preprocess(s.preprocess, s.prep_resolution);
+}
+
+const char *validate_search(const coacd_c_search_config &s) {
+    if (!std::isfinite(s.volume_weight) || s.volume_weight < 0 || s.sample_resolution <= 0 ||
+        s.mcts_nodes <= 0 || s.mcts_iterations <= 0 || s.mcts_depth <= 0 ||
+        s.approximation < COACD_C_APPROX_HULL || s.approximation > COACD_C_APPROX_BOX ||
+        !valid_axes(s.cut_axes) || (s.pca != 0 && s.pca != 1) ||
+        (s.pca && s.cut_axes != COACD_C_CUT_AUTO)) return "Invalid search configuration.";
+    return nullptr;
+}
+
+const char *validate_run(const coacd_c_run_params &run) {
+    if (!std::isfinite(run.threshold) || !(run.threshold > 0) ||
+        (!(run.flags & COACD_C_RUN_REAL_METRIC) && run.threshold > 1) ||
+        !std::isfinite(run.extrude_margin) || run.extrude_margin < 0 ||
+        run.max_hulls < -1 || ((run.flags & COACD_C_RUN_DECIMATE) && run.max_vertices < 4) ||
+        (run.flags & ~run_flags)) return "Invalid run parameters.";
     return nullptr;
 }
 
@@ -61,9 +95,41 @@ const char *build_mesh(coacd::Mesh &mesh, const float *xyz, size_t point_count,
     return nullptr;
 }
 
-const char *copy_hulls(const std::vector<coacd::Mesh> &parts, const coacd_c_settings &s,
-                       coacd_c_result &result) {
-    if (parts.empty() || parts.size() > size_t(s.max_hulls))
+const char *validate_output(const coacd_c_result *result) {
+    if (!result || !result->hulls || !result->xyz ||
+        result->hull_capacity > SIZE_MAX / sizeof(coacd_c_hull) ||
+        result->point_capacity > SIZE_MAX / (3 * sizeof(float))) {
+        return "Invalid decomposition output buffers.";
+    }
+    return nullptr;
+}
+
+std::vector<coacd::Mesh> decompose(coacd_c_context &context, const coacd_c_run_params &run) {
+    const auto &search = context.search;
+    coacd::Params p;
+    p.threshold = run.threshold;
+    p.real_metric = (run.flags & COACD_C_RUN_REAL_METRIC) != 0;
+    p.merge = (run.flags & COACD_C_RUN_MERGE) != 0;
+    p.decimate = (run.flags & COACD_C_RUN_DECIMATE) != 0;
+    p.extrude = (run.flags & COACD_C_RUN_EXTRUDE) != 0;
+    p.extrude_margin = run.extrude_margin;
+    p.max_convex_hull = run.max_hulls;
+    p.max_ch_vertex = run.max_vertices;
+    p.rv_k = search.volume_weight;
+    p.resolution = search.sample_resolution;
+    p.mcts_nodes = search.mcts_nodes;
+    p.mcts_iteration = search.mcts_iterations;
+    p.mcts_max_depth = search.mcts_depth;
+    p.apx_mode = approximation_modes[search.approximation];
+    p.cut_axes = search.cut_axes;
+    p.seed = search.seed;
+    p.pca = search.pca != 0;
+    return coacd::RunDecomposition({}, p, &context.prepared, &context.cuts);
+}
+
+const char *copy_hulls(const std::vector<coacd::Mesh> &parts, coacd_c_result &result,
+                       size_t hull_limit = SIZE_MAX, size_t vertex_limit = SIZE_MAX) {
+    if (parts.empty() || parts.size() > hull_limit)
         return "CoACD returned no hulls or exceeded the hull limit.";
     if (parts.size() > result.hull_capacity)
         return "Insufficient hull capacity.";
@@ -72,7 +138,7 @@ const char *copy_hulls(const std::vector<coacd::Mesh> &parts, const coacd_c_sett
     size_t total = 0;
     for (const auto &part : parts) {
         const size_t count = part.vertices.size();
-        if (count < 4 || count > size_t(s.max_vertices))
+        if (count < 4 || count > vertex_limit)
             return "CoACD returned an invalid hull vertex count.";
         if (count > result.point_capacity - total)
             return "Insufficient point capacity.";
@@ -108,11 +174,7 @@ const char *coacd_c_generate(const coacd_c_settings *settings, const float *xyz,
                              const uint32_t *indices, size_t index_count, coacd_c_result *result) {
     if (!settings) return "Missing decomposition settings.";
     if (const char *issue = validate_settings(*settings)) return issue;
-    if (!result || !result->hulls || !result->xyz ||
-        result->hull_capacity > SIZE_MAX / sizeof(coacd_c_hull) ||
-        result->point_capacity > SIZE_MAX / (3 * sizeof(float))) {
-        return "Invalid decomposition output buffers.";
-    }
+    if (const char *issue = validate_output(result)) return issue;
 
     try {
         coacd::Mesh mesh;
@@ -121,11 +183,80 @@ const char *coacd_c_generate(const coacd_c_settings *settings, const float *xyz,
         const auto parts = coacd::CoACD(mesh, s.threshold, s.max_hulls, preprocess_modes[s.preprocess],
                                        s.prep_resolution, 2000, 20, 150, 3, false, true, true,
                                        s.max_vertices, false, 0.01, "ch", s.seed, false, s.cut_axes);
-        return copy_hulls(parts, s, *result);
+        return copy_hulls(parts, *result, size_t(s.max_hulls), size_t(s.max_vertices));
     } catch (const std::bad_alloc &) {
         return "CoACD exhausted memory.";
     } catch (...) {
         return "CoACD could not decompose the mesh.";
     }
+}
+
+coacd_c_config coacd_c_config_defaults(void) {
+    return {{0.3, 2000, 20, 150, 3, COACD_C_APPROX_HULL, COACD_C_CUT_AUTO, 0, 0},
+            COACD_C_PREPROCESS_AUTO, 50};
+}
+
+coacd_c_run_params coacd_c_run_defaults(void) {
+    return {0.12, 0.01, 8, 32, COACD_C_RUN_MERGE | COACD_C_RUN_DECIMATE};
+}
+
+const char *coacd_c_context_create(const coacd_c_config *config, const float *xyz, size_t point_count,
+                                   const uint32_t *indices, size_t index_count, coacd_c_context **out_context) {
+    if (!config || !out_context) return "Missing context configuration or output pointer.";
+    if (const char *issue = validate_preprocess(config->preprocess, config->prep_resolution)) return issue;
+    if (const char *issue = validate_search(config->search)) return issue;
+
+    try {
+        coacd::Mesh mesh;
+        if (const char *issue = build_mesh(mesh, xyz, point_count, indices, index_count)) return issue;
+        *out_context = new coacd_c_context{config->search,
+            coacd::PrepareMesh(mesh, preprocess_modes[config->preprocess], config->prep_resolution), {}};
+        return nullptr;
+    } catch (const std::bad_alloc &) {
+        return "CoACD exhausted memory.";
+    } catch (...) {
+        return "CoACD could not prepare the mesh.";
+    }
+}
+
+const char *coacd_c_context_clone(const coacd_c_context *source, const coacd_c_search_config *search,
+                                  coacd_c_context **out_context) {
+    if (!source || !out_context) return "Missing source context or output pointer.";
+    const auto &profile = search ? *search : source->search;
+    if (const char *issue = validate_search(profile)) return issue;
+    try {
+        *out_context = new coacd_c_context{profile, source->prepared, {}};
+        return nullptr;
+    } catch (const std::bad_alloc &) {
+        return "CoACD exhausted memory.";
+    } catch (...) {
+        return "CoACD could not copy the prepared mesh.";
+    }
+}
+
+const char *coacd_c_context_run(coacd_c_context *context, const coacd_c_run_params *params,
+                                coacd_c_result *result, coacd_c_cache_stats *stats) {
+    if (!context || !params) return "Missing decomposition context or run parameters.";
+    if (const char *issue = validate_run(*params)) return issue;
+    if (const char *issue = validate_output(result)) return issue;
+
+    try {
+        if (const char *issue = copy_hulls(decompose(*context, *params), *result)) return issue;
+        if (stats) {
+            const auto &cuts = context->cuts;
+            *stats = {cuts.searched, cuts.reused, cuts.partition_ms, cuts.finalize_ms};
+        }
+        return nullptr;
+    } catch (const std::bad_alloc &) {
+        context->cuts.nodes.clear();
+        return "CoACD exhausted memory.";
+    } catch (...) {
+        context->cuts.nodes.clear();
+        return "CoACD could not decompose the mesh.";
+    }
+}
+
+void coacd_c_context_destroy(coacd_c_context *context) {
+    delete context;
 }
 }

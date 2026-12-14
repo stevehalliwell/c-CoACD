@@ -1,6 +1,6 @@
 # c-CoACD — Approximate Convex Decomposition
 
-This is a fork of [SarahWeiii/CoACD](https://github.com/SarahWeiii/CoACD) for interactive convex decomposition in the Workbench. It provides a C99 interface, optional cut-axis restrictions, reusable mesh preparation, and exact reuse of scored cuts. It also tracks threshold, hull limit, and vertex limit ranges that preserve identical ordered hull output as users adjust sliders. The prepared-mesh and cache APIs are C++ only.
+This is a fork of [SarahWeiii/CoACD](https://github.com/SarahWeiii/CoACD) for interactive convex decomposition in the Workbench. It provides a C99 interface, optional cut-axis restrictions, reusable mesh preparation, and exact reuse of scored cuts. It also tracks threshold, hull limit, and vertex limit ranges that preserve identical ordered hull output as users adjust sliders. C callers can reuse preparation and scored cuts through an opaque cache handle.
 
 CoACD approximates a triangle mesh with convex hulls for uses such as collision detection. See the upstream [project](https://colin97.github.io/CoACD/), [paper](https://arxiv.org/pdf/2205.02961.pdf), [video](https://www.youtube.com/watch?v=r12O0z0723s), and [Unity package](https://github.com/SarahWeiii/CoACD/tree/unity).
 
@@ -41,6 +41,33 @@ const char *error = coacd_c_generate(&settings, xyz, point_count,
 ```
 
 Input is a welded, consistently wound triangle mesh: `xyz` holds three floats per point, and `index_count` counts individual `uint32_t` indices, not triangles. Each output hull describes a span in `hull_xyz` starting at `3 * hulls[i].first_point`. Output contains ordered vertex sets, not faces. `NULL` means success; a static error string means neither the result nor its buffers changed. Example capacities match the defaults, not library limits. CoACD still allocates internally; serialize calls and keep them off latency-sensitive threads.
+
+### Reuse preparation and scored cuts from C
+
+Create one context per mesh and search profile. Preprocessing and search knobs (PCA, seed, volume weight, sampling, approximation, MCTS, cut axes) are init settings. Threshold, units, merge, decimation, extrusion, and output targets are run parameters. Mesh paths and output formats stay in the CLI. The Zig build does not support forced mesh repair.
+
+```c
+coacd_c_config config = coacd_c_config_defaults();
+coacd_c_run_params run = coacd_c_run_defaults();
+coacd_c_context *context = NULL;
+coacd_c_cache_stats stats;
+const char *error = coacd_c_context_create(&config, xyz, point_count,
+                                           indices, index_count, &context);
+if (!error) {
+    run.threshold = 0.08;
+    error = coacd_c_context_run(context, &run, &result, NULL);
+}
+if (!error) {
+    run.threshold = 0.12;
+    error = coacd_c_context_run(context, &run, &result, &stats);
+    /* On success, stats.reused counts reused cut decisions. */
+}
+coacd_c_context_destroy(context);
+```
+
+Use `coacd_c_context_clone` to copy prepared geometry instead of loading and qualifying it again. Pass a different search profile, or `NULL` to keep the same profile. Each clone starts with empty scored cuts and can outlive its source. Run repeated thresholds in the same context to reuse its cuts.
+
+Serialize calls. Destroy handles with the library that created them. Input arrays can be released after setup. Output buffers stay caller-owned; no final hulls are cached. Solver targets are not output capacities: disabling merge or decimation, or enabling extrusion, can leave more hulls or vertices. `zig build test --release=fast` checks cold, warm, and cloned calls through static and shared C libraries. The `bench` step still times C++ only.
 
 ## Native CLI
 
