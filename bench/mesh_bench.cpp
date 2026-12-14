@@ -39,13 +39,14 @@ struct Options {
     std::map<std::string,double> max_fit_delta;
     std::vector<std::pair<std::string,std::string>> paths;
     std::map<std::string,std::vector<Probe>> probes;
-    bool controls = true, help = false;
+    bool controls = true, help = false, qualify_only = false;
 };
 
 void help() {
     std::cout << "Usage: zig build bench -- [--repeat 1..10] [--mesh ID FILE.obj]...\n"
                  "                       [--probe ID NAME clear|blocked X0 Y0 Z0 X1 Y1 Z1]...\n"
-                 "                       [--no-controls] [--reference REPORT.tsv] [--max-fit-delta ID FRACTION]...\n"
+                 "                       [--no-controls] [--qualify-only]\n"
+                 "                       [--reference REPORT.tsv] [--max-fit-delta ID FRACTION]...\n"
                  "Writes TSV to stdout. Fit distances use the source AABB diagonal as one unit.\n";
 }
 
@@ -81,6 +82,7 @@ Options parse_args(int argc, char **argv) {
             if (!std::isfinite(tolerance) || tolerance < 0 || tolerance > 1 ||
                 !out.max_fit_delta.emplace(id,tolerance).second) fail("expected one fit delta in [0,1] per mesh ID");
         } else if (key == "--no-controls") out.controls = false;
+        else if (key == "--qualify-only") out.qualify_only = true;
         else if (key == "--mesh") {
             const auto id = arg(i);
             const auto path = arg(i);
@@ -105,6 +107,7 @@ Options parse_args(int argc, char **argv) {
     if (out.repeat < 1 || out.repeat > 10) fail("repeat must be 1..10");
     if (out.paths.size() > 16 || (!out.controls && out.paths.empty())) fail("select 1..16 explicit meshes, or keep controls enabled");
     if (!out.max_fit_delta.empty() && out.reference.empty()) fail("max-fit-delta requires a reference");
+    if (out.qualify_only && !out.reference.empty()) fail("qualify-only does not compare reference reports");
     std::map<std::string,bool> ids;
     if (out.controls) for (auto id : {"cube","l-prism","torus"}) ids.emplace(id,true);
     for (const auto &[id,path] : out.paths) if (!ids.emplace(id,true).second) fail("duplicate mesh ID");
@@ -339,6 +342,11 @@ bool run_case(const Input &input, const Options &o, const Record *ref) {
     const Settings target;
     // Qualify before timing. Cold still includes the solver's in-call manifold check.
     coacd::PrepareMesh(input.mesh,"off",20);
+    if (o.qualify_only) {
+        std::cout << "qualified\t" << input.name << '\t' << input.mesh.vertices.size() << '\t'
+                  << input.mesh.indices.size() << '\t' << sha(ordered_bytes(std::span(&input.mesh,1))) << '\n';
+        return true;
+    }
     Settings fill = target;
     fill.threshold = .08;
     Bytes cold_bytes;

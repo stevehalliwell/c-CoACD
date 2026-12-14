@@ -1,4 +1,4 @@
-// Stage pinned CC0 glTF assets as geometry-only benchmark OBJ inputs.
+// Stage pinned CC0 assets as geometry-only benchmark OBJ inputs.
 // Node 22+ is optional and only needed once to stage the public assets.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -13,6 +13,11 @@ const files = [
 const assets = [
     ['tea-pot', 5, '953d733d83aca84c242af4ed501452a78fd021b0310f5ea03fa998f5835f9630'],
     ['tea-lid', 9, 'ffd36721abf42adc47cca78148ad4929133e6f14916b5f05523a6cd9f6a77f41'],
+];
+// Keenan Crane's Spot: https://www.cs.cmu.edu/~kmcrane/Projects/ModelRepository/
+const spot = [
+    'https://raw.githubusercontent.com/tue-alga/meshes/012319c30ca96706a8630e10e65c0233a62d0410/dataset/a.smooth_zero/spot_crane.obj',
+    'be4aa37970e0c27dba0b7043950579eed9721c5626ad52920755302f662f82d7',
 ];
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -92,13 +97,14 @@ async function main(args) {
     }
     required(args.length <= 1 && !args[0]?.startsWith('-'), 'expected at most one output directory');
     const dest = args[0] ?? 'build/bench-assets';
-    const [jsonBytes, bytes] = await Promise.all(files.map(get));
+    const [jsonBytes, bytes, spotBytes] = await Promise.all([...files, spot].map(get));
     const json = JSON.parse(jsonBytes);
     const staged = assets.map(([id, node, expected]) => {
         const mesh = toObj(node, json, bytes);
         required(sha(mesh.output) === expected, `derived OBJ hash differs: ${id}`);
         return { id, ...mesh };
     });
+    staged.push({ id: 'spot', output: spotBytes, vertices: 2930, triangles: 5856 });
     await mkdir(dest, { recursive: true });
     for (const row of staged) {
         const path = join(dest, `${row.id}.obj`);

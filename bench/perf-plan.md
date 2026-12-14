@@ -1,0 +1,44 @@
+# Decomposition performance branch
+
+Target: 100× where measurements support it. Measure cold solves, warm scored-cut reuse, and any final-output lookup separately. Do not count a lookup as decomposition. Hold collision quality constant with [the exact and equivalent gates](README.md).
+
+## Work order
+
+1. Remove unreachable first-party code. Require no callers across CLI, C ABI, C++ API, benchmark, and tests. Do not delete live options or exported entry points because the current benchmark skips them. Treat unsupported build variants separately from unused helpers.
+2. Cover all solver CLI options from C. See [option and lifetime audit](c-api-options.md). Separate stable preparation, search configuration, and capacity limits from per-run settings. Keep file paths and output formatting in the CLI. Verify the same settings through CLI and C, including exceptions such as real metric units and disabled preprocessing. Preserve existing ABI and defaults unless explicitly changed.
+3. Extend baseline. Keep generated controls, publishable fixtures, and private fixtures distinct. Stage public inputs with source URL, license, source hash, input hash, and preparation recipe. Keep derivatives separate. Pin private inputs locally, report only anonymous IDs and approved aggregates. No private paths, source hashes, geometry, or raw logs in public artifacts. Publish measurements only after license and output review.
+4. Remove work first: redundant scoring, copies, allocations, repeated index builds. Keep RNG and geometry order for the exact gate. Report changed geometry separately only after the equivalent gate passes with predeclared limits.
+5. Flatten measured hot-path data into arrays and indices; compare AoS and SoA against actual access patterns. Do not rewrite classes outside the hot path just for style.
+6. Batch independent items across SIMD lanes. Compare scalar and vector outputs, handle tails, inspect emitted instructions, and measure end-to-end. Do not assume FMA, reduced precision, or changed reduction order preserve the exact gate.
+7. Preallocate working storage from measured high-water marks and explicit limits. Separate persistent prepared/cache data from per-run scratch. Check capacity and fail cleanly without a hidden heap fallback. Count allocations and peak bytes; require zero runtime heap calls on the bounded path before claiming allocation-free runs.
+
+## Data and cost
+
+- Target measured so far: Windows x64, Ryzen 5 7600, single-threaded Zig 0.17 build. Record CPU target and optimization flags for each comparison.
+- Input: ordered indexed triangles. Preparation owns its copy; the C boundary borrows arrays only during setup. Output: ordered convex hull descriptors and contiguous points; C caller owns output storage. Cache identity includes geometry and settings that affect scored cuts.
+- Public smoke range: generated controls and 3,712–8,432-triangle teapot fixtures. Private and heavier mesh distributions are not yet measured. Reject non-manifold input before timing; record timeouts, capacity errors, and other failures separately.
+- [First profile](results.md): clipping, scoring, and convex-hull construction dominated cold solves. Warm path spent most time in finalization, chiefly Hausdorff scoring. Inspect counts and access patterns before picking new data layouts. No speedup expected or claimed from dead-code deletion alone.
+- Assumption: repeated queries usually change threshold and output caps, not geometry or search configuration. Check real usage before trading memory for more retained state.
+
+## First verified slice
+
+Removed 321 lines of unused first-party helpers and declarations, including retired MCTS refinement, debug exporters, and unused model routines. Kept exported APIs, active CLI options, and dormant build variants. Ordered hull hashes match the existing baseline on all five fixtures. Static C99, shared C99, MSVC DLL caller, and CLI exports passed. No speedup claimed.
+
+## Next baseline and candidates
+
+C context and clone verified; see the [C API audit](c-api-options.md). Keep this boundary stable during the first optimization passes.
+
+Identical-build check: three runs per case, two batches on native `fast`. Cube, L-prism, torus, and lid matched exact output hashes. Cold medians moved `+1.3%`, `+1.3%`, `+18.1%`, and `−4.5%` respectively. Do not attribute changes of this size to code without better-controlled repeated measurements. The full second batch timed out at the harness command limit; no teapot-body timing comparison from it.
+
+Public holdout: Spot (5,856 triangles) passed manifold qualification, both probes, and exact replay across three repetitions. Cold median `2,777 ms`, warm scored-cut median `501 ms`; the earlier cache fill took `3,301 ms`. No optimization applied. [PaMO screening](pamo-evaluation.md) produced manifold derivatives of two heavy public candidates. Use a separate repaired-input timing cohort with pinned derivative bytes. PaMO replay did not reproduce exact geometry. Calibrate probes and drift limits before claiming collision equivalence with the originals.
+
+Private Workbench qualification and derivative checks stay local. See [private staging](README.md#private-workbench-fixtures).
+
+Run holdout fixtures before keeping a candidate. Log change, exact/equivalent result, sample timings, memory cost, and keep/revert decision.
+
+First candidates after baselining: MCTS computes and copies mesh/hull metrics that the current reward does not read; trace their side effects before removing them. Hausdorff scoring allocates two 10-entry buffers per sample query. Merge selection copies its cost vector before scanning it. Measure these independently before changing containers or adding SIMD.
+
+## Reference
+
+- [Mike Acton's data-oriented operating rules](https://github.com/macton/nagent/blob/00e466a1b48d6a2ea6e181745ff3b49dcc1a4130/context/data-oriented-design.md). Start with measured data, ownership, access patterns, and costs. Remove or amortize work before changing layout. Specify batch contracts, bounds, and failure behavior; justify pointers in hot paths. File unresolved subsystem choices under `issues/`.
+- [Acton's collision-solver optimization case study](https://github.com/macton/differentiable-collisions-optc/tree/c5bdd59366f9e3563c2a4731dd9f89424ddc7b19). Prove the harness against an identical build first; pin inputs; keep an independent quality check and held-out workloads. Log rejected experiments as well as wins. Its biggest gain was replacing the expensive algorithm, not SIMD alone. The reported 102× is specific to its committed workload and not a forecast for decomposition.

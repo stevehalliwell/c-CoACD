@@ -1,10 +1,13 @@
 # Native CoACD benchmark
 
-Run from repository root with Zig 0.17. `zig build bench --release=fast` runs cube, L-prism, and torus controls. No downloads or Workbench process required. See [first results](results.md) for cache reuse, hot spots, and build comparisons.
+Run from repository root with Zig 0.17. `zig build bench --release=fast` runs cube, L-prism, and torus controls. No downloads or Workbench process required. See [first results](results.md) for cache reuse, hot spots, and build comparisons. Timings use the C++ interface. To verify cache reuse across the C ABI, run `zig build test --release=fast`.
 
 ## Public fixtures
 
-[Poly Haven `tea_set_01`](https://polyhaven.com/a/tea_set_01), [CC0](https://polyhaven.com/license). Optional Node 22+ stages the meshes. The [staging script](../scripts/stage-bench-assets.mjs) pins source URLs, glTF/geometry buffer SHA-256, and output OBJ SHA-256. It extracts the teapot body (node 5; 4,214 vertices, 8,432 triangles) and lid (node 9; 1,858 vertices, 3,712 triangles) separately. It applies node translation and welds exact position matches in triangle traversal order. No geometric repair, rounding, or triangle reordering.
+Optional Node 22+ stages the meshes. The [staging script](../scripts/stage-bench-assets.mjs) pins source URLs, source SHA-256, and benchmark OBJ SHA-256.
+
+- [Poly Haven `tea_set_01`](https://polyhaven.com/a/tea_set_01), [CC0](https://polyhaven.com/license). Extract the teapot body (node 5; 4,214 vertices, 8,432 triangles) and lid (node 9; 1,858 vertices, 3,712 triangles) separately. Apply node translation and weld exact position matches in triangle traversal order. No geometric repair, rounding, or triangle reordering.
+- [Keenan Crane's Spot](https://www.cs.cmu.edu/~kmcrane/Projects/ModelRepository/), free for any use under the repository dedication. Stage the geometry-only OBJ unchanged from the pinned [TU/e mesh collection](https://github.com/tue-alga/meshes/tree/012319c30ca96706a8630e10e65c0233a62d0410). 2,930 vertices and 5,856 triangles. Use it as an organic holdout when tuning against the teapot and generated controls.
 
 ```bash
 node scripts/stage-bench-assets.mjs
@@ -16,15 +19,47 @@ corpus=(
   --mesh tea-lid build/bench-assets/tea-lid.obj
   --probe tea-lid beside-knob clear -.385 .18 .06 -.385 .148 .06
   --probe tea-lid knob blocked -.346 .18 .06 -.346 .144 .06
+  --mesh spot build/bench-assets/spot.obj
+  --probe spot leg blocked -.45 -.5 0 -.23 -.5 0
+  --probe spot underbody clear -.6 -.62 .34 .6 -.62 .34
 )
 zig build bench --release=fast -- --repeat 3 "${corpus[@]}" > build/bench/fast-native.tsv
 zig build bench --release=fast -Dcpu=baseline -- --repeat 3 "${corpus[@]}" \
   --reference build/bench/fast-native.tsv \
   --max-fit-delta cube 0 --max-fit-delta l-prism 0 --max-fit-delta torus 0 \
-  --max-fit-delta tea-pot 0 --max-fit-delta tea-lid 0 > build/bench/fast-baseline.tsv
+  --max-fit-delta tea-pot 0 --max-fit-delta tea-lid 0 --max-fit-delta spot 0 > build/bench/fast-baseline.tsv
 ```
 
-`--mesh ID FILE.obj` accepts geometry-only OBJ (`v`, triangular `f` with positive vertex indices, comments). Manifold check runs before timing. Do not repair in place: give a repaired derivative its own ID, recipe, and hash. Suzanne has open edges after exact weld. The combined teapot body/lid fails the manifold check; only separate nodes qualified. Athena is not staged or measured.
+`--mesh ID FILE.obj` accepts geometry-only OBJ (`v`, triangular `f` with positive vertex indices, comments). Manifold check runs before timing. Add `--qualify-only` to skip all timed solves, fit, probes, and cache checks. It returns nonzero if any fixture fails. `qualified` rows contain ID, vertex count, triangle count, and ordered mesh SHA-256. Do not repair in place: give a repaired derivative its own ID, recipe, and hash. Suzanne, the combined teapot body/lid, and the TU/e Császár torus export failed manifold qualification and were not timed.
+
+## Private Workbench fixtures
+
+[Local staging script](../scripts/stage-workbench-fixtures.mjs) reads an existing Workbench `corpus.json`, verifies source hashes, and converts its GLBs to anonymous OBJs. It applies the recorded root rotations/translations, welds exact position matches, and preserves triangle order. Multi-root assets also get separate component IDs. It neither repairs geometry nor replaces existing outputs.
+
+```bash
+node scripts/stage-workbench-fixtures.mjs "$workbench_root" "$workbench_corpus"
+args=()
+for file in build/bench-private/private-*.obj; do
+  id=${file##*/}
+  args+=(--mesh "${id%.obj}" "$file")
+done
+zig build bench --release=fast -- --qualify-only --no-controls "${args[@]}" \
+  > build/bench-private/qualification.tsv 2> build/bench-private/qualification.log
+```
+
+Keep `build/bench-private/` local. Do not publish the manifest, raw reports, hashes, or geometry. Keep rejected meshes out of timing runs. Qualify repaired derivatives separately; check source-to-derivative surface drift and fixture-specific collision probes before accepting them. See the [PaMO repair evaluation](pamo-evaluation.md).
+
+## Repaired-input timing cohort
+
+Keep repaired assets separate from their originals. See [PaMO results](pamo-evaluation.md) for public IDs, output hashes, and drift. Time manifold-qualified derivatives for baseline coverage; this does not establish collision equivalence with the original. Do not publish ungraded results as collision-quality wins.
+
+```bash
+node scripts/run-bench-corpus.mjs BENCH_EXE MANIFEST OUTPUT_DIR --repeat 3 --timeout 180
+node scripts/run-bench-corpus.mjs CANDIDATE_EXE MANIFEST COMPARE_DIR --repeat 3 --timeout 180 \
+  --reference OUTPUT_DIR
+```
+
+`--help` shows manifest format. Pin OBJ bytes with SHA-256 and record probes before comparing variants. Run one process per case, serially. Keep timeouts separate from completed `case` reports. Use new output directories for reruns; keep private manifests and reports under `build/bench-private/`.
 
 ## Timing and cache scope
 
