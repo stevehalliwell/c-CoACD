@@ -43,8 +43,6 @@ namespace coacd
     Plane get_one_move();
   };
 
-  double ComputeReward(Params &params, double meshCH_v, vector<double> &current_costs, vector<Part> &current_parts, int &worst_part_idx, double ori_mesh_area, double ori_mesh_volume);
-
   class State
   {
   public:
@@ -53,10 +51,6 @@ namespace coacd
     double current_cost;
     double current_score;
     int current_round;
-    Model initial_part;
-    double ori_mesh_area;
-    double ori_mesh_volume;
-    double ori_meshCH_volume;
     vector<double> current_costs;
     vector<Part> current_parts;
     int worst_part_idx;
@@ -65,7 +59,7 @@ namespace coacd
     State();
     State(Params _params);
     State(Params _params, Model &_initial_part);
-    State(Params _params, vector<double> &_current_costs, vector<Part> &_current_parts, Model &_initial_part);
+    State(Params _params, vector<double> &_current_costs, vector<Part> &_current_parts);
 
     State operator=(const State &_state);
 

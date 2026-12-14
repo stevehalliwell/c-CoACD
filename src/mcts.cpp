@@ -51,15 +51,9 @@ namespace coacd
         Part p(params, _initial_part);
         current_costs.push_back(INF); // costs for every part
         current_parts.push_back(p);
-        initial_part = _initial_part;
-        ori_mesh_area = MeshArea(initial_part);
-        ori_mesh_volume = MeshVolume(initial_part);
-        Model ch;
-        initial_part.ComputeAPX(ch);
-        ori_meshCH_volume = MeshVolume(ch);
         current_cost = 0; // accumulated score
     }
-    State::State(Params _params, vector<double> &_current_costs, vector<Part> &_current_parts, Model &_initial_part)
+    State::State(Params _params, vector<double> &_current_costs, vector<Part> &_current_parts)
     {
         params = _params;
         terminal_threshold = params.threshold;
@@ -68,12 +62,6 @@ namespace coacd
         current_costs = _current_costs;
         current_parts = _current_parts;
         worst_part_idx = 0;
-        initial_part = _initial_part;
-        ori_mesh_area = MeshArea(initial_part);
-        ori_mesh_volume = MeshVolume(initial_part);
-        Model ch;
-        initial_part.ComputeAPX(ch);
-        ori_meshCH_volume = MeshVolume(ch);
         current_cost = 0;
     }
     State State::operator=(const State &_state)
@@ -87,10 +75,6 @@ namespace coacd
         current_costs = _state.current_costs;
         current_parts = _state.current_parts;
         worst_part_idx = _state.worst_part_idx;
-        initial_part = _state.initial_part;
-        ori_mesh_area = _state.ori_mesh_area;
-        ori_mesh_volume = _state.ori_mesh_volume;
-        ori_meshCH_volume = _state.ori_meshCH_volume;
 
         return (*this);
     }
@@ -111,7 +95,15 @@ namespace coacd
     }
     double State::compute_reward()
     {
-        current_score = ComputeReward(params, ori_meshCH_volume, current_costs, current_parts, worst_part_idx, ori_mesh_area, ori_mesh_volume);
+        current_score = 0;
+        for (int i = 0; i < (int)current_costs.size(); ++i)
+        {
+            if (current_costs[i] > current_score)
+            {
+                current_score = current_costs[i];
+                worst_part_idx = i;
+            }
+        }
         return current_score;
     }
     Plane State::one_move(int worst_part_idx)
@@ -127,7 +119,7 @@ namespace coacd
         bool flag = Clip(current_parts[worst_part_idx].current_mesh, pos, neg, cutting_plane, cut_area);
         if (!flag)
         {
-            State next_state(params, current_costs, current_parts, initial_part);
+            State next_state(params, current_costs, current_parts);
             next_state.current_cost = INF;
             next_state.current_round = params.mcts_max_depth;
 
@@ -156,7 +148,7 @@ namespace coacd
             _current_costs.push_back(cost_pos);
             _current_costs.push_back(cost_neg);
 
-            State next_state(params, _current_costs, _current_parts, initial_part);
+            State next_state(params, _current_costs, _current_parts);
             _current_costs.clear();
             _current_parts.clear();
 
@@ -259,9 +251,6 @@ namespace coacd
         bool flag;
         double tmp;
         double max_cost;
-
-        Model ch;
-        m.ComputeAPX(ch);
 
         Model pos, neg, posCH, negCH;
         flag = Clip(m, pos, neg, first_plane, tmp);
@@ -586,24 +575,6 @@ namespace coacd
         }
 
         return true;
-    }
-
-    double ComputeReward(Params &params, double meshCH_v, vector<double> &current_costs, vector<Part> &current_parts, int &worst_part_idx, double ori_mesh_area, double ori_mesh_volume)
-    {
-        double reward = 0;
-        double h_max = 0;
-        for (int i = 0; i < (int)current_costs.size(); i++)
-        {
-            double h = current_costs[i];
-            if (h > h_max)
-            {
-                h_max = h;
-                worst_part_idx = i;
-            }
-            reward += h;
-        }
-
-        return h_max;
     }
 
     Node *tree_policy(Node *node, double initial_cost, bool &flag)

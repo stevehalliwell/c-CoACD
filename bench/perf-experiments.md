@@ -13,13 +13,28 @@ Windows x64, Ryzen 5 7600, Zig 0.17 `fast` native. Serial ABBA on cube, L-prism,
 - Torus: cold `463 → 461 ms`; warm scored cuts `60.6 → 58.8 ms`.
 - Spot holdout: cold `2,456 → 2,453 ms`; warm scored cuts `500 → 488 ms`.
 
-Both public PaMO derivatives also matched exact hull bytes. Their single candidate samples do not establish a gain: Voron `5,449 → 5,342 ms` cold; Menger `49,836 → 49,754 ms` cold. The three unchanged Menger cold samples spanned `47,777–59,263 ms`.
+Both public PaMO derivatives also matched exact hull bytes. Their single candidate samples do not establish a gain: Voron `5,449 → 5,342 ms` cold; Menger `49,836 → 49,754 ms` cold. The three unchanged Menger cold samples spanned `47,777–59,263 ms`. Private gates and raw reports stay local.
 
-Cold changes on the expensive fixtures overlap observed variation. No general end-to-end speedup claimed. Static and shared C99 tests passed. Checkpoint the bounded buffers; private repaired-input comparisons are pending. Raw local reports: `build/bench/perf/nn-storage/`.
+Cold changes on the expensive fixtures overlap observed variation. No general end-to-end speedup claimed. Static and shared C99 tests passed. Keep the bounded buffers. Raw local reports: `build/bench/perf/nn-storage/`.
+
+## 02 — Unused MCTS mesh and hull work
+
+Stop copying the root mesh into MCTS states and calculating its area, volume, and hull. Reward reads only the existing part scores. Remove a discarded root hull in cut-path refinement. Keep part scoring, tie rules, geometry order, and RNG calls.
+
+Serial baseline, isolated candidates, baseline replay. Three cold runs per batch. Identical ordered hull bytes on lid, body, repaired Voron, generated controls, and Spot. Times are medians in ms, baseline / candidate / baseline replay:
+
+- Teapot lid: `1,674 / 1,545 / 1,688` (7.7% lower than first baseline).
+- Teapot body: `5,090 / 4,668 / 5,053` (8.3% lower).
+- Repaired Voron: `4,470 / 3,858 / 4,511` (13.7% lower).
+
+All candidate samples were faster than the fastest unchanged sample for that fixture. Keep. No warm speedup measured. Raw local reports: `build/bench/perf/mcts-dead-work/`.
+
+## 03 — Unused mesh copy in Clip
+
+Isolated removal from the same baseline, same checks. Ordered bytes exact. Cold candidate medians: lid `1,704 ms`, body `5,052 ms`, Voron `4,501 ms`. All within unchanged sample ranges. No speedup claim; removal is cleanup only. Raw local reports: `build/bench/perf/clip-dead-copy/`.
 
 ## Next isolated work removal
 
-- `mcts-dead-work`: stop copying the root mesh into MCTS states and calculating its area, volume, and hull. Reward reads only the existing part scores. Remove a discarded root hull in cut-path refinement. Keep part scoring, tie rules, geometry order, and RNG calls.
-- `clip-dead-copy`: remove an unused full input mesh copy from `Clip`. Keep the live input and both output meshes unchanged.
+`mcts-winning-split`: retain the winning split meshes and scores from rollout selection. Do not clip, build hulls, or score that plane again. Keep strict first-minimum tie order and RNG calls. A nonempty candidate set with no usable cut takes the existing failure path instead of reading an uninitialized plane.
 
-Build and measure independently from the same pre-optimization solver. Compare lid, body, and repaired Voron cold solves, then generated controls and Spot. Once proven, reprofile the reduced path before layout or SIMD changes. Likely larger work-removal leads: reuse the winning split and scores from MCTS rollout selection; reuse exact merge-pair scores across repeated finalization. The latter needs ordered geometry identity, bounded cache storage, and separate warm timing. Neither is a final-output lookup.
+Reprofile after keeping changes, before layout or SIMD. Another lead: reuse exact merge-pair scores across repeated finalization. This needs ordered geometry identity, bounded cache storage, and separate warm timing. It is not a final-output lookup.
