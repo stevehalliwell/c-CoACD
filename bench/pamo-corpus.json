@@ -8,7 +8,8 @@
     {
       "id": "menger-3-pamo-s1-g64",
       "obj": "../build/pamo-setup/public/menger-3-pamo-s1-g64.obj",
-      "sha256": "852bc8c27cfb30a20c65e49f766dcc66163fd0a206fc23d1ca548cd8ba1d38c3"
+      "sha256": "852bc8c27cfb30a20c65e49f766dcc66163fd0a206fc23d1ca548cd8ba1d38c3",
+      "coldOnly": true
     }
   ]
 }

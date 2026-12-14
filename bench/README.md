@@ -59,7 +59,7 @@ node scripts/run-bench-corpus.mjs CANDIDATE_EXE MANIFEST COMPARE_DIR --repeat 3 
   --reference OUTPUT_DIR
 ```
 
-`--help` shows manifest format. Pin OBJ bytes with SHA-256 and record probes before comparing variants. Run one process per case, serially. Keep timeouts separate from completed `case` reports. For expensive cases, add `--cold-only` to either command. It retains exact and quality checks but skips prepared solves, scored-cut timings, and the cache-range check. Use new output directories for reruns; keep private manifests and reports under `build/bench-private/`.
+`--help` shows manifest format. Pin OBJ bytes with SHA-256 and record probes before comparing variants. Run one process per case, serially. Keep timeouts separate from completed `case` reports. For expensive cases, set `coldOnly: true` in the manifest or add `--cold-only` for the whole run. It retains exact and quality checks but skips prepared solves, scored-cut timings, and the cache-range check. Use new output directories for reruns; keep private manifests and reports under `build/bench-private/`.
 
 ## Timing and cache scope
 

@@ -8,8 +8,8 @@ import { dirname, resolve } from 'node:path';
 
 const usage = `Usage: node scripts/run-bench-corpus.mjs EXE MANIFEST OUTPUT [--repeat N] [--timeout SECONDS] [--reference DIR] [--cold-only]
 Manifest: {"cases":[{"id":"mesh-id","obj":"mesh.obj","sha256":"64 hex digits",
-                    "probes":[["opening","clear",0,0,0,1,0,0]]}]}
-OBJ paths are relative to the manifest. Probes are optional. Output directory must not exist.
+                    "coldOnly":false,"probes":[["opening","clear",0,0,0,1,0,0]]}]}
+OBJ paths are relative to the manifest. coldOnly and probes are optional. Output directory must not exist.
 Write one TSV and log per case, plus result.json. Return nonzero if any case fails or times out.
 Keep manifests and reports for private fixtures in an ignored local directory.`;
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
@@ -55,7 +55,7 @@ async function main(argv) {
     requireThat(Array.isArray(cases) && cases.length > 0 && cases.length <= 64, 'invalid cases list');
     const ids = new Set();
     const verified = [];
-    for (const { id, obj, sha256, probes = [] } of cases) {
+    for (const { id, obj, sha256, probes = [], coldOnly: caseColdOnly = false } of cases) {
         requireThat(typeof id === 'string' && idPattern.test(id) && !ids.has(id.toLowerCase()), 'invalid or duplicate case ID');
         ids.add(id.toLowerCase());
         requireThat(typeof obj === 'string' && obj.length > 0 && /^[a-f0-9]{64}$/.test(sha256), `invalid OBJ record for ${id}`);
@@ -64,13 +64,15 @@ async function main(argv) {
         requireThat(Array.isArray(probes) && probes.every(p => Array.isArray(p) && p.length === 8 &&
             typeof p[0] === 'string' && idPattern.test(p[0]) && ['clear', 'blocked'].includes(p[1]) &&
             p.slice(2).every(Number.isFinite)), `invalid probes for ${id}`);
-        verified.push({ id, mesh, probes });
+        requireThat(typeof caseColdOnly === 'boolean', `invalid coldOnly setting for ${id}`);
+        verified.push({ id, mesh, probes, caseColdOnly });
     }
     await mkdir(output);
     const results = [];
-    for (const { id, mesh, probes } of verified) {
+    for (const { id, mesh, probes, caseColdOnly } of verified) {
         const args = ['--no-controls', '--repeat', String(repeat), '--mesh', id, mesh];
-        if (coldOnly) args.push('--cold-only');
+        const cold = coldOnly || caseColdOnly;
+        if (cold) args.push('--cold-only');
         if (reference) args.push('--reference', resolve(reference, `${id}.tsv`));
         for (const p of probes) args.push('--probe', id, ...p.map(String));
         const out = await open(resolve(output, `${id}.tsv`), 'wx');
@@ -82,7 +84,7 @@ async function main(argv) {
         const row = report.split(/\r?\n/).find(line => line.startsWith(`case\t${id}\t`));
         const grade = row?.split('\t').at(-1) ?? null;
         if (status.status === 'complete' && !['baseline', 'exact', 'equivalent'].includes(grade)) status.status = 'invalid_report';
-        results.push({ id, grade, ...status });
+        results.push({ id, grade, scope: cold ? 'cold-only' : 'full', ...status });
     }
     const result = JSON.stringify({ repeat, timeout, coldOnly, cases: results });
     await writeFile(resolve(output, 'result.json'), `${result}\n`, { encoding: 'utf8', flag: 'wx' });
