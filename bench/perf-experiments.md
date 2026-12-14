@@ -39,4 +39,12 @@ Retain the winning split meshes and scores. Do not clip, build hulls, or score t
 
 Isolated from experiments 01–03. Same baseline brackets as experiments 02–03. Three cold runs: lid `1,569 ms` (6.3% lower), body `4,724 ms` (7.2% lower), Voron `4,201 ms` (6.0% lower). All candidate samples beat the fastest unchanged sample for that fixture. Ordered hull bytes exact on these fixtures, generated controls and Spot. Generated controls and Spot also matched prepared, fresh and warm modes. Keep. The combined gain is not the sum of isolated results; test the combined build separately. Raw local reports: `build/bench/perf/mcts-winning-split/`.
 
-Reprofile the combined code before layout or SIMD. Another lead: reuse exact merge-pair scores across repeated finalization. This needs ordered geometry identity, bounded cache storage, and separate warm timing. It is not a final-output lookup.
+## Combined checkpoint
+
+Static and shared C99 tests passed. Ordered hull bytes match on the six original fixtures and all repaired timing inputs. Three cold runs per case: lid `1,664 ms`, body `5,089 ms`, Voron `4,249 ms`. Compared with experiment 02's unchanged medians, that is 0.6%, 0.0%, and 4.9% lower. The isolated gains did not add up in this batch. The later public repaired run had `3,677 ms` cold on Voron and `44,049 ms` cold on Menger, one sample each. Repeat against an interleaved baseline before claiming a combined gain.
+
+## Next checks
+
+- Compare scoped profiles of the unchanged and combined builds; check exact bytes and clip/hull call counts before attributing wall-time changes. Instrumented wall times are diagnostic only.
+- `kdtree-point-view`: let Hausdorff and pair-distance queries borrow existing ordered points instead of allocating and copying them into a second layout. Check cold and warm paths independently.
+- Reuse exact merge-pair scores across repeated finalization. Start with hit-rate measurements on repeated thresholds. Any retained cache needs ordered geometry identity, bounded storage, and separate warm timing. It is not a final-output lookup.
