@@ -159,6 +159,14 @@ int main(int argc, char *argv[])
     params.threshold = min(params.threshold, 1.0);
   }
 
+  #if !WITH_3RD_PARTY_LIBS
+    if (params.preprocess_mode == "on")
+    {
+      logger::critical("This build does not support mesh preprocessing.");
+      return 1;
+    }
+  #endif
+
   Model m;
   array<array<double, 3>, 3> rot;
 
@@ -198,8 +206,8 @@ int main(int argc, char *argv[])
     logger::info("Mesh Manifoldness: {}", is_manifold);
     if (!is_manifold)
     {
-      logger::critical("The mesh is not a 2-manifold! Please enable WITH_3RD_PARTY_LIBS during compilation, or use third-party libraries to preprocess the mesh.");
-      exit(0);
+      logger::critical("The mesh is not a 2-manifold. Repair it before running CoACD.");
+      return 1;
     }
 
   #endif
@@ -209,7 +217,7 @@ int main(int argc, char *argv[])
   if (params.pca)
     rot = m.PCA();
 
-  vector<Model> parts = Compute(m, params);
+  vector<Model> parts = Compute(m, params, nullptr);
 
   RecoverParts(parts, bbox, rot, params);
 

@@ -2,8 +2,10 @@
 #include "mcts.h"
 #include "config.h"
 #include "bvh.h"
+#include "../public/coacd.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <vector>
@@ -11,7 +13,6 @@
 #if defined(WITH_STD_THREADS)
 #include <thread>
 #include <mutex>
-#include <chrono>
 #endif
 
 namespace coacd
@@ -243,7 +244,7 @@ namespace coacd
         merge.ComputeAPX(ch, params.apx_mode, true);
     }
 
-    double MergeConvexHulls(Model &m, vector<Model> &meshs, vector<Model> &cvxs, Params &params, double epsilon, double threshold)
+    double MergeConvexHulls(Model &m, vector<Model> &meshs, vector<Model> &cvxs, Params &params, double epsilon, double threshold, OutputRange *output)
     {
         logger::info(" - Merge Convex Hulls");
         size_t nConvexHulls = (size_t)cvxs.size();
@@ -361,6 +362,22 @@ namespace coacd
                     break;
                 }
 
+                if (output && params.max_convex_hull > 0)
+                {
+                    // The pair costs and their order do not use the tuning threshold or hull cap.
+                    // Constrain only the setting(s) needed to keep this merge or stop decision.
+                    if (!(bestCost > params.threshold))
+                    {
+                        if (bestCost > output->threshold_begin) output->threshold_begin = bestCost;
+                    }
+                    else if ((int)cvxs.size() <= params.max_convex_hull)
+                    {
+                        output->threshold_end = std::min(output->threshold_end, bestCost);
+                        output->hull_min = std::max(output->hull_min, (int)cvxs.size());
+                    }
+                    else
+                        output->hull_max = std::min(output->hull_max, (int)cvxs.size() - 1);
+                }
                 if (params.max_convex_hull <= 0)
                 {
                     // if dose not set max nConvexHull, stop the merging when bestCost is larger than the threshold
@@ -518,10 +535,19 @@ namespace coacd
         }
     }
 
-    vector<Model> Compute(Model &mesh, Params &params)
+    vector<Model> Compute(Model &mesh, Params &params, CutCache *cuts)
     {
         vector<Model> InputParts = {mesh};
         vector<Model> parts, pmeshs;
+        vector<int> input_ids;
+        if (cuts)
+        {
+            if (cuts->nodes.empty()) cuts->nodes.emplace_back();
+            input_ids.push_back(0);
+            cuts->searched = cuts->reused = 0;
+            cuts->output = {};
+        }
+        const auto partition_start = std::chrono::steady_clock::now();
 
 #if defined(_OPENMP)
         double start, end;
@@ -550,6 +576,8 @@ namespace coacd
             vector<Model> pos_slots(num_inputs), neg_slots(num_inputs);
             vector<Model> done_ch(num_inputs), done_mesh(num_inputs);
             vector<char> has_pos(num_inputs, 0), has_neg(num_inputs, 0), done(num_inputs, 0);
+            vector<char> searched(cuts ? num_inputs : 0), reused(cuts ? num_inputs : 0);
+            vector<double> scores(cuts ? num_inputs : 0);
             auto process_mesh_part = [&](int p) {
                 double local_cut_area;
                 random_engine.seed(params.seed);
@@ -557,56 +585,102 @@ namespace coacd
                     logger::info("Processing [{:.1f}%]", p * 100.0 / num_inputs);
 
                 Model pmesh = InputParts[p], pCH;
-                Plane bestplane;
-                pmesh.ComputeAPX(pCH, params.apx_mode, true);
-                double h = ComputeHCost(pmesh, pCH, params.rv_k, params.resolution, params.seed, 0.0001, false);
+                auto *cut = cuts && input_ids[p] >= 0 ? &cuts->nodes[input_ids[p]] : nullptr;
+                bool known_score = cut && cut->state != CachedCut::Unscored;
+                double h;
+                if (known_score)
+                    h = cut->score;
+                else
+                {
+                    pmesh.ComputeAPX(pCH, params.apx_mode, true);
+                    h = ComputeHCost(pmesh, pCH, params.rv_k, params.resolution, params.seed, 0.0001, false);
+                    if (cut && std::isfinite(h))
+                    {
+                        cut->state = CachedCut::Scored;
+                        cut->score = h;
+                    }
+                }
 
+                if (cuts) scores[p] = h;
+                Plane bestplane;
+                bool split = false;
                 if (h > params.threshold)
                 {
-                    vector<Plane> planes, best_path;
-
-                    // MCTS for cutting plane
-                    Node *node = new Node(params);
-                    State state(params, pmesh);
-                    node->set_state(state);
-                    Node *best_next_node = MonteCarloTreeSearch(params, node, best_path);
-                    if (best_next_node == NULL)
+                    if (cut && cut->state >= CachedCut::NoCut)
                     {
-                        done_ch[p] = pCH;
-                        done_mesh[p] = pmesh;
-                        done[p] = 1;
-                        free_tree(node, 0);
+                        reused[p] = 1;
+                        split = cut->state == CachedCut::Split;
+                        if (split)
+                        {
+                            bestplane = Plane(cut->plane[0], cut->plane[1], cut->plane[2], cut->plane[3]);
+                            bestplane.pFlag = cut->three_points;
+                            if (bestplane.pFlag)
+                            {
+                                bestplane.p0 = cut->plane_points[0];
+                                bestplane.p1 = cut->plane_points[1];
+                                bestplane.p2 = cut->plane_points[2];
+                            }
+                        }
                     }
                     else
                     {
-                        bestplane = best_next_node->state->current_value.first;
-                        TernaryMCTS(pmesh, params, bestplane, best_path, best_next_node->quality_value); // using Rv to Ternary refine
+                        if (cuts) searched[p] = 1;
+                        if (known_score)
+                        {
+                            // An unvisited cut must begin with the same RNG state as a cold search.
+                            pmesh.ComputeAPX(pCH, params.apx_mode, true);
+                            ComputeHCost(pmesh, pCH, params.rv_k, params.resolution, params.seed, 0.0001, false);
+                            known_score = false;
+                        }
+                        vector<Plane> best_path;
+                        Node *node = new Node(params);
+                        State state(params, pmesh);
+                        node->set_state(state);
+                        Node *best_next_node = MonteCarloTreeSearch(params, node, best_path);
+                        split = best_next_node != nullptr;
+                        if (split)
+                        {
+                            bestplane = best_next_node->state->current_value.first;
+                            TernaryMCTS(pmesh, params, bestplane, best_path, best_next_node->quality_value);
+                        }
                         free_tree(node, 0);
-
-                        Model pos, neg;
-                        bool clipf = Clip(pmesh, pos, neg, bestplane, local_cut_area);
-                        if (!clipf)
+                        if (cut && cut->state == CachedCut::Scored)
                         {
-                            logger::error("Wrong clip proposal!");
-                            throw runtime_error("Wrong clip proposal!");
-                        }
-                        if ((int)pos.triangles.size() > 0)
-                        {
-                            pos_slots[p] = pos;
-                            has_pos[p] = 1;
-                        }
-                        if ((int)neg.triangles.size() > 0)
-                        {
-                            neg_slots[p] = neg;
-                            has_neg[p] = 1;
+                            if (!split) cut->state = CachedCut::NoCut;
+                            else
+                            {
+                                // Side tests can use Clip's three-point representation, not only coefficients.
+                                cut->state = CachedCut::Split;
+                                cut->plane = {bestplane.a, bestplane.b, bestplane.c, bestplane.d};
+                                cut->three_points = bestplane.pFlag;
+                                if (cut->three_points) cut->plane_points = {bestplane.p0, bestplane.p1, bestplane.p2};
+                            }
                         }
                     }
                 }
-                else
+                if (!split)
                 {
+                    if (known_score) pmesh.ComputeAPX(pCH, params.apx_mode, true);
                     done_ch[p] = pCH;
                     done_mesh[p] = pmesh;
                     done[p] = 1;
+                    return;
+                }
+                Model pos, neg;
+                if (!Clip(pmesh, pos, neg, bestplane, local_cut_area))
+                {
+                    logger::error("Wrong clip proposal!");
+                    throw runtime_error("Wrong clip proposal!");
+                }
+                if (!pos.triangles.empty())
+                {
+                    pos_slots[p] = pos;
+                    has_pos[p] = 1;
+                }
+                if (!neg.triangles.empty())
+                {
+                    neg_slots[p] = neg;
+                    has_neg[p] = 1;
                 }
             };
 
@@ -658,32 +732,84 @@ namespace coacd
             	process_mesh_part(p);
             }
 #endif
+            vector<int> next_ids;
+            auto child_id = [&](int p, int side) -> int {
+                int id = input_ids[p];
+                if (id < 0 || cuts->nodes[id].state != CachedCut::Split) return -1;
+                int child = cuts->nodes[id].children[side];
+                if (child < 0 && cuts->nodes.size() < CutCacheLimit)
+                {
+                    child = static_cast<int>(cuts->nodes.size());
+                    cuts->nodes[id].children[side] = child;
+                    cuts->nodes.emplace_back();
+                }
+                return child;
+            };
             for (int p = 0; p < num_inputs; p++)
             {
+                if (cuts)
+                {
+                    cuts->searched += searched[p] != 0;
+                    cuts->reused += reused[p] != 0;
+                    if (scores[p] > params.threshold)
+                        cuts->output.threshold_end = std::min(cuts->output.threshold_end, scores[p]);
+                    else if (scores[p] > cuts->output.threshold_begin)
+                        cuts->output.threshold_begin = scores[p];
+                }
                 if (done[p])
                 {
                     parts.push_back(done_ch[p]);
                     pmeshs.push_back(done_mesh[p]);
                 }
                 if (has_pos[p])
+                {
                     tmp.push_back(pos_slots[p]);
+                    if (cuts) next_ids.push_back(child_id(p, 0));
+                }
                 if (has_neg[p])
+                {
                     tmp.push_back(neg_slots[p]);
+                    if (cuts) next_ids.push_back(child_id(p, 1));
+                }
             }
             logger::info("Processing [100.0%]");
             InputParts.clear();
             InputParts = tmp;
             tmp.clear();
+            input_ids = std::move(next_ids);
             iter++;
         }
+        const auto finalize_start = std::chrono::steady_clock::now();
         if (params.merge)
-            MergeConvexHulls(mesh, pmeshs, parts, params);
+            MergeConvexHulls(mesh, pmeshs, parts, params, 0.02, 0.01, cuts ? &cuts->output : nullptr);
 
         if (params.decimate)
+        {
+            if (cuts)
+            {
+                for (const auto &part : parts)
+                {
+                    if (part.points.size() > size_t(params.max_ch_vertex))
+                    {
+                        // A different active cap can take a different number of collapse steps.
+                        cuts->output.vertex_min = cuts->output.vertex_max = params.max_ch_vertex;
+                        break;
+                    }
+                    cuts->output.vertex_min = std::max(cuts->output.vertex_min, (int)part.points.size());
+                }
+            }
             DecimateConvexHulls(parts, params);
+        }
 
         if (params.extrude)
             ExtrudeConvexHulls(parts, params);
+        if (cuts)
+        {
+            using std::chrono::duration_cast;
+            using std::chrono::milliseconds;
+            cuts->partition_ms = static_cast<uint32_t>(duration_cast<milliseconds>(finalize_start - partition_start).count());
+            cuts->finalize_ms = static_cast<uint32_t>(duration_cast<milliseconds>(std::chrono::steady_clock::now() - finalize_start).count());
+        }
 
 #if defined(_OPENMP)
         end = omp_get_wtime();

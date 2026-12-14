@@ -1,0 +1,97 @@
+const std = @import("std");
+
+const core_sources: []const []const u8 = &.{
+    "src/btConvexHull/btAlignedAllocator.cpp",
+    "src/btConvexHull/btConvexHullComputer.cpp",
+    "src/bvh.cpp",
+    "src/clip.cpp",
+    "src/cost.cpp",
+    "src/io.cpp",
+    "src/logger.cpp",
+    "src/mcts.cpp",
+    "src/model_obj.cpp",
+    "src/process.cpp",
+    "src/quickhull/QuickHull.cpp",
+    "src/shape.cpp",
+    "src/sobol.cpp",
+};
+const public_sources: []const []const u8 = &.{ "public/coacd.cpp", "public/coacd_c.cpp" };
+const public_headers = [_][]const u8{ "coacd.h", "coacd_c.h", "coacd_export.h" };
+
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+    const windows = target.result.os.tag == .windows;
+
+    const static = b.addLibrary(.{
+        .name = "coacd",
+        .root_module = libraryModule(b, target, optimize, "COACD_STATIC"),
+    });
+    b.installArtifact(static);
+
+    const cli = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+    configureCore(cli);
+    cli.addCMacro("COACD_STATIC", "1");
+    cli.addCSourceFiles(.{ .files = &.{"main.cpp"}, .flags = &.{"-std=c++20"} });
+    cli.linkLibrary(static);
+    b.installArtifact(b.addExecutable(.{ .name = "main", .root_module = cli }));
+
+    const shared = b.addLibrary(.{
+        .name = if (windows) "lib_coacd" else "_coacd",
+        .linkage = .dynamic,
+        .root_module = libraryModule(b, target, optimize, "_coacd_EXPORTS"),
+    });
+    if (windows) {
+        b.getInstallStep().dependOn(&b.addInstallArtifact(shared, .{ .implib_dir = .disabled }).step);
+        b.getInstallStep().dependOn(&b.addInstallFileWithDir(shared.getEmittedImplib(), .lib, "_coacd.lib").step);
+    } else {
+        b.installArtifact(shared);
+    }
+    for (public_headers) |header| {
+        const source = b.path(b.fmt("public/{s}", .{header}));
+        b.getInstallStep().dependOn(&b.addInstallHeaderFile(source, b.fmt("CoACD/{s}", .{header})).step);
+    }
+
+    const test_step = b.step("test", "Run C99 API checks against static and shared CoACD");
+    const static_check = addC99Check(b, target, optimize, static, "check_coacd_static");
+    static_check.root_module.addCMacro("COACD_STATIC", "1");
+    test_step.dependOn(&b.addRunArtifact(static_check).step);
+
+    const shared_check = addC99Check(b, target, optimize, shared, "check_coacd_shared");
+    const shared_run = if (windows) runBesideDll(b, shared_check, shared) else b.addRunArtifact(shared_check);
+    test_step.dependOn(&shared_run.step);
+}
+
+fn libraryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, linkage_macro: []const u8) *std.Build.Module {
+    const module = b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+        .link_libcpp = true,
+        .strip = optimize == .fast or optimize == .small,
+    });
+    module.addIncludePath(b.path("3rd/cdt/CDT/include"));
+    configureCore(module);
+    module.addCSourceFiles(.{ .files = core_sources, .flags = &.{"-std=c++20"} });
+    module.addCSourceFiles(.{ .files = public_sources, .flags = &.{ "-std=c++20", b.fmt("-D{s}", .{linkage_macro}) } });
+    return module;
+}
+
+fn configureCore(module: *std.Build.Module) void {
+    module.addCMacro("WITH_3RD_PARTY_LIBS", "0");
+    module.addCMacro("DISABLE_SPDLOG", "1");
+}
+
+fn addC99Check(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, library: *std.Build.Step.Compile, name: []const u8) *std.Build.Step.Compile {
+    const module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    module.addIncludePath(b.path("public"));
+    module.addCSourceFiles(.{ .files = &.{"tests/check_coacd_c.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+    module.linkLibrary(library);
+    return b.addExecutable(.{ .name = name, .root_module = module });
+}
+
+fn runBesideDll(b: *std.Build, exe: *std.Build.Step.Compile, dll: *std.Build.Step.Compile) *std.Build.Step.Run {
+    const files = b.addWriteFiles();
+    _ = files.addCopyFile(dll.getEmittedBin(), dll.out_filename);
+    const check = files.addCopyFile(exe.getEmittedBin(), exe.out_filename);
+    return b.addRunFile(check);
+}

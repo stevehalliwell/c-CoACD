@@ -14,6 +14,42 @@ void RecoverParts(vector<Model> &meshes, vector<double> bbox,
   }
 }
 
+static void PreprocessModel(Model &m, Params &params) {
+#if WITH_3RD_PARTY_LIBS
+  if (params.preprocess_mode == std::string("auto")) {
+    bool is_manifold = IsManifold(m);
+    logger::info("Mesh Manifoldness: {}", is_manifold);
+    if (!is_manifold)
+      ManifoldPreprocess(params, m);
+  } else if (params.preprocess_mode == std::string("on")) {
+    ManifoldPreprocess(params, m);
+  }
+#else
+  bool is_manifold = IsManifold(m);
+  if (!is_manifold)
+    throw std::runtime_error("The mesh is not a 2-manifold!");
+#endif
+}
+
+PreparedMesh PrepareMesh(Mesh const &input, std::string preprocess, int prep_resolution) {
+  if (prep_resolution < 5 || prep_resolution > 1000) {
+    throw std::invalid_argument("Preprocess resolution outside 5..1000.");
+  }
+  Params params;
+  params.preprocess_mode = preprocess;
+  params.prep_resolution = prep_resolution;
+  Model m;
+  m.Load(input.vertices, input.indices);
+  auto bounds = m.Normalize();
+  PreprocessModel(m, params);
+  PreparedMesh prepared;
+  std::copy(bounds.begin(), bounds.end(), prepared.asset_bounds.begin());
+  std::copy(m.bbox, m.bbox + 6, prepared.search_bounds.begin());
+  prepared.mesh.vertices = std::move(m.points);
+  prepared.mesh.indices = std::move(m.triangles);
+  return prepared;
+}
+
 std::vector<Mesh> CoACD(Mesh const &input, double threshold,
                         int max_convex_hull, std::string preprocess_mode,
                         int prep_resolution, int sample_resolution,
@@ -21,7 +57,10 @@ std::vector<Mesh> CoACD(Mesh const &input, double threshold,
                         bool pca, bool merge, bool decimate, int max_ch_vertex,
                         bool extrude, double extrude_margin,
                         std::string apx_mode, unsigned int seed,
-                        bool real_metric) {
+                        bool real_metric, unsigned cut_axes, PreparedMesh const *prepared, CutCache *cuts) {
+  if (!cut_axes || (cut_axes & ~unsigned(CutAuto)) || (cut_axes != CutAuto && pca)) {
+    throw std::invalid_argument("Choose nonempty asset-space cut axes; explicit axes cannot use PCA.");
+  }
 
   logger::info("threshold               {}", threshold);
   logger::info("max # convex hull       {}", max_convex_hull);
@@ -62,6 +101,7 @@ std::vector<Mesh> CoACD(Mesh const &input, double threshold,
   params.mcts_nodes = mcts_nodes;
   params.mcts_iteration = mcts_iteration;
   params.mcts_max_depth = mcts_max_depth;
+  params.cut_axes = cut_axes;
   params.pca = pca;
   params.merge = merge;
   params.decimate = decimate;
@@ -73,8 +113,16 @@ std::vector<Mesh> CoACD(Mesh const &input, double threshold,
   params.real_metric = real_metric;
 
   Model m;
-  m.Load(input.vertices, input.indices);
-  vector<double> bbox = m.Normalize();
+  vector<double> bbox;
+  if (prepared) {
+    m.points = prepared->mesh.vertices;
+    m.triangles = prepared->mesh.indices;
+    std::copy(prepared->search_bounds.begin(), prepared->search_bounds.end(), m.bbox);
+    bbox.assign(prepared->asset_bounds.begin(), prepared->asset_bounds.end());
+  } else {
+    m.Load(input.vertices, input.indices);
+    bbox = m.Normalize();
+  }
 
   if (real_metric) {
     double m_len = max(max(bbox[1] - bbox[0], bbox[3] - bbox[2]), bbox[5] - bbox[4]);
@@ -89,26 +137,13 @@ std::vector<Mesh> CoACD(Mesh const &input, double threshold,
   array<array<double, 3>, 3> rot{
       {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}}};
 
-#if WITH_3RD_PARTY_LIBS
-  if (params.preprocess_mode == std::string("auto")) {
-    bool is_manifold = IsManifold(m);
-    logger::info("Mesh Manifoldness: {}", is_manifold);
-    if (!is_manifold)
-      ManifoldPreprocess(params, m);
-  } else if (params.preprocess_mode == std::string("on")) {
-    ManifoldPreprocess(params, m);
-  }
-#else
-  bool is_manifold = IsManifold(m);
-  if (!is_manifold)
-    throw std::runtime_error("The mesh is not a 2-manifold!");
-#endif
+  if (!prepared) PreprocessModel(m, params);
 
   if (pca) {
     rot = m.PCA();
   }
 
-  vector<Model> parts = Compute(m, params);
+  vector<Model> parts = Compute(m, params, cuts);
   RecoverParts(parts, bbox, rot);
 
   std::vector<Mesh> result;

@@ -1,0 +1,131 @@
+#include "coacd_c.h"
+#include "coacd.h"
+
+#include <cmath>
+#include <limits>
+#include <new>
+
+static_assert(unsigned(coacd::CutX) == COACD_C_CUT_X &&
+              unsigned(coacd::CutY) == COACD_C_CUT_Y &&
+              unsigned(coacd::CutZ) == COACD_C_CUT_Z &&
+              unsigned(coacd::CutAuto) == COACD_C_CUT_AUTO);
+
+namespace {
+constexpr const char *preprocess_modes[] = {"auto", "on", "off"};
+constexpr size_t core_index_limit = std::numeric_limits<int>::max();
+constexpr double float_limit = std::numeric_limits<float>::max();
+
+const char *validate_settings(const coacd_c_settings &s) {
+    if (!(s.threshold > 0 && s.threshold <= 1) || s.max_hulls < 1 || s.max_vertices < 4 ||
+        s.preprocess < COACD_C_PREPROCESS_AUTO || s.preprocess > COACD_C_PREPROCESS_OFF ||
+        s.prep_resolution < 5 || s.prep_resolution > 1000 ||
+        !s.cut_axes || (s.cut_axes & ~uint32_t(COACD_C_CUT_AUTO))) {
+        return "Invalid decomposition settings.";
+    }
+#if !WITH_3RD_PARTY_LIBS
+    if (s.preprocess == COACD_C_PREPROCESS_ON)
+        return "This CoACD build does not support mesh preprocessing.";
+#endif
+    return nullptr;
+}
+
+const char *build_mesh(coacd::Mesh &mesh, const float *xyz, size_t point_count,
+                       const uint32_t *indices, size_t index_count) {
+    if (!xyz || point_count < 4 || point_count > core_index_limit / 3 ||
+        point_count > SIZE_MAX / (3 * sizeof(float)) ||
+        !indices || index_count < 3 || index_count % 3 ||
+        index_count > core_index_limit || index_count > SIZE_MAX / sizeof(uint32_t)) {
+        return "Invalid mesh arrays or counts.";
+    }
+
+    mesh.vertices.reserve(point_count);
+    for (size_t i = 0; i < point_count; ++i) {
+        const float *p = xyz + 3 * i;
+        if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2]))
+            return "Mesh contains a nonfinite point.";
+        mesh.vertices.push_back({p[0], p[1], p[2]});
+    }
+
+    mesh.indices.reserve(index_count / 3);
+    for (size_t i = 0; i < index_count; i += 3) {
+        const uint32_t a = indices[i], b = indices[i + 1], c = indices[i + 2];
+        if (a >= point_count || b >= point_count || c >= point_count)
+            return "Triangle index is out of range.";
+        const auto &p = mesh.vertices[a], &q = mesh.vertices[b], &r = mesh.vertices[c];
+        const double x = q[0] - p[0], y = q[1] - p[1], z = q[2] - p[2];
+        const double u = r[0] - p[0], v = r[1] - p[1], w = r[2] - p[2];
+        if (y * w == z * v && z * u == x * w && x * v == y * u)
+            return "Mesh contains a degenerate triangle.";
+        mesh.indices.push_back({int(a), int(b), int(c)});
+    }
+    return nullptr;
+}
+
+const char *copy_hulls(const std::vector<coacd::Mesh> &parts, const coacd_c_settings &s,
+                       coacd_c_result &result) {
+    if (parts.empty() || parts.size() > size_t(s.max_hulls))
+        return "CoACD returned no hulls or exceeded the hull limit.";
+    if (parts.size() > result.hull_capacity)
+        return "Insufficient hull capacity.";
+
+    // Validate all output before writing into caller storage.
+    size_t total = 0;
+    for (const auto &part : parts) {
+        const size_t count = part.vertices.size();
+        if (count < 4 || count > size_t(s.max_vertices))
+            return "CoACD returned an invalid hull vertex count.";
+        if (count > result.point_capacity - total)
+            return "Insufficient point capacity.";
+        total += count;
+        for (const auto &point : part.vertices)
+            for (double v : point)
+                if (!(v >= -float_limit && v <= float_limit))
+                    return "CoACD returned an invalid hull point.";
+    }
+
+    size_t offset = 0;
+    for (size_t i = 0; i < parts.size(); ++i) {
+        const auto &vertices = parts[i].vertices;
+        result.hulls[i] = {offset, vertices.size()};
+        for (const auto &point : vertices) {
+            for (size_t axis = 0; axis < 3; ++axis)
+                result.xyz[3 * offset + axis] = float(point[axis]);
+            ++offset;
+        }
+    }
+    result.hull_count = parts.size();
+    result.point_count = total;
+    return nullptr;
+}
+}
+
+extern "C" {
+coacd_c_settings coacd_c_defaults(void) {
+    return {0.12, 8, 32, COACD_C_PREPROCESS_AUTO, 50, COACD_C_CUT_AUTO, 0};
+}
+
+const char *coacd_c_generate(const coacd_c_settings *settings, const float *xyz, size_t point_count,
+                             const uint32_t *indices, size_t index_count, coacd_c_result *result) {
+    if (!settings) return "Missing decomposition settings.";
+    if (const char *issue = validate_settings(*settings)) return issue;
+    if (!result || !result->hulls || !result->xyz ||
+        result->hull_capacity > SIZE_MAX / sizeof(coacd_c_hull) ||
+        result->point_capacity > SIZE_MAX / (3 * sizeof(float))) {
+        return "Invalid decomposition output buffers.";
+    }
+
+    try {
+        coacd::Mesh mesh;
+        if (const char *issue = build_mesh(mesh, xyz, point_count, indices, index_count)) return issue;
+        const auto &s = *settings;
+        const auto parts = coacd::CoACD(mesh, s.threshold, s.max_hulls, preprocess_modes[s.preprocess],
+                                       s.prep_resolution, 2000, 20, 150, 3, false, true, true,
+                                       s.max_vertices, false, 0.01, "ch", s.seed, false, s.cut_axes);
+        return copy_hulls(parts, s, *result);
+    } catch (const std::bad_alloc &) {
+        return "CoACD exhausted memory.";
+    } catch (...) {
+        return "CoACD could not decompose the mesh.";
+    }
+}
+}
