@@ -165,6 +165,12 @@ One aggregate per worker. Reset part and node cursors per search, and rewind rol
 
 Exact on tuning, Spot, and both public and all four anonymous repaired derivatives (cold-only replay for derivatives except the full Voron check). Static/shared C99 passed. Cold medians in ms, unchanged/candidate/replay: lid `1,306 / 1,215 / 1,458`, body `3,934 / 3,676 / 4,140`. Lid ranges disjoint, body ranges overlap. No warm claim. Raw local reports: `build/bench/perf/mcts-flat-workspace/`.
 
+## 24 — Stop Hausdorff refinement below the running maximum
+
+Keep the same KNN results and traversal. Stop testing triangles once a query's running minimum cannot raise the global maximum. Only use the new exit at or below the nearest-sample fallback cutoff (`10`); above it, the fallback could still change the result. Keep the original near-zero exit. Exact on the tuning fixtures, Spot, and Voron.
+
+Isolated from `4007770`. Body cold `3,850 / 3,377 / 3,862 ms` and lid cold `1,198 / 1,091 / 1,259 ms` (unchanged/candidate/replay). Body warm `1,216 / 791 / 1,213 ms`, lid warm `299 / 204 / 304 ms`. Candidate ranges disjoint from both brackets for these runs. Warm medians 32–35% lower than the first unchanged bracket. Raw local reports: `build/bench/perf/hausdorff-max-bound/`.
+
 ## Next allocation checks
 
 - Measure CDT and hull workspace separately. Keep cached state and returned hulls outside reusable scratch.

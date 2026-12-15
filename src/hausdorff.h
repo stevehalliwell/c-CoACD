@@ -168,6 +168,9 @@ namespace coacd
         indexA.buildIndex();
         indexB.buildIndex();
 
+        // Once the minimum cannot raise cmax, further neighbors do not matter.
+        // Do not prune above the distance where the nearest-sample fallback applies.
+        constexpr double sample_fallback = 10;
         constexpr size_t neighbor_count = 10;
         for (int i = 0; i < nB; i++)
         {
@@ -176,7 +179,7 @@ namespace coacd
             double out_dist_sqr[neighbor_count]{};
 
             const size_t num_results = indexA.knnSearch(query_pt, neighbor_count, ret_index, out_dist_sqr);
-
+            const double prune_at = min(cmax, sample_fallback);
             double cmin = INF;
             for (int j = 0; j < (int)num_results; j++)
             {
@@ -185,11 +188,11 @@ namespace coacd
                 if (distance < cmin)
                 {
                     cmin = distance;
-                    if (cmin < 1e-14)
+                    if (cmin < 1e-14 || cmin <= prune_at)
                         break;
                 }
             }
-            if (cmin > 10)
+            if (cmin > sample_fallback)
                 cmin = sqrt(out_dist_sqr[0]);
             if (cmin > cmax && INF > cmin)
                 cmax = cmin;
@@ -202,7 +205,7 @@ namespace coacd
             double out_dist_sqr[neighbor_count]{};
 
             const size_t num_results = indexB.knnSearch(query_pt, neighbor_count, ret_index, out_dist_sqr);
-
+            const double prune_at = min(cmax, sample_fallback);
             double cmin = INF;
             for (int j = 0; j < (int)num_results; j++)
             {
@@ -211,11 +214,11 @@ namespace coacd
                 if (distance < cmin)
                 {
                     cmin = distance;
-                    if (cmin < 1e-14)
+                    if (cmin < 1e-14 || cmin <= prune_at)
                         break;
                 }
             }
-            if (cmin > 10)
+            if (cmin > sample_fallback)
                 cmin = sqrt(out_dist_sqr[0]);
             if (cmin > cmax && INF > cmin)
                 cmax = cmin;
