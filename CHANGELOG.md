@@ -10,7 +10,8 @@
 ### Changed
 
 - Reduced work and allocation traffic in clipping, hull search, scoring, and merge. Default build remains serial.
-- Reduced vendored hull and nearest-neighbor source and replaced the general Sobol sampler with the two-dimensional solver path.
+- Replaced vendored nearest-neighbor code with an allocation-free linear pair gate and a scratch-backed ordered 3D KD tree for face scoring. Retained original hull builders and frozen hull output.
+- Reduced vendored hull source and replaced the general Sobol sampler with the two-dimensional solver path.
 
 ### Fixed
 

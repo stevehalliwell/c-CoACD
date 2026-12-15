@@ -156,6 +156,36 @@ coacd::Mesh box(Point lo, Point hi) {
 }
 }
 
+#ifdef COACD_EXPERIMENTAL_HULLS
+bool closed_outward_hulls(const Parts &parts) {
+    if (parts.empty()) return false;
+    for (const auto &h : parts) {
+        if (h.vertices.size() < 4 || h.indices.size() < 4) return false;
+        Point center{};
+        for (const auto &p : h.vertices) {
+            if (!std::ranges::all_of(p, [](double x) { return std::isfinite(x); })) return false;
+            center = add(center, mul(p, 1.0 / h.vertices.size()));
+        }
+        std::vector<std::array<int, 2>> edges;
+        edges.reserve(3 * h.indices.size());
+        for (const auto &t : h.indices) {
+            for (int i = 0; i < 3; ++i) {
+                if (t[i] < 0 || static_cast<size_t>(t[i]) >= h.vertices.size()) return false;
+                edges.push_back({t[i], t[(i + 1) % 3]});
+            }
+            const auto f = face(h, t);
+            const double interior_side = dot(normal(f), sub(center, f[0]));
+            if (!std::isfinite(interior_side) || interior_side >= 0) return false;
+        }
+        std::ranges::sort(edges);
+        if (std::ranges::adjacent_find(edges) != edges.end()) return false;
+        for (const auto &edge : edges)
+            if (!std::ranges::binary_search(edges, std::array{edge[1], edge[0]})) return false;
+    }
+    return true;
+}
+#endif
+
 Fit measure_fit(const coacd::Mesh &mesh, const Parts &parts) {
     Point lo = mesh.vertices.at(0), hi = lo;
     for (auto p : mesh.vertices) {

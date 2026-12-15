@@ -32,7 +32,7 @@ namespace coacd
   struct OutputRange;
   void MergeConvexHulls(vector<Model> &part_meshes, vector<Model> &cvxs, Params &params, ScoreScratch &scratch, double threshold, OutputRange *output);
   void ExtrudeCH(Model &ch, Plane overlap_plane, Params &params, double margin = 0.01);
-  void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, ScoreScratch &scratch, double eps = 1e-4);
+  void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, double eps = 1e-4);
       // Consumes mesh storage; fills parts in decomposition order.
       void Compute(Model &&mesh, Params &params, CutCache *cuts, vector<Model> &parts);
   bool IsManifold(Model &input);

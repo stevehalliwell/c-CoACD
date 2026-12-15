@@ -77,9 +77,9 @@ int main(void)
         deps_score_workspace *workspace = NULL;
         double d = -1;
         CHECK(deps_score_workspace_create(&workspace) == DEPS_OK && workspace != NULL);
-        CHECK(deps_min_point_distance(mesh_a.points, mesh_b.points, workspace, &d) == DEPS_OK && d == 2);
-        CHECK(deps_min_point_distance(empty, mesh_b.points, workspace, &d) == DEPS_OK && d == DBL_MAX);
-        CHECK(deps_min_point_distance(mesh_a.points, empty, workspace, &d) == DEPS_OK && d == sqrt(DBL_MAX));
+        CHECK(deps_min_point_distance(mesh_a.points, mesh_b.points, &d) == DEPS_OK && d == 2);
+        CHECK(deps_min_point_distance(empty, mesh_b.points, &d) == DEPS_OK && d == DBL_MAX);
+        CHECK(deps_min_point_distance(mesh_a.points, empty, &d) == DEPS_OK && d == sqrt(DBL_MAX));
         CHECK(deps_sampled_face_distance(mesh_a, samples_a, mesh_b, samples_b, workspace, &d) == DEPS_OK && d == 2);
         CHECK(deps_sampled_face_distance(mesh_a, samples_a, mesh_b, no_samples, NULL, &d) == DEPS_OK && d == DBL_MAX);
         deps_score_workspace_destroy(workspace);

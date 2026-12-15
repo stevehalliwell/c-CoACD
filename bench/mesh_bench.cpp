@@ -1,4 +1,7 @@
 #include "quality.h"
+#ifdef COACD_EXPERIMENTAL_HULLS
+#include "hull_experiment.h"
+#endif
 
 #ifdef COACD_COUNT_COLD_NEW
 #define COACD_DEFINE_NEW_PROBE
@@ -50,6 +53,10 @@ struct Options {
     std::vector<std::pair<std::string,std::string>> paths;
     std::map<std::string,std::vector<Probe>> probes;
     bool controls = true, help = false, qualify_only = false, cold_only = false;
+#ifdef COACD_EXPERIMENTAL_HULLS
+    coacd::hull_experiment::Selection hulls;
+    std::filesystem::path hull_obj_dir;
+#endif
 };
 
 void help() {
@@ -58,6 +65,11 @@ void help() {
                  "                       [--no-controls] [--qualify-only | --cold-only]\n"
                  "                       [--reference REPORT.tsv] [--max-fit-delta ID FRACTION]...\n"
                  "Writes TSV to stdout. Fit distances use the source AABB diagonal as one unit.\n";
+#ifdef COACD_EXPERIMENTAL_HULLS
+    std::cout << "Experimental: --trial-hull BACKEND --final-hull BACKEND [--hull-smoke]\n"
+                 "BACKEND: baseline, box3d, qhull, convhull. --hull-smoke requires --cold-only.\n"
+                 "--hull-obj-dir NEW_DIR writes grouped, full-precision OBJ files after cold solves.\n";
+#endif
 }
 
 [[noreturn]] void fail(const char *message) { throw std::runtime_error(message); }
@@ -75,6 +87,17 @@ template<class T> T number(std::string_view s) {
     return value;
 }
 
+#ifdef COACD_EXPERIMENTAL_HULLS
+coacd::hull_experiment::Backend hull_backend(std::string_view name) {
+    using coacd::hull_experiment::Backend;
+    if (name == "baseline") return Backend::baseline;
+    if (name == "box3d") return Backend::box3d;
+    if (name == "qhull") return Backend::qhull;
+    if (name == "convhull") return Backend::convhull;
+    fail("expected hull backend: baseline, box3d, qhull, or convhull");
+}
+#endif
+
 Options parse_args(int argc, char **argv) {
     Options out;
     auto arg = [&](int &i) -> std::string_view {
@@ -86,6 +109,12 @@ Options parse_args(int argc, char **argv) {
         if (key == "--help") out.help = true;
         else if (key == "--repeat") out.repeat = number<unsigned>(arg(i));
         else if (key == "--reference") out.reference = arg(i);
+#ifdef COACD_EXPERIMENTAL_HULLS
+        else if (key == "--trial-hull") out.hulls.trial.backend = hull_backend(arg(i));
+        else if (key == "--final-hull") out.hulls.final.backend = hull_backend(arg(i));
+        else if (key == "--hull-smoke") out.hulls.count = true;
+        else if (key == "--hull-obj-dir") out.hull_obj_dir = arg(i);
+#endif
         else if (key == "--max-fit-delta") {
             const auto id = arg(i);
             const double tolerance = number<double>(arg(i));
@@ -120,6 +149,10 @@ Options parse_args(int argc, char **argv) {
     if (!out.max_fit_delta.empty() && out.reference.empty()) fail("max-fit-delta requires a reference");
     if (out.qualify_only && !out.reference.empty()) fail("qualify-only does not compare reference reports");
     if (out.qualify_only && out.cold_only) fail("qualify-only and cold-only are mutually exclusive");
+#ifdef COACD_EXPERIMENTAL_HULLS
+    if (out.hulls.count && !out.cold_only) fail("--hull-smoke requires --cold-only");
+    if (!out.hull_obj_dir.empty() && !out.cold_only) fail("--hull-obj-dir requires --cold-only");
+#endif
     std::map<std::string,bool> ids;
     if (out.controls) for (auto id : {"cube","l-prism","torus"}) ids.emplace(id,true);
     for (const auto &[id,path] : out.paths) if (!ids.emplace(id,true).second) fail("duplicate mesh ID");
@@ -350,8 +383,32 @@ std::string safe_message(std::string message) {
     return message;
 }
 
+#ifdef COACD_EXPERIMENTAL_HULLS
+void export_hull_obj(const std::filesystem::path &directory, const std::string &id,
+                     const Parts &hulls, std::string_view grade) {
+    std::ofstream out(directory / (id + ".obj"), std::ios::binary);
+    if (!out) fail("cannot create hull OBJ");
+    out.imbue(std::locale::classic());
+    out << std::setprecision(std::numeric_limits<double>::max_digits10);
+    out << "# CoACD ordered hull export\n# Grade: " << grade << '\n';
+    size_t offset = 1;
+    for (size_t i = 0; i < hulls.size(); ++i) {
+        const auto &h = hulls[i];
+        out << "o hull_" << i << '\n';
+        for (const auto &p : h.vertices) out << "v " << p[0] << ' ' << p[1] << ' ' << p[2] << '\n';
+        for (const auto &t : h.indices) out << "f " << offset + t[0] << ' ' << offset + t[1] << ' ' << offset + t[2] << '\n';
+        offset += h.vertices.size();
+    }
+    out.close();
+    if (!out) fail("could not write complete hull OBJ");
+}
+#endif
+
 bool run_case(const Input &input, const Options &o, const Record *ref) {
     const Settings target;
+#ifdef COACD_EXPERIMENTAL_HULLS
+    coacd::hull_experiment::selection = o.hulls;
+#endif
     // Qualify before timing. Cold still includes the solver's in-call manifold check.
     coacd::PrepareMesh(input.mesh,"off",20);
     if (o.qualify_only) {
@@ -420,6 +477,30 @@ bool run_case(const Input &input, const Options &o, const Record *ref) {
         const double median = (times[times.size()/2]+times[(times.size()-1)/2])*.5;
         std::cout << "median\t" << input.name << '\t' << mode << '\t' << median << '\n';
     }
+#ifdef COACD_EXPERIMENTAL_HULLS
+    if (o.hulls.count || !o.hull_obj_dir.empty()) {
+        const bool closed = bench::closed_outward_hulls(reference_hulls);
+        if (o.hulls.count) {
+            const auto &selection = coacd::hull_experiment::selection;
+            std::cout << "hull-smoke\t" << input.name << '\t'
+                      << selection.trial.candidate.calls << '\t' << selection.trial.declined << '\t'
+                      << selection.final.candidate.calls << '\t' << selection.final.declined << '\t'
+                      << (closed ? "pass" : "fail") << '\n';
+            std::cout << "hull-search\t" << input.name << '\t' << selection.clip_calls << '\t'
+                      << selection.searches << '\t' << selection.applied_splits << '\n';
+            const auto emit = [&](std::string_view path, const coacd::hull_experiment::Work &work) {
+                std::cout << "hull-work\t" << input.name << '\t' << path << '\t'
+                          << work.calls << '\t' << work.input_points << '\t' << work.wall_ns << '\n';
+            };
+            emit("trial-candidate", selection.trial.candidate);
+            emit("trial-quickhull", selection.trial.legacy);
+            emit("trial-bullet-fallback", selection.trial_bullet);
+            emit("final-candidate", selection.final.candidate);
+            emit("final-bullet", selection.final.legacy);
+        }
+        if (!closed) fail("output hulls are not closed, nondegenerate, and outward wound");
+    }
+#endif
     const auto fit = bench::measure_fit(input.mesh,reference_hulls);
     const auto blocked = bench::probe_results(reference_hulls,input.probes);
     bool probes_pass = true;
@@ -443,6 +524,10 @@ bool run_case(const Input &input, const Options &o, const Record *ref) {
     std::cout << "case\t" << input.name << '\t' << r.mesh << '\t' << r.output << '\t' << fit.hulls << '\t'
               << fit.vertices << '\t' << fit.exposed << '\t' << fit.missed_rms << '\t' << fit.missed_p95 << '\t'
               << fit.excess_rms << '\t' << fit.excess_p95 << '\t' << r.probes << '\t' << status << '\n';
+#ifdef COACD_EXPERIMENTAL_HULLS
+    // A valid mesh that fails the fit gate is useful for visual diagnosis.
+    if (!o.hull_obj_dir.empty()) export_hull_obj(o.hull_obj_dir, input.name, reference_hulls, status);
+#endif
     return status == "baseline" || status == "exact" || status == "equivalent";
 }
 }
@@ -461,6 +546,10 @@ int main(int argc, char **argv) {
         check_comparison();
         std::cout << "self-test\tquality-controls\tpass\n";
         const auto refs = read_reference(options.reference);
+#ifdef COACD_EXPERIMENTAL_HULLS
+        if (!options.hull_obj_dir.empty() && !std::filesystem::create_directory(options.hull_obj_dir))
+            fail("--hull-obj-dir must name a new directory");
+#endif
         bool passed = true;
         const auto run = [&](Input m) {
             try {

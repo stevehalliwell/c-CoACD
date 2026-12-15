@@ -25,7 +25,10 @@ HOOKS = {
         ('double R[3][3];', 'cold_trace::Work trace("triangulate");'),
         ('int oriN, std::pmr::vector<int> &vertex_map, std::pmr::vector<vec3d> &final_border,\n                                       std::pmr::vector<vec3i> &final_triangles, ClipArena &arena)\n    {', 'cold_trace::Work trace("filter");'),
     ],
-    'src/deps_nanoflann.cpp': [('deps_score_workspace *workspace, double *distance)\n{', 'cold_trace::Work trace("hausdorff");')],
+    'src/deps_score.cpp': [
+        ('deps_min_point_distance(deps_rows a, deps_rows b, double *distance)\n{', 'cold_trace::Work trace("hausdorff");'),
+        ('deps_score_workspace *workspace, double *distance)\n{', 'cold_trace::Work trace("hausdorff");'),
+    ],
     'src/model_obj.cpp': [('void Model::ComputeCH(Model &convex, QuickHullWorkspace &workspace)\n    {', 'cold_trace::Work trace("hull");')],
 }
 
@@ -37,7 +40,8 @@ def stage(dest):
     dest.mkdir(parents=True, exist_ok=False)
     for name in trees:
         shutil.copytree(ROOT / name, dest / name, ignore=shutil.ignore_patterns('.git'))
-    shutil.copyfile(ROOT / 'build.zig', dest / 'build.zig')
+    for filename in ('build.zig', 'build.zig.zon'):
+        shutil.copyfile(ROOT / filename, dest / filename)
     for name, hooks in HOOKS.items():
         path = dest / name
         text = path.read_text(encoding='utf-8')

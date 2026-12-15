@@ -8,7 +8,7 @@ const core_sources: []const []const u8 = &.{
     "src/cost.cpp",
     "src/deps_bullet.cpp",
     "src/deps_cdt.cpp",
-    "src/deps_nanoflann.cpp",
+    "src/deps_score.cpp",
     "src/deps_quickhull.cpp",
     "src/deps_sobol.cpp",
     "src/io.cpp",
@@ -28,12 +28,22 @@ pub fn build(b: *std.Build) void {
     const windows = target.result.os.tag == .windows;
     const cold_allocations = b.option(bool, "count-cold-new", "Count ordinary new requests in cold benchmark solves") orelse false;
     const phase_timing = b.option(bool, "profile-phases", "Print coarse static solver phase timings for diagnostics") orelse false;
+    const gate_capture = b.option(bool, "profile-score-gates", "Enable serial gate capture via COACD_SCORE_GATE_CAPTURE") orelse false;
+    const experimental_hulls = b.option(bool, "experimental-hulls", "Build the three experimental hull adapters into the static library and test them") orelse false;
 
     const static = b.addLibrary(.{
         .name = "coacd",
         .root_module = libraryModule(b, target, optimize, "COACD_STATIC"),
     });
     if (phase_timing) static.root_module.addCMacro("COACD_PROFILE_PHASES", "1");
+    if (gate_capture) {
+        static.root_module.addIncludePath(b.path("."));
+        static.root_module.addCMacro("COACD_PROFILE_SCORE_GATES", "1");
+    }
+    if (experimental_hulls) {
+        if (!addExperimentalHulls(b, static.root_module)) return;
+        static.root_module.addCMacro("COACD_EXPERIMENTAL_HULLS", "1");
+    }
     b.installArtifact(static);
 
     const cli = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
@@ -59,6 +69,8 @@ pub fn build(b: *std.Build) void {
         b.getInstallStep().dependOn(&b.addInstallHeaderFile(source, b.fmt("CoACD/{s}", .{header})).step);
     }
 
+    b.getInstallStep().dependOn(&b.addInstallFile(b.path("src/score_kd3.license.txt"), "share/licenses/CoACD/score-kd3.txt").step);
+
     const test_step = b.step("test", "Run API, ownership, Sobol sequence, and workspace reuse checks");
     const static_check = addC99Check(b, target, optimize, static, "check_coacd_static");
     static_check.root_module.addCMacro("COACD_STATIC", "1");
@@ -74,6 +86,42 @@ pub fn build(b: *std.Build) void {
     deps_check.linkLibrary(static);
     test_step.dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = "check_deps_c99", .root_module = deps_check })).step);
 
+    const score_test = b.addRunArtifact(addScoreRunner(b, target, optimize, static, .test_runner));
+    const score_checks = b.step("test-deps-score", "Check ordered neighbors, exact scores, and scratch ownership");
+    score_checks.dependOn(&score_test.step);
+    const neighbor_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+    neighbor_module.addIncludePath(b.path("."));
+    neighbor_module.addCSourceFiles(.{ .files = &.{"tests/check_score_neighbors.c"}, .flags = &.{ "-std=c99", "-pedantic-errors", "-ffp-contract=off" } });
+    neighbor_module.addCSourceFiles(.{ .files = &.{"tests/score_neighbors.cpp"}, .flags = &.{"-std=c++20"} });
+    const neighbor_exe = b.addExecutable(.{ .name = "check_score_neighbors", .root_module = neighbor_module });
+    const neighbor_run = b.addRunArtifact(neighbor_exe);
+    score_checks.dependOn(&neighbor_run.step);
+    test_step.dependOn(score_checks);
+    const score_bench = b.addRunArtifact(addScoreRunner(b, target, optimize, static, .benchmark));
+    score_bench.addPassthruArgs();
+    b.step("bench-deps-score", "Measure score build and query with fresh or reused scratch").dependOn(&score_bench.step);
+
+    const score_memory_run = b.addRunArtifact(addScoreMemory(b, target, optimize, static));
+    score_checks.dependOn(&score_memory_run.step);
+    b.step("bench-deps-score-memory", "Count score allocation requests and live C++ payload, without timing").dependOn(&score_memory_run.step);
+
+    const replay = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+    replay.addIncludePath(b.path("."));
+    replay.addCSourceFiles(.{ .files = &.{"bench/probes/score_gate_replay.cpp"}, .flags = &.{ "-std=c++20", "-ffp-contract=off" } });
+    replay.linkLibrary(static);
+    const replay_exe = b.addExecutable(.{ .name = "score-gate-replay", .root_module = replay });
+    b.step("score-gate-replay", "Build an allocation-free pair gate capture replay tool").dependOn(&b.addInstallArtifact(replay_exe, .{}).step);
+
+    if (experimental_hulls) {
+        const check = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+        check.addIncludePath(b.path("src"));
+        check.addCSourceFiles(.{ .files = &.{"tests/check_experimental_hulls.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+        check.linkLibrary(static);
+        const run = b.addRunArtifact(b.addExecutable(.{ .name = "check_experimental_hulls", .root_module = check }));
+        b.step("test-hull-backends", "Check experimental hull adapter contracts").dependOn(&run.step);
+        test_step.dependOn(&run.step);
+    }
+
     for ([_][]const u8{ "check_sobol_2d", "check_quickhull_reuse", "check_score_scratch", "check_legacy_mesh_release" }) |name| {
         const check = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
         configureCore(check);
@@ -86,6 +134,12 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = name, .root_module = check })).step);
     }
 
+    const run_bench = b.addRunArtifact(addMeshBench(b, target, optimize, static, cold_allocations, experimental_hulls));
+    run_bench.addPassthruArgs();
+    b.step("bench", "Measure decomposition, exact reuse, and hull fit").dependOn(&run_bench.step);
+}
+
+fn addMeshBench(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, solver: *std.Build.Step.Compile, cold_allocations: bool, experimental_hulls: bool) *std.Build.Step.Compile {
     const hash = b.addObject(.{
         .name = "bench-hash",
         .root_module = b.createModule(.{
@@ -99,6 +153,7 @@ pub fn build(b: *std.Build) void {
     configureCore(bench);
     bench.addCMacro("COACD_STATIC", "1");
     if (cold_allocations) bench.addCMacro("COACD_COUNT_COLD_NEW", "1");
+    if (experimental_hulls) bench.addCMacro("COACD_EXPERIMENTAL_HULLS", "1");
     bench.addCMacro("BENCH_ZIG", b.fmt("\"{s}\"", .{@import("builtin").zig_version_string}));
     bench.addCMacro("BENCH_OPTIMIZE", b.fmt("\"{s}\"", .{@tagName(optimize)}));
     bench.addCMacro("BENCH_CPU", b.fmt("\"{s}\"", .{target.result.cpu.model.name}));
@@ -108,13 +163,55 @@ pub fn build(b: *std.Build) void {
         .files = &.{ "bench/mesh_bench.cpp", "bench/quality.cpp" },
         .flags = &.{ "-std=c++20", "-fno-fast-math", "-ffp-contract=off" },
     });
-    bench.linkLibrary(static);
-    const run_bench = b.addRunArtifact(b.addExecutable(.{ .name = "coacd-bench", .root_module = bench }));
-    run_bench.addPassthruArgs();
-    b.step("bench", "Measure decomposition, exact reuse, and hull fit").dependOn(&run_bench.step);
+    bench.linkLibrary(solver);
+    return b.addExecutable(.{ .name = "coacd-bench", .root_module = bench });
+}
+
+const ScoreRunner = enum { test_runner, benchmark };
+
+fn addScoreRunner(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, library: *std.Build.Step.Compile, kind: ScoreRunner) *std.Build.Step.Compile {
+    const is_bench = kind == .benchmark;
+    const starter = b.path("3rd/c-tool-starter");
+    const generator = b.createModule(.{ .target = b.graph.host, .optimize = .fast, .link_libc = true });
+    generator.addIncludePath(starter);
+    generator.addCSourceFiles(.{ .files = &.{"tests/generate_score_runner.c"}, .flags = &.{"-std=c99"} });
+    if (is_bench) generator.addCMacro("COACD_GENERATE_SCORE_BENCH", "1");
+    const generate = b.addRunArtifact(b.addExecutable(.{
+        .name = if (is_bench) "generate_score_bench" else "generate_score_test",
+        .root_module = generator,
+    }));
+    generate.setCwd(b.path("."));
+    generate.addFileInput(b.path(if (is_bench) "bench/score_bench.c" else "tests/check_score_contract.c"));
+
+    const module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    module.addIncludePath(starter);
+    module.addIncludePath(b.path("."));
+    module.addCSourceFile(.{
+        .file = generate.captureStdOut(.{ .basename = "score_runner.c" }),
+        .flags = &.{ "-std=c99", "-fno-fast-math", "-ffp-contract=off" },
+    });
+    module.linkLibrary(library);
+    return b.addExecutable(.{
+        .name = if (is_bench) "coacd-deps-score-bench" else "check_score_contract",
+        .root_module = module,
+    });
+}
+
+fn addScoreMemory(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, library: *std.Build.Step.Compile) *std.Build.Step.Compile {
+    const module = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+    module.addIncludePath(b.path("."));
+    module.addCSourceFiles(.{ .files = &.{"bench/probes/score_new_memory.cpp"}, .flags = &.{ "-std=c++20", "-ffp-contract=off" } });
+    module.linkLibrary(library);
+    return b.addExecutable(.{ .name = "coacd-deps-score-memory", .root_module = module });
 }
 
 fn libraryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, linkage_macro: []const u8) *std.Build.Module {
+    const module = newLibraryModule(b, target, optimize, linkage_macro);
+    module.addCSourceFiles(.{ .files = core_sources, .flags = &.{"-std=c++20"} });
+    return module;
+}
+
+fn newLibraryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, linkage_macro: []const u8) *std.Build.Module {
     const module = b.createModule(.{
         .target = target,
         .optimize = optimize,
@@ -123,9 +220,46 @@ fn libraryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
     });
     module.addIncludePath(b.path("3rd/cdt/CDT/include"));
     configureCore(module);
-    module.addCSourceFiles(.{ .files = core_sources, .flags = &.{"-std=c++20"} });
     module.addCSourceFiles(.{ .files = public_sources, .flags = &.{ "-std=c++20", b.fmt("-D{s}", .{linkage_macro}) } });
     return module;
+}
+
+fn addExperimentalHulls(b: *std.Build, module: *std.Build.Module) bool {
+    const box3d = b.lazyDependency("box3d", .{});
+    const qhull = b.lazyDependency("qhull", .{});
+    const convhull = b.lazyDependency("convhull_3d", .{});
+    if (box3d == null or qhull == null or convhull == null) return false;
+
+    // Zig keeps these upstream archives' top-level directories.
+    const box_dir = "box3d-acf14675405ef8071bdbfbf054b4d7ebb5a5bd1a";
+    const qhull_dir = "qhull-8.0.2";
+    const convhull_dir = "convhull_3d-c41bf921a74cdd3e8dba61700d95c316840c44e5";
+    module.addSystemIncludePath(box3d.?.path(box_dir ++ "/include"));
+    module.addSystemIncludePath(qhull.?.path(qhull_dir ++ "/src"));
+    module.addSystemIncludePath(convhull.?.path(convhull_dir));
+    module.addCSourceFiles(.{
+        .files = &.{ "src/deps_box3d.cpp", "src/deps_qhull.cpp", "src/deps_convhull.cpp" },
+        .flags = &.{ "-std=c++20", "-fno-fast-math", "-ffp-contract=off" },
+    });
+    module.addCSourceFiles(.{
+        .root = box3d.?.path(box_dir ++ "/src"),
+        .files = &.{ "hull.c", "core.c", "math_functions.c", "distance.c", "aabb.c", "simd.c" },
+        .flags = &.{ "-std=gnu17", "-ffunction-sections", "-fno-fast-math", "-ffp-contract=off" },
+    });
+    module.addCSourceFiles(.{
+        .root = qhull.?.path(qhull_dir ++ "/src/libqhull_r"),
+        .files = &.{
+            "global_r.c",     "stat_r.c", "geom2_r.c", "poly2_r.c", "merge_r.c",  "libqhull_r.c",
+            "geom_r.c",       "poly_r.c", "qset_r.c",  "mem_r.c",   "random_r.c", "usermem_r.c",
+            "userprintf_r.c", "io_r.c",   "user_r.c",
+        },
+        .flags = &.{ "-std=gnu99", "-fno-fast-math", "-ffp-contract=off" },
+    });
+    module.addCSourceFile(.{
+        .file = b.path("src/convhull_3d.c"),
+        .flags = &.{ "-std=c11", "-fno-fast-math", "-ffp-contract=off" },
+    });
+    return true;
 }
 
 fn configureCore(module: *std.Build.Module) void {

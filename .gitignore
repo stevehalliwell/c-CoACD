@@ -2,6 +2,7 @@ outputs/*
 build/*
 /.zig-cache/
 /zig-out/
+/zig-pkg/
 *obj
 *wrl
 *ply

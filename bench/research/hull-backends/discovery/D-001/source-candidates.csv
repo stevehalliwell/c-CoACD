@@ -1,0 +1,13 @@
+url,title,source_type,evidence_label,why_retain
+https://raw.githubusercontent.com/erincatto/box3d/acf14675405ef8071bdbfbf054b4d7ebb5a5bd1a/README.md,Box3D README,upstream README,primary,Identifies Erin Catto as developer and erincatto/box3d as repository.
+https://raw.githubusercontent.com/erincatto/box3d/acf14675405ef8071bdbfbf054b4d7ebb5a5bd1a/LICENSE,Box3D LICENSE,license,primary,MIT terms and Erin Catto copyright.
+https://raw.githubusercontent.com/erincatto/box3d/acf14675405ef8071bdbfbf054b4d7ebb5a5bd1a/src/hull.c,Box3D hull.c,source code,primary,C implementation shows float tolerance and conflict vertex budget that can end before all points are covered.
+https://raw.githubusercontent.com/erincatto/box3d/acf14675405ef8071bdbfbf054b4d7ebb5a5bd1a/include/box3d/collision.h,Box3D collision.h,public header,primary,b3CreateHull point-cloud signature and failure contract plus hull array accessors and b3DestroyHull.
+https://raw.githubusercontent.com/erincatto/box3d/acf14675405ef8071bdbfbf054b4d7ebb5a5bd1a/include/box3d/types.h,Box3D types.h,public header,primary,Face edge index and CCW half-edge links to packed hull points support polygon extraction.
+https://raw.githubusercontent.com/erincatto/box3d/acf14675405ef8071bdbfbf054b4d7ebb5a5bd1a/include/box3d/constants.h,Box3D constants.h,public header,primary,Defines 128 vertices and 128 faces and 128 undirected edges plus unit-scaled linear slop.
+https://raw.githubusercontent.com/qhull/qhull/v8.0.2/src/user_eg/user_eg_r.c,Qhull reentrant C example,source code,primary,Demonstrates point input and per-context construction and facet traversal and cleanup.
+https://raw.githubusercontent.com/qhull/qhull/v8.0.2/src/libqhull_r/libqhull_r.h,Qhull reentrant C header,public header,primary,Declares qh_new_qhull and facet and vertex iterators and qh_pointid for mapping back to input.
+https://raw.githubusercontent.com/qhull/qhull/v8.0.2/html/qh-optq.htm,Qhull control options,official documentation,primary,Qt triangulates non-simplicial facets but can yield zero-area faces; QJ perturbs input.
+https://raw.githubusercontent.com/qhull/qhull/v8.0.2/COPYING.txt,Qhull COPYING,license,primary,Redistribution and modified-source notice terms.
+https://raw.githubusercontent.com/CGAL/cgal/v6.0.1/Convex_hull_3/include/CGAL/convex_hull_3.h,CGAL convex_hull_3,source code,primary,C++ point-range to polygon mesh API with lower-dimensional handling and GPL-3.0-or-later or commercial terms.
+https://raw.githubusercontent.com/danfis/libccd/7931e764a19ef6b21b443376c699bbc9c6d4fba8/README.md,libccd README,upstream README,primary,Rejected for hull building: documented GJK and EPA and MPR interface operates on convex support shapes and does not return a point-cloud hull mesh.

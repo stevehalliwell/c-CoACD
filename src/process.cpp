@@ -3,6 +3,9 @@
 #include "config.h"
 #include "bvh.h"
 #include "../public/coacd.h"
+#ifdef COACD_EXPERIMENTAL_HULLS
+#include "hull_experiment.h"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -239,7 +242,7 @@ namespace coacd
                 size_t local_p2 = idx - sum;                        // modular arithmetic from triangle number
                 local_p1++;
 
-                double dist = MeshDist(cvxs[local_p1], cvxs[local_p2], scratch);
+                double dist = MeshDist(cvxs[local_p1], cvxs[local_p2]);
                 costMatrix[idx] = dist < threshold ? score_pair(local_p1, local_p2, scratch, pair) : INF;
             };
 
@@ -375,7 +378,7 @@ namespace coacd
 
                 // Calculate costs versus the new hull, keeping pair and matrix order.
                 auto new_cost = [&](size_t i) {
-                    if (!(MeshDist(cvxs[p2], cvxs[i], score_scratch) < threshold)) return INF;
+                    if (!(MeshDist(cvxs[p2], cvxs[i]) < threshold)) return INF;
                     random_engine.seed(params.seed);
                     return score_pair(p2, i, score_scratch, serial_pair);
                 };
@@ -443,7 +446,7 @@ namespace coacd
         ch = tmp;
     }
 
-    void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, ScoreScratch &scratch, double eps)
+    void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, double eps)
     {
         logger::info(" - Extrude Convex Hulls");
         for (int i = 0; i < (int)cvxs.size(); i++)
@@ -453,7 +456,7 @@ namespace coacd
                 Model convex1 = cvxs[i], convex2 = cvxs[j];
                 Plane overlap_plane;
 
-                double dist = MeshDist(convex1, convex2, scratch);
+                double dist = MeshDist(convex1, convex2);
                 bool flag = ComputeOverlapFace(convex1, convex2, overlap_plane);
 
                 // only extrude the convex hulls along the normal of overlap plane
@@ -578,6 +581,9 @@ namespace coacd
                             ComputeHCost(pmesh, pCH, workspace.scoring, params.rv_k, params.resolution);
                             known_score = false;
                         }
+#ifdef COACD_EXPERIMENTAL_HULLS
+                        if (hull_experiment::selection.count) ++hull_experiment::selection.searches;
+#endif
                         split = FindMctsCut(pmesh, params, bestplane, scratch, workspace.mcts);
                         if (cut && cut->state == CachedCut::Scored)
                         {
@@ -605,6 +611,9 @@ namespace coacd
                     logger::error("Wrong clip proposal!");
                     throw runtime_error("Wrong clip proposal!");
                 }
+#ifdef COACD_EXPERIMENTAL_HULLS
+                if (hull_experiment::selection.count) ++hull_experiment::selection.applied_splits;
+#endif
             };
 
 #if defined(_OPENMP)
@@ -729,7 +738,7 @@ namespace coacd
         }
 
         if (params.extrude)
-            ExtrudeConvexHulls(parts, params, partition_workspace.scoring);
+            ExtrudeConvexHulls(parts, params);
 #ifdef COACD_PROFILE_PHASES
         const auto phase_end = std::chrono::steady_clock::now();
         using Milliseconds = std::chrono::duration<double, std::milli>;

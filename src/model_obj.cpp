@@ -3,9 +3,67 @@
 #include "process.h"
 #include "deps_buffers.h"
 #include "hull_workspace.h"
+#ifdef COACD_EXPERIMENTAL_HULLS
+#include "hull_experiment.h"
+#include <chrono>
+#endif
 
 namespace coacd
 {
+#ifdef COACD_EXPERIMENTAL_HULLS
+    thread_local hull_experiment::Selection hull_experiment::selection;
+
+    class HullTimer {
+        using Clock = std::chrono::steady_clock;
+        hull_experiment::Work *work;
+        Clock::time_point start;
+    public:
+        HullTimer(hull_experiment::Work &target, size_t input_points)
+            : work(hull_experiment::selection.count ? &target : nullptr)
+        {
+            if (!work) return;
+            ++work->calls;
+            work->input_points += input_points;
+            start = Clock::now();
+        }
+        ~HullTimer()
+        {
+            if (work) work->wall_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+        }
+    };
+
+    static bool try_experimental_hull(hull_experiment::Slot &slot, deps_rows xyz, Model &hull)
+    {
+        using hull_experiment::Backend;
+        const auto point_prefix = hull.points.size();
+        const auto face_prefix = hull.triangles.size();
+        auto points = deps_detail::output(hull.points);
+        auto faces = deps_detail::output(hull.triangles);
+        deps_status result = DEPS_ERROR;
+        {
+            HullTimer timer(slot.candidate, xyz.count);
+            switch (slot.backend)
+            {
+                case Backend::baseline: return false;
+                case Backend::box3d: result = deps_box3d_hull(xyz, &points, &faces); break;
+                case Backend::qhull: result = deps_qhull_hull(xyz, &points, &faces); break;
+                case Backend::convhull: result = deps_convhull_hull(xyz, &points, &faces); break;
+            }
+        }
+        if (result == DEPS_NO_RESULT)
+        {
+            // Restore prefixes after a candidate declined a partially emitted hull.
+            if (hull_experiment::selection.count) ++slot.declined;
+            hull.points.resize(point_prefix);
+            hull.triangles.resize(face_prefix);
+            return false;
+        }
+        deps_detail::require(result);
+        hull.points.resize(points.size);
+        hull.triangles.resize(faces.size);
+        return true;
+    }
+#endif
 
     void Model::ComputeAPX(Model &convex, const string &apx_mode)
     {
@@ -64,15 +122,37 @@ namespace coacd
         return handle.get();
     }
 
+    static void compute_bullet_hull(deps_rows xyz, Model &convex)
+    {
+        auto output_points = deps_detail::output(convex.points);
+        auto output_faces = deps_detail::output(convex.triangles);
+        deps_detail::require(deps_bullet_hull(xyz, &output_points, &output_faces));
+        convex.points.resize(output_points.size);
+        convex.triangles.resize(output_faces.size);
+    }
+
     void Model::ComputeCH(Model &convex, QuickHullWorkspace &workspace)
     {
         convex.Clear();
+#ifdef COACD_EXPERIMENTAL_HULLS
+        auto &slot = hull_experiment::selection.trial;
+        if (slot.backend != hull_experiment::Backend::baseline && try_experimental_hull(slot, deps_detail::borrow(points), convex))
+            return;
+#endif
         auto output_points = deps_detail::output(convex.points);
         auto output_faces = deps_detail::output(convex.triangles);
-        const auto result = deps_quickhull(deps_detail::borrow(points), workspace.get_or_create(), &output_points, &output_faces);
+        const auto result = [&] {
+#ifdef COACD_EXPERIMENTAL_HULLS
+            HullTimer timer(slot.legacy, points.size());
+#endif
+            return deps_quickhull(deps_detail::borrow(points), workspace.get_or_create(), &output_points, &output_faces);
+        }();
         if (result == DEPS_NO_RESULT)
         {
-            ComputeVCH(convex);
+#ifdef COACD_EXPERIMENTAL_HULLS
+            HullTimer timer(hull_experiment::selection.trial_bullet, points.size());
+#endif
+            compute_bullet_hull(deps_detail::borrow(points), convex);
             return;
         }
         deps_detail::require(result);
@@ -82,11 +162,14 @@ namespace coacd
 
     void Model::ComputeVCH(Model &convex)
     {
-        auto output_points = deps_detail::output(convex.points);
-        auto output_faces = deps_detail::output(convex.triangles);
-        deps_detail::require(deps_bullet_hull(deps_detail::borrow(points), &output_points, &output_faces));
-        convex.points.resize(output_points.size);
-        convex.triangles.resize(output_faces.size);
+        const auto xyz = deps_detail::borrow(points);
+#ifdef COACD_EXPERIMENTAL_HULLS
+        auto &slot = hull_experiment::selection.final;
+        if (slot.backend != hull_experiment::Backend::baseline && try_experimental_hull(slot, xyz, convex))
+            return;
+        HullTimer timer(slot.legacy, xyz.count);
+#endif
+        compute_bullet_hull(xyz, convex);
     }
 
     void Model::AlignToPrincipalAxes()

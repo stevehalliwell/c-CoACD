@@ -56,11 +56,10 @@ namespace coacd
     return max(h1, h2);
   }
 
-  double MeshDist(const Model &ch1, const Model &ch2, ScoreScratch &scratch)
+  double MeshDist(const Model &ch1, const Model &ch2)
   {
     double distance;
-    deps_detail::require(deps_min_point_distance(deps_detail::borrow(ch1.points), deps_detail::borrow(ch2.points),
-                                                 scratch.get_or_create_index(), &distance));
+    deps_detail::require(deps_min_point_distance(deps_detail::borrow(ch1.points), deps_detail::borrow(ch2.points), &distance));
     return distance;
   }
 }

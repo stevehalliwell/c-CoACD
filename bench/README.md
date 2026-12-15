@@ -78,6 +78,66 @@ Fixed seed `0`. Threshold `0.12`; hull cap `8`; vertex cap `32` per hull; sampli
 
 [Dependency surfaces](dependency-surfaces.md): production call sites, cold call counts, buffer ownership, and candidate C boundaries.
 
+## Score backends
+
+Production uses an allocation-free linear 1-NN pair gate and a scratch-backed 3D KD tree for ordered 10-NN face scoring. Tied 1-NN IDs do not reach the solver. Tied 10-NN IDs can select different triangles; preserve their order and squared-distance bits.
+
+- `zig build test-deps-score`: frozen scores and ordered-neighbor digests, fixed scratch, injected failures, and reuse.
+- `zig build bench-deps-score --release=fast -- -tsv`: whole score calls. Includes 34×34 and 257×263 pair gates and 2,000 face samples per side. Reuse retains storage, not built trees.
+- `zig build bench-deps-score-memory --release=fast`: separate `new`/`delete` meter. Counts requested C++ payload only, not allocator overhead, stack, pages, or process memory.
+
+The four-way comparison is historical. Retired binaries and comparison tools are not part of the build. Old vendor-only probes in experiment notes require a pre-removal tree; archived measurements do not describe current code. Frozen score and ordering tests remain in the current build.
+
+### Pair-gate scaling
+
+Capture one cold mesh at a time, using a new absolute output path for each. The capture records both hull point counts, exact score bits, and ordered XYZ rows. It stops at 128 MiB. This serial diagnostic is not a timing run. Capture and replay files contain source-derived geometry; keep them in ignored `build/` paths.
+
+```sh
+COACD_SCORE_GATE_CAPTURE="$PWD/build/gate-tea-pot.bin" zig build bench -Dprofile-score-gates=true --release=fast -- --no-controls --cold-only --repeat 1 --mesh tea-pot build/bench-assets/tea-pot.obj
+zig build score-gate-replay --release=fast
+python scripts/measure-score-gate-scale.py --exe zig-out/bin/score-gate-replay.exe --out build/gate-replay build/gate-tea-pot.bin
+```
+
+Pass one or more captures. On non-Windows, omit `.exe`. `--baseline-exe` optionally compares a saved replay executable. `summary.json` records per-mesh percentiles, larger-side counts, and timing for deterministic real and synthetic pairs. Zero-distance calls are separate because linear scan exits early. Replay validates exact scores outside timing; a two-way run alternates backend order. Gate timings alone do not measure cold solver latency.
+
+## Experimental hull builders
+
+```bash
+zig build test-hull-backends -Dexperimental-hulls=true
+zig build test -Dexperimental-hulls=true --release=fast
+```
+
+The flag fetches pinned upstream archives and links three adapters into the static library only. Defaults still use Bullet and QuickHull. No installed header, shared library, or public API switch changes. The strict C99 test calls each adapter directly through [`src/deps.h`](../src/deps.h).
+
+- **Box3D** `acf1467` (MIT): float hulls, collision thickness and topology caps. A successful budget-limited hull need not contain all input points. Builds the hull-related sources, not the simulation world.
+- **`libqhull_r`** `v8.0.2` ([Qhull license](https://github.com/qhull/qhull/blob/v8.0.2/COPYING.txt)): double hulls, `Qt` triangulation, no `QJ` perturbation. Adapter declines zero-area facets. Qhull may print input diagnostics to stderr.
+- **`convhull_3d`** `c41bf92` (MIT with BSD-2-Clause-derived code): selects a full-dimensional seed, then uses the upstream perturbation and emits original double vertices. Adapter declines collapsed triangles. Upstream does not safely report every allocation failure; keep this path experimental.
+
+Box3D and `convhull_3d` do not guarantee recoverable vendor allocation failures. `DEPS_OUT_OF_MEMORY` covers failed caller output growth and caught adapter allocation failures. Keep upstream license notices when distributing experimental builds. See [source comparison](research/hull-backends/first-blush/answer-analyst.md) for details and limits.
+
+```bash
+zig build bench -Dexperimental-hulls=true --release=fast -- \
+  --cold-only --repeat 1 --trial-hull qhull --final-hull baseline --hull-smoke
+python scripts/probe-hull-matrix.py BENCH_EXE NEW_OUTPUT_DIR
+```
+
+Opt-in benchmark selectors take `baseline`, `box3d`, `qhull`, or `convhull`. `baseline` means QuickHull with Bullet fallback in the trial slot, Bullet in the final slot. A candidate can decline; discard its partial rows and use the original slot. `--hull-smoke` checks closed outward output and emits diagnostic TSV: `hull-smoke` reports attempts and declines; `hull-search` reports `Clip` calls, cut searches, and applied splits; `hull-work` reports calls, input points, and wall nanoseconds by adapter path. Adapter time includes packing and output extraction. Omit `--hull-smoke` for clean timings. The runner writes per-pair TSVs, logs, and JSON for all 16 pairs on the three built-in controls. See the [matrix report](../reports/hull-replacement-matrix.html).
+
+### Export comparison hulls
+
+With the experimental benchmark, add `--hull-obj-dir NEW_DIR` to a `--cold-only` run. Output uses one `o hull_N` object per hull with full-precision XYZ in input space. Export runs after timing. Valid geometry that fails the fit gate still exports and retains its failing grade and exit code. Existing directories are never overwritten.
+
+For a contact sheet, run the same fixtures with `--trial-hull baseline` and `--final-hull baseline`, `box3d`, or `qhull`. Put OBJ directories `baseline/`, `box3d/`, `qhull/` and same-named TSV reports in one export root. Pass that root to Blender 4.5+:
+
+```bash
+blender -b --factory-startup --python-exit-code 1 \
+  --python scripts/render-hull-comparison.py -- EXPORT_ROOT
+```
+
+To compare trial backends, fix `--final-hull` to `baseline` (Bullet) or `qhull`. Run `--trial-hull baseline`, `qhull`, and `convhull`; use those names for OBJ directories and TSVs. Add `--fixed-final bullet` or `--fixed-final qhull` after `EXPORT_ROOT` to label the grid.
+
+Renderer verifies each OBJ against the report's ordered output hash. It saves `comparison.blend`, `comparison.png`, and `verified.json`. Rows use one shared frame per fixture; colors distinguish hulls within a result, not correspondence across variants.
+
 ## Cold line coverage
 
 [Measured lines by dependency, per-file output and replay command](cold-line-coverage.md). Coverage counts distinct source lines hit by cold solves, not time spent.

@@ -12,7 +12,7 @@ extern "C" {
 
 typedef enum deps_status {
     DEPS_OK,
-    DEPS_NO_RESULT, /* CDT insertion failed or QuickHull declined the input. */
+    DEPS_NO_RESULT, /* Dependency declined the input or produced no usable output. */
     DEPS_OUT_OF_MEMORY,
     DEPS_ERROR
 } deps_status;
@@ -70,18 +70,36 @@ void deps_score_workspace_destroy(deps_score_workspace *workspace);
 deps_status deps_cdt_cap(const deps_xy *xy, size_t point_count,
                          const deps_edge *edges, size_t edge_count, deps_output *triangles);
 
-/* Append ordered XYZ (three doubles) and triangles (three ints). Triangle
-   indices are local to this hull, not offset by an existing output prefix.
-   A null workspace uses call-local scratch; a non-null one is worker-owned. */
+/* Hull builders append XYZ (three doubles) and triangles (three ints).
+   Triangle indices are local to this hull, not offset by the output prefix. */
+
+/* Bullet: cast to btScalar (float in the default build), then quantize each
+   axis with nonzero span to an integer grid with step about axis span / 10216.
+   Output vertices are reconstructed from the grid, not copied from the input. */
 deps_status deps_bullet_hull(deps_rows xyz, deps_output *points, deps_output *triangles);
+
+/* QuickHull: round input to float without a separate grid. The default
+   outside-face tolerance is 1e-4 times the largest absolute input coordinate,
+   so it can omit points just outside a face. Output widens selected float
+   points to double.
+   A null workspace uses call-local scratch; a non-null one is worker-owned. */
 deps_status deps_quickhull(deps_rows xyz, deps_quickhull_workspace *workspace,
                           deps_output *points, deps_output *triangles);
+
+/* Experimental; link the static library with -Dexperimental-hulls=true.
+   Box3D uses float XYZ and collision-specific thickness/topology limits.
+   Qhull uses double XYZ and triangulates without perturbing input.
+   convhull_3d triangulates perturbed doubles, but emits original coordinates.
+   These builders do not promise baseline order or enclosure of every point. */
+deps_status deps_box3d_hull(deps_rows xyz, deps_output *points, deps_output *triangles);
+deps_status deps_qhull_hull(deps_rows xyz, deps_output *points, deps_output *triangles);
+deps_status deps_convhull_hull(deps_rows xyz, deps_output *points, deps_output *triangles);
 
 /* Borrow all inputs until return. No dataset or arena storage escapes.
    Null workspace uses call-local scratch. Empty source returns DBL_MAX;
    empty target with a nonempty source returns sqrt(DBL_MAX). The sampled
    score returns DBL_MAX if either sample span is empty. */
-deps_status deps_min_point_distance(deps_rows a, deps_rows b, deps_score_workspace *workspace, double *distance);
+deps_status deps_min_point_distance(deps_rows a, deps_rows b, double *distance);
 deps_status deps_sampled_face_distance(deps_mesh_view a, deps_sample_view samples_a,
                                      deps_mesh_view b, deps_sample_view samples_b,
                                      deps_score_workspace *workspace, double *distance);

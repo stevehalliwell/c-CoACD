@@ -37,5 +37,5 @@ namespace coacd
 
     double ComputeRv(Model &tmesh1, Model &tmesh2, double k);
     double ComputeHCost(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, double k, unsigned int resolution);
-    double MeshDist(const Model &ch1, const Model &ch2, ScoreScratch &scratch);
+    double MeshDist(const Model &ch1, const Model &ch2);
 }
