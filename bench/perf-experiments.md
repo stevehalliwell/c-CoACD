@@ -281,7 +281,10 @@ Cold medians, unchanged → checkpoint:
 
 Warm scored-cut medians: body `1,504 → 773 ms` (`1.95×`), lid `379 → 195 ms` (`1.94×`), torus `69.3 → 32.3 ms` (`2.15×`). Cold includes preparation. No final-output lookup measured. The `100×` cold target is not met. Raw local reports: `build/bench/perf/accumulated-speedup/`.
 
+## 44 — Fixed-capacity nearest-neighbor result set (deferred)
+
+Store ten distance/index pairs inline. Preserve nanoflann traversal and tie behavior. Passed 48,000 differential queries with each tie policy, including empty, short, and tied inputs. All public fixtures exact. Warm ABBA from `35b52c5`: body `813 → 853 ms`, lid `207 → 213 ms`, overlapping ranges. Cold lid was slower in both candidate samples. Raw local reports: `build/bench/perf/hausdorff-fixed-knn/`.
+
 ## Next checks
 
-- Compare a fixed ten-neighbor result set against nanoflann's runtime-capacity result set.
 - Measure a flat cap edge table, then refresh the cold work profile on this checkpoint.
