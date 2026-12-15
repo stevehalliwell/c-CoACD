@@ -13,6 +13,7 @@ subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 */
 
+// CoACD uses only Bullet's default aligned allocation and its matching release.
 #include "btAlignedAllocator.h"
 
 #ifdef _MSC_VER
@@ -22,19 +23,6 @@ subject to the following restrictions:
 int32_t gNumAlignedAllocs = 0;
 int32_t gNumAlignedFree = 0;
 int32_t gTotalBytesAlignedAllocs = 0; //detect memory leaks
-
-static void* btAllocDefault(size_t size)
-{
-    return malloc(size);
-}
-
-static void btFreeDefault(void* ptr)
-{
-    free(ptr);
-}
-
-static btAllocFunc* sAllocFunc = btAllocDefault;
-static btFreeFunc* sFreeFunc = btFreeDefault;
 
 #if defined(BT_HAS_ALIGNED_ALLOCATOR)
 #include <malloc.h>
@@ -66,7 +54,7 @@ static inline void* btAlignedAllocDefault(size_t size, int32_t alignment)
     char* real;
     uintptr_t offset;
 
-    real = (char*)sAllocFunc(size + sizeof(void*) + (alignment - 1));
+    real = (char*)malloc(size + sizeof(void*) + (alignment - 1));
     if (real) {
         offset = (alignment - (uintptr_t)(real + sizeof(void*))) & (alignment - 1);
         ret = (void*)((real + sizeof(void*)) + offset);
@@ -84,25 +72,10 @@ static inline void btAlignedFreeDefault(void* ptr)
 
     if (ptr) {
         real = *((void**)(ptr)-1);
-        sFreeFunc(real);
+        free(real);
     }
 }
 #endif
-
-static btAlignedAllocFunc* sAlignedAllocFunc = btAlignedAllocDefault;
-static btAlignedFreeFunc* sAlignedFreeFunc = btAlignedFreeDefault;
-
-void btAlignedAllocSetCustomAligned(btAlignedAllocFunc* allocFunc, btAlignedFreeFunc* freeFunc)
-{
-    sAlignedAllocFunc = allocFunc ? allocFunc : btAlignedAllocDefault;
-    sAlignedFreeFunc = freeFunc ? freeFunc : btAlignedFreeDefault;
-}
-
-void btAlignedAllocSetCustom(btAllocFunc* allocFunc, btFreeFunc* freeFunc)
-{
-    sAllocFunc = allocFunc ? allocFunc : btAllocDefault;
-    sFreeFunc = freeFunc ? freeFunc : btFreeDefault;
-}
 
 #ifdef BT_DEBUG_MEMORY_ALLOCATIONS
 //this generic allocator provides the total allocated number of bytes
@@ -117,7 +90,7 @@ void* btAlignedAllocInternal(size_t size, int32_t alignment, int32_t line, char*
     gTotalBytesAlignedAllocs += size;
     gNumAlignedAllocs++;
 
-    real = (char*)sAllocFunc(size + 2 * sizeof(void*) + (alignment - 1));
+    real = (char*)malloc(size + 2 * sizeof(void*) + (alignment - 1));
     if (real) {
         offset = (alignment - (uintptr_t)(real + 2 * sizeof(void*))) & (alignment - 1);
         ret = (void*)((real + 2 * sizeof(void*)) + offset);
@@ -148,7 +121,7 @@ void btAlignedFreeInternal(void* ptr, int32_t line, char* filename)
 
         printf("free #%d at address %x, from %s,line %d, size %d\n", gNumAlignedFree, real, filename, line, size);
 
-        sFreeFunc(real);
+        free(real);
     }
     else {
         printf("NULL ptr\n");
@@ -160,10 +133,7 @@ void btAlignedFreeInternal(void* ptr, int32_t line, char* filename)
 void* btAlignedAllocInternal(size_t size, int32_t alignment)
 {
     gNumAlignedAllocs++;
-    void* ptr;
-    ptr = sAlignedAllocFunc(size, alignment);
-    //	printf("btAlignedAllocInternal %d, %x\n",size,ptr);
-    return ptr;
+    return btAlignedAllocDefault(size, alignment);
 }
 
 void btAlignedFreeInternal(void* ptr)
@@ -174,7 +144,7 @@ void btAlignedFreeInternal(void* ptr)
 
     gNumAlignedFree++;
     //	printf("btAlignedFreeInternal %x\n",ptr);
-    sAlignedFreeFunc(ptr);
+    btAlignedFreeDefault(ptr);
 }
 
 #endif //BT_DEBUG_MEMORY_ALLOCATIONS

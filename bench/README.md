@@ -72,6 +72,10 @@ Fixed seed `0`. Threshold `0.12`; hull cap `8`; vertex cap `32` per hull; sampli
 - `range` tests one different setting inside the reported range against a fresh cold run. It is a check, not an exhaustive range proof. No finalized-output lookup is timed as decomposition.
 - `build` gives Zig version, optimize mode, and effective CPU model. `error` rows and non-passing `case` rows are not evidence of speedups. Do not use timings from a case that aborts before grading.
 
+## Call graph and type usage
+
+[Native symbol audit](native-symbol-usage.md): call graph, type-use locations, unresolved references, removal decisions and replay command.
+
 ## Cold line coverage
 
 [Measured lines by dependency, per-file output and replay command](cold-line-coverage.md). Coverage counts distinct source lines hit by cold solves, not time spent.

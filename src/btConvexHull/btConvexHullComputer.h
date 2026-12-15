@@ -59,11 +59,6 @@ public:
         {
             return (this + reverse)->getNextEdgeOfVertex();
         }
-
-        const Edge* getReverseEdge() const
-        {
-            return this + reverse;
-        }
     };
 
     // Vertices of the output hull

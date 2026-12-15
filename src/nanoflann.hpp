@@ -78,13 +78,6 @@ namespace nanoflann
   /** @addtogroup nanoflann_grp nanoflann C++ library for ANN
    *  @{ */
 
-  /** the PI constant (required to avoid MSVC missing symbols) */
-  template <typename T>
-  T pi_const()
-  {
-    return static_cast<T>(3.14159265358979323846);
-  }
-
   /**
    * Traits if object is resizable and assignable (typically has a resize | assign
    * method)
@@ -306,20 +299,6 @@ namespace nanoflann
    * @{ */
 
   /**
-   * Allocates (using C's malloc) a generic type T.
-   *
-   * Params:
-   *     count = number of instances to allocate.
-   * Returns: pointer (of type T*) to memory buffer
-   */
-  template <typename T>
-  inline T *allocate(size_t count = 1)
-  {
-    T *mem = static_cast<T *>(::malloc(sizeof(T) * count));
-    return mem;
-  }
-
-  /**
    * Pooled storage allocator
    *
    * The following routines allow for the efficient allocation of storage in
@@ -354,14 +333,10 @@ namespace nanoflann
     {
       remaining = 0;
       base = NULL;
-      usedMemory = 0;
-      wastedMemory = 0;
       allocatedMemory = 0;
     }
 
   public:
-    size_t usedMemory;
-    size_t wastedMemory;
     size_t allocatedMemory;
 
     // Borrow blocks until the caller releases the arena after the last tree.
@@ -416,9 +391,6 @@ namespace nanoflann
        */
       if (size > remaining)
       {
-
-        wastedMemory += remaining;
-
         /* Allocate new storage. */
         const size_t blocksize =
             (size + sizeof(void *) + (WORDSIZE - 1) > BLOCKSIZE)
@@ -447,8 +419,6 @@ namespace nanoflann
       void *rloc = loc;
       loc = static_cast<char *>(loc) + size;
       remaining -= size;
-
-      usedMemory += size;
 
       return rloc;
     }
@@ -513,7 +483,6 @@ namespace nanoflann
     {
       obj.pool.free_all();
       obj.root_node = NULL;
-      obj.m_size_at_index_build = 0;
     }
 
     typedef typename Distance::ElementType ElementType;
@@ -558,8 +527,6 @@ namespace nanoflann
     size_t m_leaf_max_size;
 
     size_t m_size;                //!< Number of current points in the dataset
-    size_t m_size_at_index_build; //!< Number of points in the dataset when the
-                                  //!< index was built
     int dim;                      //!< Dimensionality of each data point
 
     /** Define "BoundingBox" as a fixed-size or variable-size container depending
@@ -588,28 +555,11 @@ namespace nanoflann
     /** Returns number of points in dataset  */
     size_t size(const Derived &obj) const { return obj.m_size; }
 
-    /** Returns the length of each point in the dataset */
-    size_t veclen(const Derived &obj)
-    {
-      return static_cast<size_t>(DIM > 0 ? DIM : obj.dim);
-    }
-
     /// Helper accessor to the dataset points:
     inline ElementType dataset_get(const Derived &obj, size_t idx,
                                    int component) const
     {
       return obj.dataset.kdtree_get_pt(idx, component);
-    }
-
-    /**
-     * Computes the inde memory usage
-     * Returns: memory used by the index
-     */
-    size_t usedMemory(Derived &obj)
-    {
-      return obj.pool.usedMemory + obj.pool.wastedMemory +
-             obj.dataset.kdtree_get_point_count() *
-                 sizeof(IndexType); // pool memory and vind array memory
     }
 
     void computeMinMax(const Derived &obj, IndexType *ind, IndexType count,
@@ -926,7 +876,6 @@ namespace nanoflann
     {
       BaseClassRef::root_node = NULL;
       BaseClassRef::m_size = dataset.kdtree_get_point_count();
-      BaseClassRef::m_size_at_index_build = BaseClassRef::m_size;
       BaseClassRef::dim = dimensionality;
       if (DIM > 0)
         BaseClassRef::dim = DIM;
@@ -942,10 +891,8 @@ namespace nanoflann
     void buildIndex()
     {
       BaseClassRef::m_size = dataset.kdtree_get_point_count();
-      BaseClassRef::m_size_at_index_build = BaseClassRef::m_size;
       init_vind();
       this->freeIndex(*this);
-      BaseClassRef::m_size_at_index_build = BaseClassRef::m_size;
       if (BaseClassRef::m_size == 0)
         return;
       computeBoundingBox(BaseClassRef::root_bbox);

@@ -49,12 +49,6 @@
 
 namespace quickhull {
 	
-	struct DiagnosticsData {
-		size_t m_failedHorizonEdges; // How many times QuickHull failed to solve the horizon edge. Failures lead to degenerated convex hulls.
-		
-		DiagnosticsData() : m_failedHorizonEdges(0) { }
-	};
-
 	template<typename FloatType>
 	FloatType defaultEps();
 
@@ -68,7 +62,6 @@ namespace quickhull {
 		VertexDataSource<FloatType> m_vertexData;
 		MeshBuilder<FloatType> m_mesh;
 		std::array<size_t,6> m_extremeValues;
-		DiagnosticsData m_diagnostics;
 
 		// Temporary variables used during iteration process
 		std::vector<size_t> m_newFaceIndices;

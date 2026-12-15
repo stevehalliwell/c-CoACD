@@ -53,9 +53,6 @@ namespace coacd
     };
 
     double ComputeRv(Model &tmesh1, Model &tmesh2, double k, double epsilon = 0.0001);
-    double ComputeRv(Model &cvx1, Model &cvx2, Model &cvxCH, double k, double epsilon = 0.0001);
-    double ComputeHb(Model &cvx1, Model &cvx2, Model &cvxCH, unsigned int resolution, unsigned int seed);
     double ComputeHCost(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, double k, unsigned int resolution, unsigned int seed = 1235, double epsilon = 0.0001, bool flag = false);
-    double ComputeHCost(Model &cvx1, Model &cvx2, Model &cvxCH, double k, unsigned int resolution, unsigned int seed = 1235, double epsilon = 0.0001);
     double MeshDist(const Model &ch1, const Model &ch2, ScoreScratch &scratch);
 }

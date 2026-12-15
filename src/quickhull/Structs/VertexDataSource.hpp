@@ -47,10 +47,6 @@ namespace quickhull {
 		size_t m_count;
 	
 	public:
-		VertexDataSource(const Vector3<T>* ptr, size_t count) : m_ptr(ptr), m_count(count) {
-			
-		}
-		
 		VertexDataSource(const std::vector<Vector3<T>>& vec) : m_ptr(vec.data()), m_count(vec.size()) {
 			
 		}

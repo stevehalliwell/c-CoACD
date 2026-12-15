@@ -259,31 +259,6 @@ namespace coacd
         }
     }
 
-    void ExtractPointSet(Model &convex1, Model &convex2, vector<vec3d> &samples, vector<int> &sample_tri_ids, unsigned int seed, size_t resolution)
-    {
-        vector<vec3d> samples1, samples2;
-        vector<int> sample_tri_ids1, sample_tri_ids2;
-        double a1 = 0, a2 = 0;
-        for (int i = 0; i < (int)convex1.triangles.size(); i++)
-            a1 += Area(convex1.points[convex1.triangles[i][0]], convex1.points[convex1.triangles[i][1]], convex1.points[convex1.triangles[i][2]]);
-        for (int i = 0; i < (int)convex2.triangles.size(); i++)
-            a2 += Area(convex2.points[convex2.triangles[i][0]], convex2.points[convex2.triangles[i][1]], convex2.points[convex2.triangles[i][2]]);
-
-        Plane overlap_plane;
-        bool flag = ComputeOverlapFace(convex1, convex2, overlap_plane);
-
-        convex1.ExtractPointSet(samples1, sample_tri_ids1, seed, size_t(a1 / (a1 + a2) * resolution), 1, flag, overlap_plane);
-        convex2.ExtractPointSet(samples2, sample_tri_ids2, seed, size_t(a2 / (a1 + a2) * resolution), 1, flag, overlap_plane);
-
-        samples.insert(samples.end(), samples1.begin(), samples1.end());
-        samples.insert(samples.end(), samples2.begin(), samples2.end());
-
-        sample_tri_ids.insert(sample_tri_ids.end(), sample_tri_ids1.begin(), sample_tri_ids1.end());
-        int N = (int)convex1.triangles.size();
-        for (int i = 0; i < (int)sample_tri_ids2.size(); i++)
-            sample_tri_ids.push_back(sample_tri_ids2[i] + N);
-    }
-
     void MergeMesh(Model &mesh1, Model &mesh2, Model &merge)
     {
         merge.points.insert(merge.points.end(), mesh1.points.begin(), mesh1.points.end());
@@ -530,17 +505,6 @@ namespace coacd
             os << "f " << triangles[i][0] + 1 << " " << triangles[i][1] + 1 << " " << triangles[i][2] + 1 << "\n";
         }
         os.close();
-    }
-
-    double MeshArea(Model &mesh)
-    {
-        double area = 0;
-        for (int i = 0; i < (int)mesh.triangles.size(); i++)
-        {
-            int idx0 = mesh.triangles[i][0], idx1 = mesh.triangles[i][1], idx2 = mesh.triangles[i][2];
-            area += Area(mesh.points[idx0], mesh.points[idx1], mesh.points[idx2]);
-        }
-        return area;
     }
 
     double MeshVolume(Model &mesh)

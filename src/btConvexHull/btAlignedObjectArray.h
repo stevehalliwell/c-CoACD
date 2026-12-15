@@ -27,7 +27,6 @@ subject to the following restrictions:
 
 #define BT_USE_PLACEMENT_NEW 1
 //#define BT_USE_MEMCPY 1 //disable, because it is cumbersome to find out for each platform where memcpy is defined. It can be in <memory.h> or <string.h> or otherwise...
-#define BT_ALLOW_ARRAY_COPY_OPERATOR // enabling this can accidently perform deep copies of data if you are not careful
 
 #ifdef BT_USE_MEMCPY
 #include <memory.h>
@@ -43,25 +42,9 @@ subject to the following restrictions:
 template <typename T>
 //template <class T>
 class btAlignedObjectArray {
-    btAlignedAllocator<T, 16> m_allocator;
-
     int32_t m_size;
     int32_t m_capacity;
     T* m_data;
-    //PCK: added this line
-    bool m_ownsMemory;
-
-#ifdef BT_ALLOW_ARRAY_COPY_OPERATOR
-public:
-    SIMD_FORCE_INLINE btAlignedObjectArray<T>& operator=(const btAlignedObjectArray<T>& other)
-    {
-        copyFromArray(other);
-        return *this;
-    }
-#else //BT_ALLOW_ARRAY_COPY_OPERATOR
-private:
-    SIMD_FORCE_INLINE btAlignedObjectArray<T>& operator=(const btAlignedObjectArray<T>& other);
-#endif //BT_ALLOW_ARRAY_COPY_OPERATOR
 
 protected:
     SIMD_FORCE_INLINE int32_t allocSize(int32_t size)
@@ -81,8 +64,6 @@ protected:
 
     SIMD_FORCE_INLINE void init()
     {
-        //PCK: added this line
-        m_ownsMemory = true;
         m_data = 0;
         m_size = 0;
         m_capacity = 0;
@@ -98,22 +79,23 @@ protected:
     SIMD_FORCE_INLINE void* allocate(int32_t size)
     {
         if (size)
-            return m_allocator.allocate(size);
+            return btAlignedAlloc(sizeof(T) * size, 16);
         return 0;
     }
 
     SIMD_FORCE_INLINE void deallocate()
     {
         if (m_data) {
-            //PCK: enclosed the deallocation in this block
-            if (m_ownsMemory) {
-                m_allocator.deallocate(m_data);
-            }
+            btAlignedFree(m_data);
             m_data = 0;
         }
     }
 
 public:
+    // CoACD subset: storage is always owned; arrays cannot be copied.
+    btAlignedObjectArray(const btAlignedObjectArray&) = delete;
+    btAlignedObjectArray& operator=(const btAlignedObjectArray&) = delete;
+
     btAlignedObjectArray()
     {
         init();
@@ -124,34 +106,10 @@ public:
         clear();
     }
 
-    ///Generally it is best to avoid using the copy constructor of an btAlignedObjectArray, and use a (const) reference to the array instead.
-    btAlignedObjectArray(const btAlignedObjectArray& otherArray)
-    {
-        init();
-
-        int32_t otherSize = otherArray.size();
-        resize(otherSize);
-        otherArray.copy(0, otherSize, m_data);
-    }
-
     /// return the number of elements in the array
     SIMD_FORCE_INLINE int32_t size() const
     {
         return m_size;
-    }
-
-    SIMD_FORCE_INLINE const T& at(int32_t n) const
-    {
-        btAssert(n >= 0);
-        btAssert(n < size());
-        return m_data[n];
-    }
-
-    SIMD_FORCE_INLINE T& at(int32_t n)
-    {
-        btAssert(n >= 0);
-        btAssert(n < size());
-        return m_data[n];
     }
 
     SIMD_FORCE_INLINE const T& operator[](int32_t n) const
@@ -178,13 +136,6 @@ public:
         init();
     }
 
-    SIMD_FORCE_INLINE void pop_back()
-    {
-        btAssert(m_size > 0);
-        m_size--;
-        m_data[m_size].~T();
-    }
-
     ///resize changes the number of elements in the array. If the new size is larger, the new elements will be constructed using the optional second argument.
     ///when the new number of elements is smaller, the destructor will be called, but memory will not be freed, to reduce performance overhead of run-time memory (de)allocations.
     SIMD_FORCE_INLINE void resize(int32_t newsize, const T& fillData = T())
@@ -208,31 +159,6 @@ public:
         }
 
         m_size = newsize;
-    }
-
-    SIMD_FORCE_INLINE T& expandNonInitializing()
-    {
-        int32_t sz = size();
-        if (sz == capacity()) {
-            reserve(allocSize(size()));
-        }
-        m_size++;
-
-        return m_data[sz];
-    }
-
-    SIMD_FORCE_INLINE T& expand(const T& fillValue = T())
-    {
-        int32_t sz = size();
-        if (sz == capacity()) {
-            reserve(allocSize(size()));
-        }
-        m_size++;
-#ifdef BT_USE_PLACEMENT_NEW
-        new (&m_data[sz]) T(fillValue); //use the in-place new (not really allocating heap memory)
-#endif
-
-        return m_data[sz];
     }
 
     SIMD_FORCE_INLINE void push_back(const T& _Val)
@@ -268,22 +194,11 @@ public:
 
             deallocate();
 
-            //PCK: added this line
-            m_ownsMemory = true;
-
             m_data = s;
 
             m_capacity = _Count;
         }
     }
-
-    class less {
-    public:
-        bool operator()(const T& a, const T& b)
-        {
-            return (a < b);
-        }
-    };
 
     template <typename L>
     void quickSortInternal(const L& CompareFunc, int32_t lo, int32_t hi)
@@ -322,34 +237,6 @@ public:
         }
     }
 
-    ///heap sort from http://www.csse.monash.edu.au/~lloyd/tildeAlgDS/Sort/Heap/
-    template <typename L>
-    void downHeap(T* pArr, int32_t k, int32_t n, const L& CompareFunc)
-    {
-        /*  PRE: a[k+1..N] is a heap */
-        /* POST:  a[k..N]  is a heap */
-
-        T temp = pArr[k - 1];
-        /* k has child(s) */
-        while (k <= n / 2) {
-            int32_t child = 2 * k;
-
-            if ((child < n) && CompareFunc(pArr[child - 1], pArr[child])) {
-                child++;
-            }
-            /* pick larger child */
-            if (CompareFunc(temp, pArr[child - 1])) {
-                /* move child up */
-                pArr[k - 1] = pArr[child - 1];
-                k = child;
-            }
-            else {
-                break;
-            }
-        }
-        pArr[k - 1] = temp;
-    } /*downHeap*/
-
     void swap(int32_t index0, int32_t index1)
     {
 #ifdef BT_USE_MEMCPY
@@ -364,85 +251,6 @@ public:
 #endif //BT_USE_PLACEMENT_NEW
     }
 
-    template <typename L>
-    void heapSort(const L& CompareFunc)
-    {
-        /* sort a[0..N-1],  N.B. 0 to N-1 */
-        int32_t k;
-        int32_t n = m_size;
-        for (k = n / 2; k > 0; k--) {
-            downHeap(m_data, k, n, CompareFunc);
-        }
-
-        /* a[1..N] is now a heap */
-        while (n >= 1) {
-            swap(0, n - 1); /* largest of a[0..n-1] */
-
-            n = n - 1;
-            /* restore a[1..i-1] heap */
-            downHeap(m_data, 1, n, CompareFunc);
-        }
-    }
-
-    ///non-recursive binary search, assumes sorted array
-    int32_t findBinarySearch(const T& key) const
-    {
-        int32_t first = 0;
-        int32_t last = size() - 1;
-
-        //assume sorted array
-        while (first <= last) {
-            int32_t mid = (first + last) / 2; // compute mid point.
-            if (key > m_data[mid])
-                first = mid + 1; // repeat search in top half.
-            else if (key < m_data[mid])
-                last = mid - 1; // repeat search in bottom half.
-            else
-                return mid; // found it. return position /////
-        }
-        return size(); // failed to find key
-    }
-
-    int32_t findLinearSearch(const T& key) const
-    {
-        int32_t index = size();
-        int32_t i;
-
-        for (i = 0; i < size(); i++) {
-            if (m_data[i] == key) {
-                index = i;
-                break;
-            }
-        }
-        return index;
-    }
-
-    void remove(const T& key)
-    {
-
-        int32_t findIndex = findLinearSearch(key);
-        if (findIndex < size()) {
-            swap(findIndex, size() - 1);
-            pop_back();
-        }
-    }
-
-    //PCK: whole function
-    void initializeFromBuffer(void* buffer, int32_t size, int32_t capacity)
-    {
-        clear();
-        m_ownsMemory = false;
-        m_data = (T*)buffer;
-        m_size = size;
-        m_capacity = capacity;
-    }
-
-    void copyFromArray(const btAlignedObjectArray& otherArray)
-    {
-        int32_t otherSize = otherArray.size();
-        resize(otherSize);
-        otherArray.copy(0, otherSize, m_data);
-    }
 };
 
 #endif //BT_OBJECT_ARRAY__

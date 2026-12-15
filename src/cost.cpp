@@ -17,19 +17,6 @@ namespace coacd
     return d;
   }
 
-  double ComputeRv(Model &cvx1, Model &cvx2, Model &cvxCH, double k, double epsilon)
-  {
-    double v1, v2, v3;
-
-    v1 = MeshVolume(cvx1);
-    v2 = MeshVolume(cvx2);
-    v3 = MeshVolume(cvxCH);
-
-    double d = pow(3 * fabs(v1 + v2 - v3) / (4 * Pi), 1.0 / 3) * k;
-
-    return d;
-  }
-
   static double ComputeHb(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, unsigned int resolution, unsigned int seed)
   {
     auto &first = scratch.first;
@@ -45,32 +32,10 @@ namespace coacd
       return INF;
     return face_hausdorff_distance(tmesh1, tmesh2, scratch);
   }
-  double ComputeHb(Model &cvx1, Model &cvx2, Model &cvxCH, unsigned int resolution, unsigned int seed)
-  {
-    if (cvx1.points.size() + cvx2.points.size() == cvxCH.points.size())
-      return 0.0;
-    Model cvx;
-    ScoreScratch scratch{};
-    MergeMesh(cvx1, cvx2, cvx);
-    ExtractPointSet(cvx1, cvx2, scratch.first.points, scratch.first.faces, seed, resolution);
-    cvxCH.ExtractPointSet(scratch.second.points, scratch.second.faces, seed, resolution, 1);
-    if (!((int)scratch.first.points.size() > 0 && (int)scratch.second.points.size() > 0))
-      return INF;
-    return face_hausdorff_distance(cvx, cvxCH, scratch);
-  }
-
   double ComputeHCost(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, double k, unsigned int resolution, unsigned int seed, double epsilon, bool)
   {
     double h1 = ComputeRv(tmesh1, tmesh2, k, epsilon);
     double h2 = ComputeHb(tmesh1, tmesh2, scratch, resolution, seed);
-
-    return max(h1, h2);
-  }
-
-  double ComputeHCost(Model &cvx1, Model &cvx2, Model &cvxCH, double k, unsigned int resolution, unsigned int seed, double epsilon)
-  {
-    double h1 = ComputeRv(cvx1, cvx2, cvxCH, k, epsilon);
-    double h2 = ComputeHb(cvx1, cvx2, cvxCH, resolution + 2000, seed);
 
     return max(h1, h2);
   }

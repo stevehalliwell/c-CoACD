@@ -52,7 +52,7 @@ namespace quickhull {
 			return s.getLengthSquared() - t*t*r.m_VInvLengthSquared;
 		}
 		
-		// Note that the unit of distance returned is relative to plane's normal's length (divide by N.getNormalized() if needed to get the "real" distance).
+		// Note that the unit of distance returned is relative to plane's normal's length (divide by the normal's length for geometric distance).
 		template <typename T>
 		inline T getSignedDistanceToPlane(const Vector3<T>& v, const Plane<T>& p) {
 			return p.m_N.dotProduct(v) + p.m_D;

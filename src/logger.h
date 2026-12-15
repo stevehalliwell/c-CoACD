@@ -35,16 +35,6 @@ namespace coacd
         #endif
 
         template <typename... Args>
-        inline void debug(std::string_view fmt, const Args &...args)
-        {
-            #ifndef DISABLE_SPDLOG
-            get()->debug(COACD_RUNTIME_FMT(fmt), args...);
-            #else
-            doPrint(std::cout, fmt, args...);
-            #endif
-        };
-
-        template <typename... Args>
         inline void info(std::string_view fmt, const Args &...args)
         {
             #ifndef DISABLE_SPDLOG

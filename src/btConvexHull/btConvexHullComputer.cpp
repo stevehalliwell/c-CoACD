@@ -148,112 +148,7 @@ public:
         uint64_t low;
         uint64_t high;
 
-        Int128()
-        {
-        }
-
-        Int128(uint64_t low, uint64_t high)
-            : low(low)
-            , high(high)
-        {
-        }
-
-        Int128(uint64_t low)
-            : low(low)
-            , high(0)
-        {
-        }
-
-        Int128(int64_t value)
-            : low(value)
-            , high((value >= 0) ? 0 : (uint64_t)-1LL)
-        {
-        }
-
-        static Int128 mul(int64_t a, int64_t b);
-
         static Int128 mul(uint64_t a, uint64_t b);
-
-        Int128 operator-() const
-        {
-            return Int128((uint64_t) - (int64_t)low, ~high + (low == 0));
-        }
-
-        Int128 operator+(const Int128& b) const
-        {
-#ifdef USE_X86_64_ASM
-            Int128 result;
-            __asm__("addq %[bl], %[rl]\n\t"
-                    "adcq %[bh], %[rh]\n\t"
-                    : [rl] "=r"(result.low), [rh] "=r"(result.high)
-                    : "0"(low), "1"(high), [bl] "g"(b.low), [bh] "g"(b.high)
-                    : "cc");
-            return result;
-#else
-            uint64_t lo = low + b.low;
-            return Int128(lo, high + b.high + (lo < low));
-#endif
-        }
-
-        Int128 operator-(const Int128& b) const
-        {
-#ifdef USE_X86_64_ASM
-            Int128 result;
-            __asm__("subq %[bl], %[rl]\n\t"
-                    "sbbq %[bh], %[rh]\n\t"
-                    : [rl] "=r"(result.low), [rh] "=r"(result.high)
-                    : "0"(low), "1"(high), [bl] "g"(b.low), [bh] "g"(b.high)
-                    : "cc");
-            return result;
-#else
-            return *this + -b;
-#endif
-        }
-
-        Int128& operator+=(const Int128& b)
-        {
-#ifdef USE_X86_64_ASM
-            __asm__("addq %[bl], %[rl]\n\t"
-                    "adcq %[bh], %[rh]\n\t"
-                    : [rl] "=r"(low), [rh] "=r"(high)
-                    : "0"(low), "1"(high), [bl] "g"(b.low), [bh] "g"(b.high)
-                    : "cc");
-#else
-            uint64_t lo = low + b.low;
-            if (lo < low) {
-                ++high;
-            }
-            low = lo;
-            high += b.high;
-#endif
-            return *this;
-        }
-
-        Int128& operator++()
-        {
-            if (++low == 0) {
-                ++high;
-            }
-            return *this;
-        }
-
-        Int128 operator*(int64_t b) const;
-
-        btScalar toScalar() const
-        {
-            return ((int64_t)high >= 0) ? btScalar(high) * (btScalar(0x100000000LL) * btScalar(0x100000000LL)) + btScalar(low)
-                                        : -(-*this).toScalar();
-        }
-
-        int32_t getSign() const
-        {
-            return ((int64_t)high < 0) ? -1 : (high || low) ? 1 : 0;
-        }
-
-        bool operator<(const Int128& b) const
-        {
-            return (high < b.high) || ((high == b.high) && (low < b.low));
-        }
 
         int32_t ucmp(const Int128& b) const
         {
@@ -410,27 +305,6 @@ public:
         static void shlHalf(uint64_t& value)
         {
             value <<= 32;
-        }
-
-        static uint64_t high(Int128 value)
-        {
-            return value.high;
-        }
-
-        static uint64_t low(Int128 value)
-        {
-            return value.low;
-        }
-
-        static Int128 mul(uint64_t a, uint64_t b)
-        {
-            return Int128::mul(a, b);
-        }
-
-        static void shlHalf(Int128& value)
-        {
-            value.high = value.low;
-            value.low = 0;
         }
 
     public:
@@ -637,44 +511,6 @@ public:
     btVector3 getCoordinates(const Vertex* v);
 
 };
-
-btConvexHullInternal::Int128 btConvexHullInternal::Int128::operator*(int64_t b) const
-{
-    bool negative = (int64_t)high < 0;
-    Int128 a = negative ? -*this : *this;
-    if (b < 0) {
-        negative = !negative;
-        b = -b;
-    }
-    Int128 result = mul(a.low, (uint64_t)b);
-    result.high += a.high * (uint64_t)b;
-    return negative ? -result : result;
-}
-
-btConvexHullInternal::Int128 btConvexHullInternal::Int128::mul(int64_t a, int64_t b)
-{
-    Int128 result;
-
-#ifdef USE_X86_64_ASM
-    __asm__("imulq %[b]"
-            : "=a"(result.low), "=d"(result.high)
-            : "0"(a), [b] "r"(b)
-            : "cc");
-    return result;
-
-#else
-    bool negative = a < 0;
-    if (negative) {
-        a = -a;
-    }
-    if (b < 0) {
-        negative = !negative;
-        b = -b;
-    }
-    DMul<uint64_t, uint32_t>::mul((uint64_t)a, (uint64_t)b, result.low, result.high);
-    return negative ? -result : result;
-#endif
-}
 
 btConvexHullInternal::Int128 btConvexHullInternal::Int128::mul(uint64_t a, uint64_t b)
 {

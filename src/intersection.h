@@ -11,7 +11,7 @@
 #include <type_traits>
 
 /**
- * Single header mplementation of Triangle-Triangle and Triangle-Box intersection tests by Tomas Akenine Moeller
+ * CoACD subset of the intersection tests by Tomas Akenine Moeller: triangle-triangle only.
  * @see http://fileadmin.cs.lth.se/cs/Personal/Tomas_Akenine-Moller/code/tribox3.txt
  * @see http://fileadmin.cs.lth.se/cs/Personal/Tomas_Akenine-Moller/code/tritri_isectline.txt
  */
@@ -69,91 +69,21 @@ namespace threeyd
                     x = ZERO;
                 }
             }
-
-            // solves symmetric, positive definite system of 2 linear equations for x, y:
-            // a00 * x + a01 * y = b0
-            // a01 * x + a11 * y = b1
-            // returns 1, if exactly one solution exists, or -1 if the equations have infinite nuber of solutions
-            // Caveat: in WTA, the equations solved with this function always have at least one solution
-            template <typename T>
-            void solve_spd_linear_equations(T &x, T &y, bool &is_solution_unique, double a00, double a01, double a11, double b0,
-                                            double b1)
-            {
-                // epsilon  corresponds to two lines considered parallel if the angle between them is less than 1 tenth of degree
-                // 1/10 degree = 1.75e-3 radian, and 1.75e-3 squared yields 3e-6
-                const double epsilon = 3e-6;
-
-                assert(a00 >= 1e-8); // 1e-8 is the square of the minimal length of a face side
-                assert(a11 >= 1e-8);
-
-                // scale the equations so that the matrix diagonal elements = 1.0
-                auto a10 = a01;
-                a01 /= a00;
-                b0 /= a00;
-
-                a10 /= a11;
-                b1 /= a11;
-
-                // now det(A) = 1 - cos(alpha)^2 \approx alpha^2 > 0
-                // where alpha is the angle between the two lines whose intersection is searched for
-                double det = 1.0 - a01 * a10;
-                double enum_x = b0 - b1 * a01;
-                double enum_y = b1 - b0 * a10;
-
-                // in exact arithmetics, 'det' cannot be negative; but we must take into account floating-point errors
-                if (det < -1e-4)
-                {
-                    throw std::logic_error("Error: det < -1e-4");
-                }
-                if (det < 0.0)
-                {
-                    det = 0.0;
-                }
-
-                is_solution_unique = (det >= epsilon);
-                if (is_solution_unique)
-                {
-                    x = enum_x / det;
-                    y = enum_y / det;
-                }
-                else
-                {
-                    // perhaps the lines are not strictly parallel: let's try to find the "exact" solution anyway
-                    if (det > 1e-20)
-                    {
-                        x = enum_x / det;
-                        y = enum_y / det;
-                    }
-                    else // don't use det, as it is too close to 0
-                    {
-                        x = 0;
-                        y = b0 / a01;
-                    }
-                }
-            }
         } // namespace detail
 
         /**
          * @param TemplatedVec is any random-access 3-element container with operator[] returning a floating-point type
          *
          * Provides bool moeller:TriangleIntersects<T>::triangle(T v1, T v2, T v3, T u1, T u2, T u3);
-         * Provides bool moeller:TriangleIntersects<T>::triangle(T v1, T v2, T v3, T u1, T u2, T u3, T out_inters_endpoint1,
-         *  T out_inters_endpoint2, bool out_is_coplanar);
-         * Provides bool moeller:TriangleIntersects<T>::box(T v1, T v2, T v3, T boxCenter, T boxHalfSize);
          */
 
         template <typename TemplatedVec>
         class TriangleIntersects
         {
-            using Triangle = std::array<TemplatedVec, 3>;
-
             static_assert(detail::HasSubscriptOperator<TemplatedVec, size_t>::value, "TemplatedVec must implement operator[]");
             using declfloat = typename std::decay<decltype(std::declval<TemplatedVec>()[0])>::type;
 
         public:
-            // distances smaller than get_tolerance() may be treated as 0
-            static declfloat get_tolerance() { return detail::Tolerance::get_value(); }
-
             // angles smaller than this constant are candidates for coplanarity test
             static constexpr declfloat DEFAULT_COPLANARITY_THRESHOLD_ANGLE = 0.1f; // wilde guess, so far
 
@@ -184,7 +114,6 @@ namespace threeyd
                 INTERSECTION_TEST_THRESHOLD * INTERSECTION_TEST_THRESHOLD;
 
             // returns true iff two triangles are intersecting or touching
-            // actually does not seem to be used in WTA
             static bool triangle(const TemplatedVec &firstV1, const TemplatedVec &firstV2, const TemplatedVec &firstV3,
                                  const TemplatedVec &secondV1, const TemplatedVec &secondV2, const TemplatedVec &secondV3)
             {
@@ -194,45 +123,6 @@ namespace threeyd
                 return tri_tri_intersect_with_isectline(firstV1, firstV2, firstV3, secondV1, secondV2, secondV3, coplanarity,
                                                         intersection_line_end_point1, intersection_line_end_point2, false,
                                                         0); // assuming that no vertices are shared
-            }
-
-            // similar to the previous function, but returns additional information
-            // on the intersection line in the case of non-parllel triangles
-            // and whether the two triangles are coplanar (in which case the intersection line is undefined)
-            static bool triangle(const TemplatedVec &firstV1, const TemplatedVec &firstV2, const TemplatedVec &firstV3,
-                                 const TemplatedVec &secondV1, const TemplatedVec &secondV2, const TemplatedVec &secondV3,
-                                 TemplatedVec &IntersectionLineEndPoint1, TemplatedVec &IntersectionLineEndPoint2,
-                                 bool &coplanar)
-            {
-                detail::Coplanarity coplanarity;
-                bool result =
-                    tri_tri_intersect_with_isectline(firstV1, firstV2, firstV3, secondV1, secondV2, secondV3, coplanarity,
-                                                     IntersectionLineEndPoint1, IntersectionLineEndPoint2, true, 0);
-                if (detail::Coplanarity::YES == coplanarity)
-                {
-                    coplanar = true;
-                }
-                else if (detail::Coplanarity::NO == coplanarity)
-                {
-                    coplanar = false;
-                }
-                return result;
-            }
-
-            // tests if a triangle intersects a box with its faces parallel to the x-y-z Cartesian axis
-            static bool box(const TemplatedVec &triangleV1, const TemplatedVec &triangleV2, const TemplatedVec &triangleV3,
-                            const TemplatedVec &boxCenter, const TemplatedVec &boxHalfSize)
-            {
-                return tri_box_overlap(triangleV1, triangleV2, triangleV3, boxCenter, boxHalfSize);
-            }
-
-            bool static is_wedge_colinear(const TemplatedVec &EU1, const TemplatedVec &EU2,
-                                          float tolerance = detail::Tolerance::get_value() / 10.0f)
-            {
-                auto surface_u = 0.5f * EU1.cross(EU2).abs();
-                auto max_side_u = std::max({(EU2 - EU1).abs(), EU1.abs(), EU2.abs()});
-                auto min_height_u = surface_u / max_side_u;
-                return min_height_u < tolerance;
             }
 
             // The function returns a vector to a line defined by LineVec
@@ -328,11 +218,6 @@ namespace threeyd
                 }
             }
 
-            static unsigned index_into_largest_component_abs(std::array<declfloat, 3> V)
-            {
-                return index_into_largest_component_abs(TemplatedVec{V[0], V[1], V[2]});
-            }
-
             // cross product
             inline static void cross(TemplatedVec &dest, const TemplatedVec &v1, const TemplatedVec &v2)
             {
@@ -411,129 +296,6 @@ namespace threeyd
                 dest[X] = src[X];
                 dest[Y] = src[Y];
                 dest[Z] = src[Z];
-            }
-
-            inline static void find_min_max(const declfloat x0, const declfloat x1, const declfloat x2, declfloat &min,
-                                            declfloat &max)
-            {
-                min = std::min(std::min(x0, x1), x2);
-                max = std::max(std::max(x0, x1), x2);
-            }
-
-            // Tests for Box-Triangle
-            inline static bool axis_test_x01(const TemplatedVec &v0, const TemplatedVec &v2, const TemplatedVec &boxhalfsize,
-                                             const declfloat a, const declfloat b, const declfloat fa, const declfloat fb,
-                                             declfloat &min, declfloat &max, declfloat &rad)
-            {
-                declfloat p0 = a * v0[Y] - b * v0[Z];
-                declfloat p2 = a * v2[Y] - b * v2[Z];
-                if (p0 < p2)
-                {
-                    min = p0;
-                    max = p2;
-                }
-                else
-                {
-                    min = p2;
-                    max = p0;
-                }
-                rad = fa * boxhalfsize[Y] + fb * boxhalfsize[Z];
-                return !static_cast<bool>(min > rad || max < -rad);
-            }
-            inline static bool axis_test_x2(const TemplatedVec &v0, const TemplatedVec &v1, const TemplatedVec &boxhalfsize,
-                                            const declfloat a, const declfloat b, const declfloat fa, const declfloat fb,
-                                            declfloat &min, declfloat &max, declfloat &rad)
-            {
-                declfloat p0 = a * v0[Y] - b * v0[Z];
-                declfloat p1 = a * v1[Y] - b * v1[Z];
-                if (p0 < p1)
-                {
-                    min = p0;
-                    max = p1;
-                }
-                else
-                {
-                    min = p1;
-                    max = p0;
-                }
-                rad = fa * boxhalfsize[Y] + fb * boxhalfsize[Z];
-                return !static_cast<bool>(min > rad || max < -rad);
-            }
-            inline static bool axis_test_y02(const TemplatedVec &v0, const TemplatedVec &v2, const TemplatedVec &boxhalfsize,
-                                             const declfloat a, const declfloat b, const declfloat fa, const declfloat fb,
-                                             declfloat &min, declfloat &max, declfloat &rad)
-            {
-                declfloat p0 = -a * v0[X] + b * v0[Z];
-                declfloat p2 = -a * v2[X] + b * v2[Z];
-                if (p0 < p2)
-                {
-                    min = p0;
-                    max = p2;
-                }
-                else
-                {
-                    min = p2;
-                    max = p0;
-                }
-                rad = fa * boxhalfsize[X] + fb * boxhalfsize[Z];
-                return !static_cast<bool>(min > rad || max < -rad);
-            }
-            inline static bool axis_test_y1(const TemplatedVec &v0, const TemplatedVec &v1, const TemplatedVec &boxhalfsize,
-                                            const declfloat a, const declfloat b, const declfloat fa, const declfloat fb,
-                                            declfloat &min, declfloat &max, declfloat &rad)
-            {
-                declfloat p0 = -a * v0[X] + b * v0[Z];
-                declfloat p1 = -a * v1[X] + b * v1[Z];
-                if (p0 < p1)
-                {
-                    min = p0;
-                    max = p1;
-                }
-                else
-                {
-                    min = p1;
-                    max = p0;
-                }
-                rad = fa * boxhalfsize[X] + fb * boxhalfsize[Z];
-                return !static_cast<bool>(min > rad || max < -rad);
-            }
-            inline static bool axis_test_z12(const TemplatedVec &v1, const TemplatedVec &v2, const TemplatedVec &boxhalfsize,
-                                             const declfloat a, const declfloat b, const declfloat fa, const declfloat fb,
-                                             declfloat &min, declfloat &max, declfloat &rad)
-            {
-                declfloat p1 = a * v1[X] - b * v1[Y];
-                declfloat p2 = a * v2[X] - b * v2[Y];
-                if (p2 < p1)
-                {
-                    min = p2;
-                    max = p1;
-                }
-                else
-                {
-                    min = p1;
-                    max = p2;
-                }
-                rad = fa * boxhalfsize[X] + fb * boxhalfsize[Y];
-                return !static_cast<bool>(min > rad || max < -rad);
-            }
-            inline static bool axis_test_z0(const TemplatedVec &v0, const TemplatedVec &v1, const TemplatedVec &boxhalfsize,
-                                            const declfloat a, const declfloat b, const declfloat fa, const declfloat fb,
-                                            declfloat &min, declfloat &max, declfloat &rad)
-            {
-                declfloat p0 = a * v0[X] - b * v0[Y];
-                declfloat p1 = a * v1[X] - b * v1[Y];
-                if (p0 < p1)
-                {
-                    min = p0;
-                    max = p1;
-                }
-                else
-                {
-                    min = p1;
-                    max = p0;
-                }
-                rad = fa * boxhalfsize[X] + fb * boxhalfsize[Y];
-                return !static_cast<bool>(min > rad || max < -rad);
             }
 
             /********************************************
@@ -819,146 +581,6 @@ namespace threeyd
                 return false;
             }
 
-            // Private methods
-            static bool plane_box_overlap(const TemplatedVec &normal, const TemplatedVec &vert,
-                                          const TemplatedVec &maxbox) // -NJMP-
-            {
-                size_t q;
-                declfloat v;
-                TemplatedVec vmin, vmax;
-                for (q = X; q <= Z; q++)
-                {
-                    v = vert[q];
-                    if (normal[q] > 0.0f)
-                    {
-                        vmin[q] = -maxbox[q] - v;
-                        vmax[q] = maxbox[q] - v;
-                    }
-                    else
-                    {
-                        vmin[q] = maxbox[q] - v;
-                        vmax[q] = -maxbox[q] - v;
-                    }
-                }
-                if (dot(normal, vmin) > 0.0f)
-                {
-                    return false;
-                }
-                return static_cast<bool>(dot(normal, vmax) >= 0.0f);
-            }
-
-            static bool tri_box_overlap(const TemplatedVec &trivert0, const TemplatedVec &trivert1,
-                                        const TemplatedVec &trivert2, const TemplatedVec &boxcenter,
-                                        const TemplatedVec &boxhalfsize)
-            {
-                /*    use separating axis theorem to test overlap between triangle and box */
-                /*    need to test for overlap in these directions: */
-                /*    1) the {x,y,z}-directions (actually, since we use the AABB of the triangle */
-                /*       we do not even need to test these) */
-                /*    2) normal of the triangle */
-                /*    3) crossproduct(edge from tri, {x,y,z}-directin) */
-                /*       this gives 3x3=9 more tests */
-
-                TemplatedVec v0, v1, v2;
-                declfloat min, max, rad, fex, fey, fez;
-                TemplatedVec normal, e0, e1, e2;
-                /* This is the fastest branch on Sun */
-                /* move everything so that the boxcenter is in (0,0,0) */
-                sub(v0, trivert0, boxcenter);
-                sub(v1, trivert1, boxcenter);
-                sub(v2, trivert2, boxcenter);
-                /* compute triangle edges */
-                sub(e0, v1, v0); /* tri edge 0 */
-                sub(e1, v2, v1); /* tri edge 1 */
-                sub(e2, v0, v2); /* tri edge 2 */
-
-                /* Bullet 3:  */
-                /*  test the 9 tests first (this was faster) */
-                fex = fabsf(e0[X]);
-                fey = fabsf(e0[Y]);
-                fez = fabsf(e0[Z]);
-
-                if (!axis_test_x01(v0, v2, boxhalfsize, e0[Z], e0[Y], fez, fey, min, max, rad))
-                {
-                    return false;
-                }
-                if (!axis_test_y02(v0, v2, boxhalfsize, e0[Z], e0[X], fez, fex, min, max, rad))
-                {
-                    return false;
-                }
-                if (!axis_test_z12(v1, v2, boxhalfsize, e0[Y], e0[X], fey, fex, min, max, rad))
-                {
-                    return false;
-                }
-
-                fex = fabsf(e1[X]);
-                fey = fabsf(e1[Y]);
-                fez = fabsf(e1[Z]);
-
-                if (!axis_test_x01(v0, v2, boxhalfsize, e1[Z], e1[Y], fez, fey, min, max, rad))
-                {
-                    return false;
-                }
-                if (!axis_test_y02(v0, v2, boxhalfsize, e1[Z], e1[X], fez, fex, min, max, rad))
-                {
-                    return false;
-                }
-                if (!axis_test_z0(v0, v1, boxhalfsize, e1[Y], e1[X], fey, fex, min, max, rad))
-                {
-                    return false;
-                }
-
-                fex = fabsf(e2[X]);
-                fey = fabsf(e2[Y]);
-                fez = fabsf(e2[Z]);
-
-                if (!axis_test_x2(v0, v1, boxhalfsize, e2[Z], e2[Y], fez, fey, min, max, rad))
-                {
-                    return false;
-                }
-                if (!axis_test_y1(v0, v1, boxhalfsize, e2[Z], e2[X], fez, fex, min, max, rad))
-                {
-                    return false;
-                }
-                if (!axis_test_z12(v1, v2, boxhalfsize, e2[Y], e2[X], fey, fex, min, max, rad))
-                {
-                    return false;
-                }
-
-                /* Bullet 1: */
-                /*  first test overlap in the {x,y,z}-directions */
-                /*  find min, max of the triangle each direction, and test for overlap in */
-                /*  that direction -- this is equivalent to testing a minimal AABB around */
-                /*  the triangle against the AABB */
-                /* test in X-direction */
-
-                find_min_max(v0[X], v1[X], v2[X], min, max);
-                if (min > boxhalfsize[X] || max < -boxhalfsize[X])
-                {
-                    return false;
-                }
-                /* test in Y-direction */
-                find_min_max(v0[Y], v1[Y], v2[Y], min, max);
-                if (min > boxhalfsize[Y] || max < -boxhalfsize[Y])
-                {
-                    return false;
-                }
-                /* test in Z-direction */
-                find_min_max(v0[Z], v1[Z], v2[Z], min, max);
-                if (min > boxhalfsize[Z] || max < -boxhalfsize[Z])
-                {
-                    return false;
-                }
-
-                /* Bullet 2: */
-                /*  test if the box intersects the plane of the triangle */
-                /*  compute plane equation of triangle: normal*x+d=0 */
-                cross(normal, e0, e1);
-
-                return static_cast<bool>(plane_box_overlap(normal, v0, boxhalfsize)); /* box and triangle overlaps */
-            }
-
-        public:
             // looks for the largest value of orig_du and copies it to the corresponding value: either du0, du1 or du2.
             static void restore_true_value_of_dx_max(declfloat &du0, declfloat &du1, declfloat &du2,
                                                      const std::array<declfloat, 3> &orig_du)
@@ -983,253 +605,6 @@ namespace threeyd
                 default:
                     throw std::logic_error("Unexpected case value");
                 }
-            }
-
-            // returns true iff two trilines (colinear triangles) self intersect
-            // also computes and returns: coplanarity, isectpot1, isectpt2
-            static bool triline_triline_self_intersect_and_isectline(
-                const TemplatedVec &V0, const TemplatedVec &EV1, const TemplatedVec &EV2, // face 1
-                const TemplatedVec &U0, const TemplatedVec &EU1, const TemplatedVec &EU2, // face 2
-                detail::Coplanarity &coplanarity,                                         // are the faces coplanar?
-                TemplatedVec &isectpt2,                                                   // 2nd endpoint of intersection segment
-                TemplatedVec &isectpt1,                                                   // 1st endpoint of intersection segment
-                bool check_isect_endpoints,                                               // generate isectpt1 and isectpt2?
-                int num_shared_vertices)
-            {
-                switch (num_shared_vertices)
-                {
-                case 0:
-                    return triline_triline_self_intersect_and_isectline_0(V0, EV1, EV2, U0, EU1, EU2, coplanarity, isectpt2,
-                                                                          isectpt1, check_isect_endpoints);
-                case 1:
-                    assert(V0 == U0);
-                    return triline_triline_self_intersect_and_isectline_1(V0, EV1, EV2, EU1, EU2, coplanarity, isectpt2,
-                                                                          isectpt1);
-                case 2:
-                    assert(V0 == U0);
-                    assert(EV1 == EU1);
-                    return triline_triline_self_intersect_and_isectline_2(V0, EV1, EV2, EU2, coplanarity, isectpt2,
-                                                                          isectpt1);
-                case 3:
-                    throw std::logic_error("duplicated triangles are not allowed");
-
-                default:
-                    throw std::logic_error("internal error");
-                }
-            }
-
-            // returns true iff two trilines (colinear triangles) sharing 0 vertices self-intersect
-            // verifies if the trilines are colinear (coplanarity)
-            // may return isectline (isectpt1, isectpt2)
-            static bool triline_triline_self_intersect_and_isectline_0(
-                const TemplatedVec &V0, const TemplatedVec &EV1, const TemplatedVec &EV2, // face 1
-                const TemplatedVec &U0, const TemplatedVec &EU1, const TemplatedVec &EU2, // face 2
-                detail::Coplanarity &coplanarity,                                         // are the faces coplanar?
-                TemplatedVec &isectpt2,                                                   // 2nd endpoint of intersection segment
-                TemplatedVec &isectpt1,                                                   // 1st endpoint of intersection segment
-                bool check_isect_endpoints)                                               // generate isectpt1 and isectpt2?
-            {
-                TemplatedVec w = U0 - V0;
-                // aa, ab, bb are coefficients of a (symmetric) system of linear equations 2x2
-                // this system gives the position of the two points on two straight lines that are closest to each other
-                declfloat aa = EV1.norm_squared();
-                declfloat ab = -EV1.dot(EU1);
-                declfloat bb = EU1.norm_squared();
-                declfloat b0 = w.dot(EV1); // b0, b1 are r.h.s of the system of linear equatins
-                declfloat b1 = -w.dot(EU1);
-
-                declfloat t, s; // unknowns solved for
-                bool solution_is_unique;
-
-                moeller::detail::solve_spd_linear_equations(s, t, solution_is_unique, aa, ab, bb, b0, b1);
-
-                // maximum and minimum acceptable values of s that lie within the face
-                declfloat max_s = EV2.abs() / EV1.abs();
-                declfloat min_s = 0.0;
-
-                // Currently the vertices are sorted according to x-axis and then y-axis order upon being read from file.
-                // This ordering makes the following "if" clause redundant.
-                // However, it is possible that this ordering is not strictly preserved during healing or other
-                //  mesh-modifying actions. Hence, I leave this code as is, even though currently thre's no realistic
-                // way of testing its validity shoud the condition be satisfied
-                // The test MoellerIntersectionTest.triline_triline_self_intersect_and_isectline_0_test
-                //  is designed to brute-force cover the contents of the if
-                if (EV2.dot(EV1) < 0)
-                {
-                    min_s = -max_s;
-                    max_s = 0.0;
-                }
-
-                // maximum and minimum acceptable values of t that lie within the face
-                declfloat max_t = EU2.abs() / EU1.abs();
-                declfloat min_t = 0.0;
-
-                // see the comment for the previous "if"
-                if (EU2.dot(EU1) < 0)
-                {
-                    min_t = -max_t;
-                    max_t = 0.0;
-                }
-
-                if (!solution_is_unique) // trilines are parallel
-                {
-                    coplanarity = detail::Coplanarity::YES;
-
-                    // find the distance between the trilines
-                    TemplatedVec tmp;
-                    cross(tmp, w, EU1);
-                    float distance = tmp.abs() / sqrt(bb);
-                    if (distance > detail::Tolerance::get_value())
-                    {
-                        return false; // trilines are parallel but not colinear
-                    }
-
-                    // trilines are colinear
-
-                    TemplatedVec n{EV1};
-                    bool status = n.normalize();
-                    if (!status)
-                    {
-                        throw std::logic_error("Error");
-                    }
-                    // xv1, xv2. xu1, xu2 are coordinates of V1,...,U2 projected onto the triline
-                    // in this coordinate system, position of U0 is its origin
-                    declfloat xv1 = n.dot(EV1);
-                    declfloat xv2 = n.dot(EV2);
-                    declfloat xu[3] = {n.dot(U0), n.dot(U0 + EU1), n.dot(U0 + EU2)};
-                    if (xv2 < xv1)
-                    { // make sure xv1 <= xv2
-                        std::swap(xv1, xv2);
-                    }
-
-                    std::sort(xu, xu + 3); // by sorting, we can identify & eliminate the "central" point
-
-                    if (xu[0] > xv2 || xv1 > xu[2])
-                    {
-                        return false;
-                    }
-                    // the trilines self-intersect
-                    if (check_isect_endpoints)
-                    {
-                        if (xu[0] < xv2)
-                        {
-                            isectpt1 = U0 + EU1;
-                            isectpt2 = V0 + EV2;
-                        }
-                        else
-                        {
-                            isectpt1 = U0 + EU2;
-                            isectpt2 = V0 + EV1;
-                        }
-                    }
-                    return true;
-                }
-
-                assert(solution_is_unique); // at this point the trilines are not parallel
-
-                TemplatedVec delta = U0;
-                if (t > max_t)
-                {
-                    t = max_t;
-                }
-                if (t < min_t)
-                {
-                    t = min_t;
-                }
-                if (s > max_s)
-                {
-                    s = max_s;
-                }
-                if (s < min_s)
-                {
-                    s = min_s;
-                }
-
-                delta += t * EU1;
-                delta -= V0;
-                delta -= s * EV1; // Delta is the shortest vector connecting two (infinite) lines
-
-                double distance = delta.abs();
-                // If the he lines intersect...
-                if (distance <= detail::Tolerance::get_value())
-                {
-                    coplanarity = detail::Coplanarity::YES;
-                    if (check_isect_endpoints)
-                    {
-                        isectpt1 = U0 + t * EU1;
-                        isectpt2 = V0 + s * EV1;
-                    }
-                    return true;
-                }
-
-                coplanarity = detail::Coplanarity::NO;
-                return false;
-            }
-
-            // returns true iff two trilines (colinear triangles) sharing 1 vertex self-intersect
-            // verifies if the trilines are colinear (coplanarity)
-            // may return isectline (isectpt1, isectpt2)
-            static bool triline_triline_self_intersect_and_isectline_1(
-                const TemplatedVec &V0, const TemplatedVec &EV1, const TemplatedVec &EV2, // face 1
-                const TemplatedVec &EU1, const TemplatedVec &EU2,                         // face 2
-                detail::Coplanarity &coplanarity,                                         // are the faces coplanar?
-                TemplatedVec &isectpt2,                                                   // 2nd endpoint of intersection segment
-                TemplatedVec &isectpt1)                                                   // generate isectpt1 and isectpt2?
-            {
-                coplanarity = detail::Coplanarity::YES;
-
-                bool colinear = is_wedge_colinear(EV1, EU1);
-                isectpt1 = isectpt2 = V0;
-                if (!colinear)
-                {
-                    return false;
-                }
-                // the trilines are colinear
-                TemplatedVec n = EU1;
-                n.normalize();
-                declfloat xu1 = dot(n, EU1);
-                declfloat xu2 = dot(n, EU2);
-                declfloat xv1 = dot(n, EV1);
-                declfloat xv2 = dot(n, EV2);
-
-                return xu1 * xv1 > 0 || xu1 * xv2 > 0 || xu2 * xv1 > 0 || xu2 * xv2 > 0;
-            }
-
-            // returns true iff two trilines (colinear triangles) sharing 2 vertices self-intersect
-            // verifies if the trilines are colinear (coplanarity)
-            // may return isectline (isectpt1, isectpt2)
-            static bool triline_triline_self_intersect_and_isectline_2(
-                const TemplatedVec &V0, const TemplatedVec &EV1, const TemplatedVec &EV2, // face 1
-                const TemplatedVec &EU2,                                                  // face 2
-                detail::Coplanarity &coplanarity,                                         // are the faces coplanar?
-                TemplatedVec &isectpt2,                                                   // 2nd endpoint of intersection segment
-                TemplatedVec &isectpt1)                                                   // 1st endpoint of intersection segment
-            {
-                coplanarity = detail::Coplanarity::YES;
-                isectpt1 = V0;
-                isectpt2 = V0 + EV1;
-
-                TemplatedVec n{V0};
-                n.normalize();
-                declfloat x0 = 0;
-                declfloat x1 = dot(n, EV1);
-                declfloat xv = dot(n, EV2);
-                declfloat xu = dot(n, EU2);
-                if (x1 < 0)
-                {
-                    x1 = -x1;
-                    xv = -xv;
-                    xu = -xu;
-                }
-                if (xu < x0 && xv > x1)
-                {
-                    return false;
-                }
-                if (xv < x0 && xu > x1)
-                {
-                    return false;
-                }
-                return true;
             }
 
             void inline static conditionally_round_to_zero(declfloat &d)

@@ -6,7 +6,6 @@
 #include "Structs/VertexDataSource.hpp"
 #include <vector>
 #include <unordered_map>
-#include <fstream>
 #include <memory>
 
 /*
@@ -81,63 +80,9 @@ namespace quickhull {
 		VertexDataSource<T> m_vertices;
 		std::vector<size_t> m_indices;
 	public:
-		ConvexHull() {}
-		
-		// Copy constructor
-		ConvexHull(const ConvexHull& o) {
-			m_indices = o.m_indices;
-			if (o.m_optimizedVertexBuffer) {
-				m_optimizedVertexBuffer.reset(new std::vector<Vector3<T>>(*o.m_optimizedVertexBuffer));
-				m_vertices = VertexDataSource<T>(*m_optimizedVertexBuffer);
-			}
-			else {
-				m_vertices = o.m_vertices;
-			}
-		}
-		
-		ConvexHull& operator=(const ConvexHull& o) {
-			if (&o == this) {
-				return *this;
-			}
-			m_indices = o.m_indices;
-			if (o.m_optimizedVertexBuffer) {
-				m_optimizedVertexBuffer.reset(new std::vector<Vector3<T>>(*o.m_optimizedVertexBuffer));
-				m_vertices = VertexDataSource<T>(*m_optimizedVertexBuffer);
-			}
-			else {
-				m_vertices = o.m_vertices;
-			}
-			return *this;
-		}
-		
-		ConvexHull(ConvexHull&& o) {
-			m_indices = std::move(o.m_indices);
-			if (o.m_optimizedVertexBuffer) {
-				m_optimizedVertexBuffer = std::move(o.m_optimizedVertexBuffer);
-				o.m_vertices = VertexDataSource<T>();
-				m_vertices = VertexDataSource<T>(*m_optimizedVertexBuffer);
-			}
-			else {
-				m_vertices = o.m_vertices;
-			}
-		}
-		
-		ConvexHull& operator=(ConvexHull&& o) {
-			if (&o == this) {
-				return *this;
-			}
-			m_indices = std::move(o.m_indices);
-			if (o.m_optimizedVertexBuffer) {
-				m_optimizedVertexBuffer = std::move(o.m_optimizedVertexBuffer);
-				o.m_vertices = VertexDataSource<T>();
-				m_vertices = VertexDataSource<T>(*m_optimizedVertexBuffer);
-			}
-			else {
-				m_vertices = o.m_vertices;
-			}
-			return *this;
-		}
-		
+		ConvexHull(const ConvexHull&) = delete;
+		ConvexHull& operator=(const ConvexHull&) = delete;
+
 		// Construct vertex and index buffers from half edge mesh and pointcloud
 		ConvexHull(const MeshBuilder<T>& mesh, const VertexDataSource<T>& pointCloud, bool CCW, bool useOriginalIndices) {
 			if (!useOriginalIndices) {
@@ -173,39 +118,14 @@ namespace quickhull {
 			}
 		}
 
-		std::vector<size_t>& getIndexBuffer() {
-			return m_indices;
-		}
-
 		const std::vector<size_t>& getIndexBuffer() const {
 			return m_indices;
 		}
 
-		VertexDataSource<T>& getVertexBuffer() {
-			return m_vertices;
-		}
-		
 		const VertexDataSource<T>& getVertexBuffer() const {
 			return m_vertices;
 		}
 		
-		// Export the mesh to a Waveform OBJ file
-		void writeWaveformOBJ(const std::string& filename, const std::string& objectName = "quickhull") const
-		{
-			std::ofstream objFile;
-			objFile.open (filename);
-			objFile << "o " << objectName << "\n";
-			for (const auto& v : getVertexBuffer()) {
-				objFile << "v " << v.x << " " << v.y << " " << v.z << "\n";
-			}
-			const auto& indBuf = getIndexBuffer();
-			size_t triangleCount = indBuf.size()/3;
-			for (size_t i=0;i<triangleCount;i++) {
-				objFile << "f " << indBuf[i*3]+1 << " " << indBuf[i*3+1]+1 << " " << indBuf[i*3+2]+1 << "\n";
-			}
-			objFile.close();
-		}
-
 	};
 
 }
