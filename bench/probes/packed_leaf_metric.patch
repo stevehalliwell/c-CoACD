@@ -1,0 +1,64 @@
+--- a/src/nanoflann.hpp
++++ b/src/nanoflann.hpp
+@@ -1516,8 +1516,10 @@
+       /* If this is a leaf node, then do check and return. */
+       if ((node->child1 == NULL) && (node->child2 == NULL))
+       {
+-        // count_leaf += (node->lr.right-node->lr.left);  // Removed since was
+-        // neither used nor returned to the user.
++        if constexpr (requires { distance.scan_leaf(result_set, vec, BaseClassRef::vind,
++                                                    node->node_type.lr.left, node->node_type.lr.right); })
++          return distance.scan_leaf(result_set, vec, BaseClassRef::vind,
++                                    node->node_type.lr.left, node->node_type.lr.right);
+         DistanceType worst_dist = result_set.worstDist();
+         for (IndexType i = node->node_type.lr.left; i < node->node_type.lr.right;
+              ++i)
+--- a/src/cost.h
++++ b/src/cost.h
+@@ -28,6 +28,7 @@
+             PointCloud<double> cloud;
+         };
+         Surface first, second;
++        std::vector<double> packedA, packedB; // per worker, separate from the query-reset arena
+         struct IndexBacking
+         {
+             std::unique_ptr<std::byte[]> buffer;
+--- a/src/hausdorff.h
++++ b/src/hausdorff.h
+@@ -17,6 +17,7 @@
+ 
+ #include "cost.h"
+ #include "nanoflann.hpp"
++#include "../bench/probes/packed_leaf_metric.h"
+ #include "shape.h"
+ using namespace std;
+ using namespace nanoflann;
+@@ -150,7 +151,10 @@
+     using ScoreTree = KDTreeSingleIndexAdaptor<L2_Simple_Adaptor<double, PointCloud<double>>, PointCloud<double>,
+                                                 3, std::size_t, std::pmr::polymorphic_allocator<std::size_t>>;
+ 
+-    static std::size_t TreeBackingBytes(const ScoreTree &tree)
++    using PackedTree = KDTreeSingleIndexAdaptor<PackedLeafMetric, PointCloud<double>,
++                                                3, std::size_t, std::pmr::polymorphic_allocator<std::size_t>>;
++
++    template<class Tree> static std::size_t TreeBackingBytes(const Tree &tree)
+     {
+         const auto indices = tree.vind.capacity() * sizeof(std::size_t);
+         // Round the array footprint up to the following node block's alignment.
+@@ -170,12 +174,14 @@
+         vec2PointCloud(cloudB, XB);
+ 
+         auto arena = scratch.indices.begin();
+-        ScoreTree indexA(3, cloudA, KDTreeSingleIndexAdaptorParams(10), &arena);
+-        ScoreTree indexB(3, cloudB, KDTreeSingleIndexAdaptorParams(10), &arena);
++        PackedTree indexA(3, cloudA, KDTreeSingleIndexAdaptorParams(10), &arena);
++        PackedTree indexB(3, cloudB, KDTreeSingleIndexAdaptorParams(10), &arena);
+         indexA.pool.borrow_blocks(arena);
+         indexB.pool.borrow_blocks(arena);
+         indexA.buildIndex();
+         indexB.buildIndex();
++        indexA.distance.pack(indexA.vind,scratch.packedA);
++        indexB.distance.pack(indexB.vind,scratch.packedB);
+         scratch.indices.record(TreeBackingBytes(indexA) + TreeBackingBytes(indexB));
+ 
+         // Once the minimum cannot raise cmax, further neighbors do not matter.

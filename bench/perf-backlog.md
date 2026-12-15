@@ -6,6 +6,12 @@ Prioritize work removal for latency. The [first pre-clip bound](perf-experiments
 
 A faster KNN kernel is not a 100× path. In the [split diagnostic](perf-experiments.md#48--split-hausdorff-work-and-verify-copy-removal), making the measured KNN scope free would cap that isolated cold-run gain at about `1.47×` for body, `1.60×` for Menger, and `1.04×` for Voron. These are work-budget estimates from instrumented runs, not native timing claims. Search pruning can remove work across several stages at once. On repaired Voron, the original fork gives a `49 ms` cold budget for 100×; an earlier standalone preparation measurement alone took `52.44 ms`. If exact pruning cannot get near budget, compare changed algorithms under separate quality gates.
 
+## Current: allocation-site audit
+
+[First inventory and measured sites](allocation-audit.md). [Single-thread leaf SIMD comparison](perf-experiments.md#61--single-thread-simd-across-leaf-candidates-defer) complete. Continue with CDT finalization attribution and remaining allocator families.
+
+Inventory allocation and release sites across the solver, public entry points, and dependencies they call. Include explicit `new`/`delete` (and array forms), `malloc`/`realloc`/`free`, aligned and custom allocators, smart-pointer factories, and implicit allocations from standard or Boost containers, copies, growth, and temporaries. Map calling stage, file/line, owner, lifetime, and backing resource. Distinguish logical arena requests from upstream heap calls and spills. Keep a source inventory even for sites not exercised by the corpus; use cold-run counts and bytes to rank measured sites, not as proof that unobserved sites never allocate. Inventory first, allocator changes separately.
+
 ## 1. Establish the budget
 
 - **Direct fork comparison (done for `26d5b41`).** Native ABBA vs the [original Zig/C99 fork](perf-experiments.md#54--direct-comparison-with-the-original-zigc99-fork) measured `2.26×–2.65×` cold on torus, teapot parts, and public repaired meshes. Keep `876b779` as the historical performance-branch baseline. Re-run the direct comparison at meaningful checkpoints. Never add isolated gains.

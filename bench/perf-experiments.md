@@ -443,6 +443,26 @@ Worker-limit sweep on cold Menger, row-only, one run each: 1/2/4/6/12 workers `2
 
 Replay on a disposable copy of the cap-queue source (55). Apply `bench/probes/std_thread_test.patch` for B; add `parallel_merge_rows.patch` for E. For C/D, apply **only the `src/hausdorff.h` hunks** of experiment 57's patch, then `mesh_to_hull_only.patch`. Apply `merge_initial_witness_scopes.patch` for C or `merge_row_witness_scopes.patch` for D. Use the staged `MERGE_WITNESS_SKIP` define for timing only. For matrix comparison, separately apply `merge_matrix_replay.patch` to B and E; compare stderr for one cold solve, not timings. Runtime logs, exact references, binary hashes, worker-limit measurements and frontier scope patch: `build/bench/perf/merge-knn-workers-59/` (private holdouts remain local).
 
+## 61 — Single-thread SIMD across leaf candidates (defer)
+
+Serial native `fast` only, no witness or std workers. A = unchanged scoring tree; B = pack x/y/z arrays in KD leaf visitation order after each Hausdorff tree build, scalar checks; C = same layout, four 64-bit distance checks per AVX iteration. Lane `j` is **candidate point `i+j`**, not coordinate `j` of one vector. Broadcast query coordinates, accumulate x/y/z in each lane, compare four distances, then feed qualifying lanes to the ordered result set in ascending order. Scalar tail. No changes to tree traversal, tie policy or pair-distance scoring. Packing needs 24 bytes per target sample per tree (capacity retained per worker); timed solves include that cost.
+
+The compiled differential test kernel contained YMM `vsubpd`, `vfmadd*pd` and `vcmpltpd`. 84,000 KNN queries with duplicate points, short leaves, tails, different leaf sizes and result counts matched ordered IDs and squared-distance bits. Native serial cold, all six A/B/C permutations, one solve per fixture per build per block. All 54 case reports exact. Median ms:
+
+| Fixture | Original | Packed scalar | Four-check SIMD |
+|---|---:|---:|---:|
+| Repaired Menger | 22,853 | 22,409 | 22,767 |
+| Teapot body | 2,230 | 2,207 | 2,241 |
+| Repaired Voron | 2,029 | 2,029 | 2,030 |
+
+On Menger, SIMD lost to the **same-layout scalar** in all six blocks (median `1.60%` slower). Original vs SIMD split 3/6 with overlapping ranges; no whole-solve speed win. Defer this leaf kernel, not SIMD in general. This did not test batching independent queries or cuts across lanes. Future SIMD trials must say what independent check each lane performs, measure tails and downstream scalar work, and isolate layout from arithmetic.
+
+Replay in a disposable source copy with `bench/probes/packed_leaf_metric.patch` applied. B uses the default staged probe header; define `COACD_LEAF_AVX` in that header for C on an AVX target. Build `check_packed_leaf.cpp` in the overlay for the ordered differential. Reports and emitted assembly: `build/bench/perf/serial-leaf-simd-61/`.
+
+## 62 — Audit allocation sites (in progress)
+
+[Source owners, measured CDT sites, scope totals and replay](allocation-audit.md). Cold repaired Menger: 29,582,123 ordinary `new`/`new[]` requests; the inside-triangle insertion stack accounted for 8,928,740 requests and 18.32 GB cumulative payload. Super-triangle removal accounted for 14,056,633 requests across multiple sites. This probe does not count all allocator families or measure peak live memory. No solver optimization applied.
+
 ## Next checks
 
 - See [remaining experiments](perf-backlog.md). Reserve-and-commit prototype is detached and unvalidated; reconsider latency priorities before continuing it.

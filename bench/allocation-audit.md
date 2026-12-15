@@ -1,0 +1,40 @@
+# Allocation-site audit — first pass
+
+Target: production sources at `8baa9db`, single-threaded native `fast`, not the packed-leaf or threaded prototypes. Separate source candidates, confirmed allocation owners, and runtime requests. An arena request, a spill, an upstream heap call, and peak live bytes are different measures.
+
+## First measured sites
+
+Count successful **ordinary global C++ `new`/`new[]`** during one cold C++ `RunDecomposition`, including preparation inside that call. Each request is charged to its innermost instrumented scope. No standalone qualification, grading or file IO. All three frozen outputs exact. Results do **not** include direct C allocation, over-aligned new, or individual requests satisfied inside an arena. Bytes are cumulative requested payload, not peak memory. Do not use diagnostic times for speed claims.
+
+| Site or remaining scope | Teapot body requests | Repaired Voron requests | Repaired Menger requests | Menger requested bytes |
+|---|---:|---:|---:|---:|
+| [Inside-triangle return stack](../3rd/cdt/CDT/include/Triangulation.hpp#L1302), construction and pushes | 963,196 | 929,396 | 8,928,740 | 18,321,774,480 |
+| [On-edge return stack](../3rd/cdt/CDT/include/Triangulation.hpp#L1355), construction and pushes | 0 | 0 | 72,862 | 149,512,824 |
+| [Locator node vector reserve](../3rd/cdt/CDT/include/KDTree.h#L66) | 11,888 | 3,114 | 48,430 | 6,199,040 |
+| CDT constructor outside locator reserve | 11,888 | 3,114 | 48,430 | 44,168,160 |
+| Remaining vertex insertion | 41,608 | 10,899 | 169,505 | 476,115,476 |
+| `ensureDelaunayByEdgeFlips` after obtaining the stack | 0 | 0 | 0 | 0 |
+| Constraint insertion outside nested counters | 545,697 | 478,152 | 4,765,804 | 214,798,960 |
+| [Super-triangle removal and remapping](../3rd/cdt/CDT/include/Triangulation.hpp#L88) | 1,573,811 | 1,428,050 | 14,056,633 | 635,037,288 |
+| Rest of solve | 183,748 | 283,352 | 1,491,719 | 5,589,412,428 |
+| **Total** | **3,331,836** | **3,136,077** | **29,582,123** | **25,437,018,656** |
+
+The two return stacks use `std::stack<TriInd>` with default deque backing. Their lifetime is one insertion, not the whole triangulation. Do not infer a latency win solely from the request volume: [experiment 32](perf-experiments.md#32--inline-cdt-flip-stack-deferred) already tested a smaller stack representation.
+
+**Next sites to split:** `eraseSuperTriangle` is a scope, not one allocating line. It builds a set of removed triangles, remaps fixed edges and overlap maps in `finalizeTriangulation`, and constructs `triIndMap` in `removeTriangles`. `triIndMap[iT] = iTnew` can allocate one node per surviving triangle even though the source line contains neither `new` nor `insert`. Verify which remapped outputs CoACD actually consumes before designing a replacement. Constraint insertion and the remaining solver bytes still need attribution.
+
+## Other owners to trace
+
+- **Prepare / solve entry:** [model load](../src/model_obj.cpp#L396) takes vectors by value; lvalue callers can copy the whole mesh. [BVH construction](../src/bvh.cpp#L14) sizes nodes and centroids. Preparation also builds an edge vector. Track caller copies separately from retained prepared geometry.
+- **Clip:** [worker backing and per-cut containers](../src/clip.cpp#L375). Border/cap vectors, node-based maps and flat queue share the clip resource. [Overflow path](../src/clip.cpp#L30) uses `new_delete_resource`; output meshes and CDT's ordinary containers live outside it.
+- **Search / merge:** [MCTS workspace](../src/mcts.h#L49) retains vectors across searches. [Refinement](../src/mcts.cpp#L12) creates local vectors of scores and `Model`s. [Merge matrix](../src/process.cpp#L259) owns one score per candidate pair; combined mesh and hull temporaries own point/index arrays per evaluated pair. Inspect assignments, not just container declarations.
+- **Hull:** [QuickHull point-list pool miss](../src/quickhull/Structs/Pool.hpp#L59) allocates a vector object; its element backing grows separately. [Bullet fallback](../src/btConvexHull/btConvexHullComputer.cpp#L668) allocates aligned pool slabs. Placement new into an existing slot does not itself allocate.
+- **Scoring:** [worker samples and index backing](../src/cost.h#L22); [KD block allocation](../src/nanoflann.hpp#L774) uses the query arena or `malloc` on the default path. Count backing growth, upstream overflow and logical blocks separately. A generic template containing `new` does not establish a live call site.
+- **C boundary:** [C99 create and clone](../public/coacd_c.cpp#L212) allocate contexts; clone also copies prepared geometry. Destroy releases it. Caller-owned result buffers do not eliminate solve temporaries. [Legacy C output](../public/coacd.cpp#L247) allocates descriptors and two arrays per mesh, released by `CoACD_freeMeshArray`. Neither path is covered by these C++ cold counts.
+- **Boost:** CDT's [compatibility aliases](../3rd/cdt/CDT/include/CDTUtils.h#L54) select standard containers on the C++20 benchmark path. Keep conditional Boost paths in source coverage, not in native heap totals without evidence.
+
+## Replay and coverage gaps
+
+- `python scripts/list-allocation-sites.py > build/bench/allocation-candidates.tsv` (Python 3.10+). Review file/line/tag/source for the CLI, `src`, `public`, and CDT library headers. On this snapshot: 864 candidate lines in 46 files with matches. This lexical pass includes declarations and inactive variants; it misses some overloads, aliases, map subscripts, implicit copies and hidden library allocations. **Not an exhaustive list of actual heap sites.**
+- For counts, copy the production tree including `bench/probes` and the pinned CDT sources into a disposable directory. Apply `bench/probes/allocation_scope.patch` there with `patch --binary -p1`, then build the serial `fast` benchmark. Run `--repeat 1 --cold-only`, one fixture per process, against frozen references. `ordinary_new` stderr fields: innermost scope, requests, cumulative bytes. Raw reports: `build/bench/perf/alloc-sites-62/`.
+- Remaining coverage: explicit/direct C and aligned allocators; PMR logical requests vs spills; allocation/free pairing and lifetimes; first-party lines inside `other`; ABI, warm-cache and exceptional paths. Record unexercised sites as such, not zero allocations in every mode.

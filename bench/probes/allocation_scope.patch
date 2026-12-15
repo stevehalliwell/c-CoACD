@@ -1,0 +1,100 @@
+--- a/bench/mesh_bench.cpp
++++ b/bench/mesh_bench.cpp
+@@ -1,3 +1,5 @@
++#define COACD_DEFINE_NEW_PROBE
++#include "probes/allocation_scope.h"
+ #include "quality.h"
+ 
+ #include <algorithm>
+--- a/public/coacd.cpp
++++ b/public/coacd.cpp
+@@ -1,3 +1,4 @@
++#include "../bench/probes/allocation_scope.h"
+ #include "../src/decompose.h"
+ #include "../src/logger.h"
+ #if WITH_3RD_PARTY_LIBS
+@@ -118,6 +119,7 @@
+ 
+ void RunDecomposition(const Mesh &input, Params &params, const PreparedMesh *prepared,
+                       CutCache *cuts, std::vector<Mesh> &result) {
++  allocation_probe::Run profile;
+   Model m;
+   vector<double> bbox;
+   if (prepared) {
+--- a/src/clip.cpp
++++ b/src/clip.cpp
+@@ -1,3 +1,4 @@
++#include "../bench/probes/allocation_scope.h"
+ #include "clip.h"
+ #include "process.h"
+ #include "CDTUtils.h"
+@@ -172,6 +173,7 @@
+         // is too low. Using 5e-17 is 10x higher than a threshold seen to
+         // prevent this error on 1 problematic polygon made by CoACD: 
+         // https://gist.github.com/cstegel/d8dbadadb45567d61fcfa4bfa78c9150
++        allocation_probe::Scope profile(allocation_probe::setup);
+         CDT::Triangulation<double> cdt(
+             CDT::detail::defaults::vertexInsertionOrder,
+             CDT::IntersectingConstraintEdges::TryResolve,
+@@ -179,6 +181,7 @@
+         
+         try
+         {
++            allocation_probe::stage=allocation_probe::vertices;
+             cdt.insertVertices(
+                 points.begin(),
+                 points.end(),
+@@ -186,6 +189,7 @@
+                 { return p[0]; },
+                 [](const std::array<double, 2> &p)
+                 { return p[1]; });
++            allocation_probe::stage=allocation_probe::constraints;
+             cdt.insertEdges(
+                 border_edges.begin(),
+                 border_edges.end(),
+@@ -193,7 +197,9 @@
+                 { return (int)p.first - 1; },
+                 [](const std::pair<int, int> &p)
+                 { return (int)p.second - 1; });
++            allocation_probe::stage=allocation_probe::erase_super;
+             cdt.eraseSuperTriangle();
++            allocation_probe::stage=allocation_probe::other;
+         }
+         catch (const std::runtime_error &e)
+         {
+--- a/3rd/cdt/CDT/include/Triangulation.hpp
++++ b/3rd/cdt/CDT/include/Triangulation.hpp
+@@ -1039,6 +1039,7 @@
+     const VertInd iV1,
+     std::stack<TriInd>& triStack)
+ {
++    allocation_probe::Scope site(allocation_probe::flip);
+     TriInd iTopo, n1, n2, n3, n4;
+     VertInd iV2, iV3, iV4;
+     while(!triStack.empty())
+@@ -1299,6 +1300,7 @@
+     changeNeighbor(n2, iT, iNewT1);
+     changeNeighbor(n3, iT, iNewT2);
+     // return newly added triangles
++    allocation_probe::Scope site(allocation_probe::inside_stack);
+     std::stack<TriInd> newTriangles;
+     newTriangles.push(iT);
+     newTriangles.push(iNewT1);
+@@ -1352,6 +1354,7 @@
+     changeNeighbor(n4, iT1, iTnew1);
+     changeNeighbor(n3, iT2, iTnew2);
+     // return newly added triangles
++    allocation_probe::Scope site(allocation_probe::edge_stack);
+     std::stack<TriInd> newTriangles;
+     newTriangles.push(iT1);
+     newTriangles.push(iTnew2);
+--- a/3rd/cdt/CDT/include/KDTree.h
++++ b/3rd/cdt/CDT/include/KDTree.h
+@@ -63,6 +63,7 @@
+         Node()
+         {
+             setChildren(node_index(0), node_index(0));
++            allocation_probe::Scope site(allocation_probe::locator_reserve);
+             data.reserve(NumVerticesInLeaf);
+         }
+         /// Children setter for convenience
