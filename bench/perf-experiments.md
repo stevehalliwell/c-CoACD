@@ -191,6 +191,12 @@ Raw local reports: `build/bench/perf/peak-work-profile/`.
 
 Exact on all 12 frozen fixtures at the combined checkpoint with the Hausdorff early-out. Static/shared C99 and Sobol tests passed (`12/12` build steps). Body cold medians `3,711 / 3,661 / 3,289 ms`, body warm `848 / 832 / 774 ms` (unchanged/candidate/replay). Unchanged replay was faster; keep the ownership and copy reduction, not a wall-time claim. Raw local reports: `build/bench/perf/output-current/`.
 
+## 28 — Stop scoring rollout splits that cannot win
+
+Score the positive half first. If its score already equals or exceeds the current best split score, the maximum of the two halves cannot win. Skip the negative half's hull and volume score. Keep clip order, strict tie rule, and RNG draws. Exact on lid, body, Voron, and Spot.
+
+Isolated from `cbd8061`. Cold ABBA, two samples per variant: body `3,244 → 3,158 ms` (2.6% lower), Voron `3,160 → 3,040 ms` (3.8% lower). Both ranges disjoint. Lid ranges overlap. No warm claim. Raw local reports: `build/bench/perf/rollout-score-bound/`.
+
 ## Next allocation checks
 
 - Benchmark caller-owned QuickHull emission and buffer reuse. Check CDT vertex-insertion flip stack with inline entries and spill past capacity. Keep third-party patch local until measurements justify carrying it.

@@ -461,8 +461,13 @@ namespace coacd
             if (!Clip(mesh, workspace.trial_pos, workspace.trial_neg, plane, cut_area, clip) ||
                 workspace.trial_pos.points.empty() || workspace.trial_neg.points.empty())
                 continue;
-            double cost_pos, cost_neg;
-            ScorePair(workspace.trial_pos, workspace.trial_neg, params, workspace, cost_pos, cost_neg);
+            workspace.trial_pos.ComputeAPX(workspace.hull_pos);
+            const double cost_pos = ComputeRv(workspace.trial_pos, workspace.hull_pos, params.rv_k);
+            // The first side alone can rule out a strict improvement.
+            if (cost_pos >= best_cost)
+                continue;
+            workspace.trial_neg.ComputeAPX(workspace.hull_neg);
+            const double cost_neg = ComputeRv(workspace.trial_neg, workspace.hull_neg, params.rv_k);
             const double cost = max(cost_pos, cost_neg);
             if (cost < best_cost)
             {
