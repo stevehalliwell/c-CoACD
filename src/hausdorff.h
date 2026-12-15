@@ -147,6 +147,17 @@ namespace coacd
         }
     }
 
+    using ScoreTree = KDTreeSingleIndexAdaptor<L2_Simple_Adaptor<double, PointCloud<double>>, PointCloud<double>,
+                                                3, std::size_t, std::pmr::polymorphic_allocator<std::size_t>>;
+
+    static std::size_t TreeBackingBytes(const ScoreTree &tree)
+    {
+        const auto indices = tree.vind.capacity() * sizeof(std::size_t);
+        // Round the array footprint up to the following node block's alignment.
+        const auto aligned = (indices + WORDSIZE - 1) & ~(WORDSIZE - 1);
+        return aligned + tree.pool.allocatedMemory;
+    }
+
     double face_hausdorff_distance(const Model &meshA, const Model &meshB, ScoreScratch &scratch)
     {
         auto &[XA, idA, cloudA] = scratch.first;
@@ -158,21 +169,14 @@ namespace coacd
         vec2PointCloud(cloudA, XA);
         vec2PointCloud(cloudB, XB);
 
-        typedef KDTreeSingleIndexAdaptor<
-            L2_Simple_Adaptor<double, PointCloud<double>>,
-            PointCloud<double>,
-            3 /* dim */
-            >
-            my_kd_tree_t;
-
-        auto node_arena = scratch.nodes.begin();
-        my_kd_tree_t indexA(3 /*dim*/, cloudA, KDTreeSingleIndexAdaptorParams(10 /* max leaf */));
-        my_kd_tree_t indexB(3 /*dim*/, cloudB, KDTreeSingleIndexAdaptorParams(10 /* max leaf */));
-        indexA.pool.borrow_blocks(node_arena);
-        indexB.pool.borrow_blocks(node_arena);
+        auto arena = scratch.indices.begin();
+        ScoreTree indexA(3, cloudA, KDTreeSingleIndexAdaptorParams(10), &arena);
+        ScoreTree indexB(3, cloudB, KDTreeSingleIndexAdaptorParams(10), &arena);
+        indexA.pool.borrow_blocks(arena);
+        indexB.pool.borrow_blocks(arena);
         indexA.buildIndex();
         indexB.buildIndex();
-        scratch.nodes.record(indexA.pool.allocatedMemory + indexB.pool.allocatedMemory);
+        scratch.indices.record(TreeBackingBytes(indexA) + TreeBackingBytes(indexB));
 
         // Once the minimum cannot raise cmax, further neighbors do not matter.
         // Do not prune above the distance where the nearest-sample fallback applies.

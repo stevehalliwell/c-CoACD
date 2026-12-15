@@ -28,7 +28,7 @@ namespace coacd
             PointCloud<double> cloud;
         };
         Surface first, second;
-        struct NodeBacking
+        struct IndexBacking
         {
             std::unique_ptr<std::byte[]> buffer;
             std::size_t capacity = 0;
@@ -49,7 +49,7 @@ namespace coacd
             }
 
             void record(std::size_t bytes) { needed = std::max(needed, bytes); }
-        } nodes;
+        } indices;
     };
 
     double ComputeRv(Model &tmesh1, Model &tmesh2, double k, double epsilon = 0.0001);

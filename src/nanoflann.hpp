@@ -314,8 +314,8 @@ namespace nanoflann
     fwrite(&value, sizeof(value), count, stream);
   }
 
-  template <typename T>
-  void save_value(FILE *stream, const std::vector<T> &value)
+  template <typename T, typename Allocator>
+  void save_value(FILE *stream, const std::vector<T, Allocator> &value)
   {
     size_t size = value.size();
     fwrite(&size, sizeof(size_t), 1, stream);
@@ -332,8 +332,8 @@ namespace nanoflann
     }
   }
 
-  template <typename T>
-  void load_value(FILE *stream, std::vector<T> &value)
+  template <typename T, typename Allocator>
+  void load_value(FILE *stream, std::vector<T, Allocator> &value)
   {
     size_t size;
     size_t read_cnt = fread(&size, sizeof(size_t), 1, stream);
@@ -847,7 +847,7 @@ namespace nanoflann
    */
 
   template <class Derived, typename Distance, class DatasetAdaptor, int DIM = -1,
-            typename IndexType = size_t>
+            typename IndexType = size_t, typename IndexAllocator = std::allocator<IndexType>>
   class KDTreeBaseClass
   {
 
@@ -894,7 +894,9 @@ namespace nanoflann
     /**
      *  Array of indices to vectors in the dataset.
      */
-    std::vector<IndexType> vind;
+    std::vector<IndexType, IndexAllocator> vind;
+
+    explicit KDTreeBaseClass(const IndexAllocator &allocator = IndexAllocator()) : vind(allocator) {}
 
     NodePtr root_node;
 
@@ -1264,17 +1266,15 @@ namespace nanoflann
    * be typically size_t or int
    */
   template <typename Distance, class DatasetAdaptor, int DIM = -1,
-            typename IndexType = size_t>
+            typename IndexType = size_t, typename IndexAllocator = std::allocator<IndexType>>
   class KDTreeSingleIndexAdaptor
       : public KDTreeBaseClass<
-            KDTreeSingleIndexAdaptor<Distance, DatasetAdaptor, DIM, IndexType>,
-            Distance, DatasetAdaptor, DIM, IndexType>
+            KDTreeSingleIndexAdaptor<Distance, DatasetAdaptor, DIM, IndexType, IndexAllocator>,
+            Distance, DatasetAdaptor, DIM, IndexType, IndexAllocator>
   {
   public:
     /** Deleted copy constructor*/
-    KDTreeSingleIndexAdaptor(
-        const KDTreeSingleIndexAdaptor<Distance, DatasetAdaptor, DIM, IndexType>
-            &) = delete;
+    KDTreeSingleIndexAdaptor(const KDTreeSingleIndexAdaptor &) = delete;
 
     /**
      * The dataset used by this index
@@ -1286,9 +1286,7 @@ namespace nanoflann
     Distance distance;
 
     typedef typename nanoflann::KDTreeBaseClass<
-        nanoflann::KDTreeSingleIndexAdaptor<Distance, DatasetAdaptor, DIM,
-                                            IndexType>,
-        Distance, DatasetAdaptor, DIM, IndexType>
+        KDTreeSingleIndexAdaptor, Distance, DatasetAdaptor, DIM, IndexType, IndexAllocator>
         BaseClassRef;
 
     typedef typename BaseClassRef::ElementType ElementType;
@@ -1323,8 +1321,9 @@ namespace nanoflann
     KDTreeSingleIndexAdaptor(const int dimensionality,
                              const DatasetAdaptor &inputData,
                              const KDTreeSingleIndexAdaptorParams &params =
-                                 KDTreeSingleIndexAdaptorParams())
-        : dataset(inputData), index_params(params), distance(inputData)
+                                 KDTreeSingleIndexAdaptorParams(),
+                             const IndexAllocator &allocator = IndexAllocator())
+        : BaseClassRef(allocator), dataset(inputData), index_params(params), distance(inputData)
     {
       BaseClassRef::root_node = NULL;
       BaseClassRef::m_size = dataset.kdtree_get_point_count();

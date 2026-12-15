@@ -82,18 +82,11 @@ namespace coacd
     auto &cloudB = scratch.second.cloud;
     vec2PointCloud(cloudB, ch2.points);
 
-    typedef KDTreeSingleIndexAdaptor<
-        L2_Simple_Adaptor<double, PointCloud<double>>,
-        PointCloud<double>,
-        3 /* dim */
-        >
-        my_kd_tree_t;
-
-    auto node_arena = scratch.nodes.begin();
-    my_kd_tree_t indexB(3 /*dim*/, cloudB, KDTreeSingleIndexAdaptorParams(10 /* max leaf */));
-    indexB.pool.borrow_blocks(node_arena);
+    auto arena = scratch.indices.begin();
+    ScoreTree indexB(3, cloudB, KDTreeSingleIndexAdaptorParams(10), &arena);
+    indexB.pool.borrow_blocks(arena);
     indexB.buildIndex();
-    scratch.nodes.record(indexB.pool.allocatedMemory);
+    scratch.indices.record(TreeBackingBytes(indexB));
 
     double minDist = INF;
     for (int i = 0; i < nA; i++)

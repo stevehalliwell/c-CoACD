@@ -329,6 +329,14 @@ Initial native bracket showed slower warm lid (`199 → 247 ms`), with timing dr
 
 Exact cold on lid, body, and both public repairs. Menger retained `1,572,864 B` instead of `2,097,152 B`, but grew six times instead of twice. Spills increased `4 → 8`; peak live spill rose `1,966,208 → 3,014,688 B`. Keep power-of-two growth until backing can grow without replacing its allocation. Raw local reports: `build/bench/perf/kd-node-64k/`.
 
+## 52 — Put KD index arrays in the node arena
+
+Use the same query resource for the permutation arrays and node blocks. Only scoring opts in; nanoflann defaults and serialization format stay unchanged. Reset after both trees are gone. Remove separate permutation heap allocations: two per nonempty Hausdorff comparison and one per pair-distance query. The 1,068 Hausdorff calls and 15,855 pair queries from the cold Menger profile account for 17,991 array allocations before this change.
+
+In the instrumented Menger solve, shared arena demand was `2,308,848 B`. The growable backing retained `4,194,304 B` after three allocations and made four upstream requests during growth. Peak live spill was `4,194,336 B`; no live spill at solve end. Body retained `524,288 B` with two backing allocations and three upstream requests. These are arena counts, not total solver allocations.
+
+Warm ABBA from `8b80fa7`: body `776 → 782 ms`, lid `189 → 195 ms`. Ranges overlap; cold ranges overlap with timing drift. Retain for fewer allocations, not a speed claim. All 12 frozen fixtures exact; Zig `16/16`; 48,000 differential KNN queries and a save/load round trip passed with a borrowed allocator. Raw local reports: `build/bench/perf/kd-index-arena/` and `build/bench/perf/kd-index-arena-profile/`.
+
 ## Next checks
 
-- Reuse KD index arrays. Carry forward per-worker lifetimes and measure reservation, demand, and spill separately.
+- Prototype virtual reservation for the shared KD arena. Measure reserved address space, committed bytes, and actual spill independently.
