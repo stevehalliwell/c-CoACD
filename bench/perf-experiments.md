@@ -147,6 +147,18 @@ Cold diagnostics at `07214b9`: Menger visited `674,854,728` candidate entries, V
 
 Tested a clip-arena grid on two projected axes. Kept linear lookup below 64 points or outside the indexed range. Checked the original strict three-axis tolerance and selected the first matching insertion index. Differential lookup checks passed; cold fixtures and Spot matched ordered hull bytes. Two cold samples per variant (`ABBA`), medians in ms: Menger `36,856 → 36,547`, Voron `3,361 → 3,340`, body `4,062 → 3,955`. Only body had disjoint ranges. Defer the index: small body gain, no clear gain on the two larger scan workloads. Raw local reports: `build/bench/perf/clip-border-index/`.
 
+## 21 — Reuse merge scoring buffers (deferred)
+
+Try caller-owned merged meshes, hull input, samples, triangle IDs, and point clouds. No score or output cache. Exact on tuning, Spot and Voron. Lid warm medians in ms, unchanged/candidate/replay: `352 / 304 / 336`, disjoint ranges. Body warm `1,281 / 1,211 / 1,352`, overlapping ranges. Body cold `3,829 / 3,904 / 4,239`; candidate slower than both initial samples. Defer pending a better-isolated finalization test. Raw local reports: `build/bench/perf/merge-score-workspace/`.
+
+## 22 — Stateless two-dimensional Sobol sampling
+
+Keep the 30-bit direction numbers and float conversion from `i4_sobol`. Use a read-only 1,024-point prefix and a Gray-code lookup for larger indices. Fill the caller's sample and advance its index. No previous-index replay, shared mutable state, or sampling mutex. Preserve RNG draws and triangle order.
+
+Differential check: bit-identical against the original across 100,000 sequential indices and 10,000 randomly restarted sequences. Check a high-bit direction and the original range limit. Tuning, Spot, and Voron matched ordered hull bytes.
+
+Warm medians in ms, unchanged/candidate/replay: body `1,202 / 1,148 / 1,208`, lid `307 / 286 / 298`. All candidate warm samples beat both unchanged brackets on these two fixtures. Cold ranges overlap. Raw local reports: `build/bench/perf/sobol-random-access/`.
+
 ## Next allocation checks
 
 - Measure CDT and hull workspace separately. Keep cached state and returned hulls outside reusable scratch.
