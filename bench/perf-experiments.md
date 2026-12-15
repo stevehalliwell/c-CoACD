@@ -463,6 +463,20 @@ Replay in a disposable source copy with `bench/probes/packed_leaf_metric.patch` 
 
 [Source owners, measured CDT sites, scope totals and replay](allocation-audit.md). Cold repaired Menger: 29,582,123 ordinary `new`/`new[]` requests; the inside-triangle insertion stack accounted for 8,928,740 requests and 18.32 GB cumulative payload. Super-triangle removal accounted for 14,056,633 requests across multiple sites. This probe does not count all allocator families or measure peak live memory. No solver optimization applied.
 
+## 63 — Read cap triangles without finalizing unused topology
+
+`Clip` only consumes ordered triangle vertex triples, not finalized neighbor IDs, constraints or vertices. Use CDT's `touchesSuperTriangle` predicate, stable traversal, and `nSuperTriangleVertices` offset directly. No CDT fork, new storage, or changed edge insertion. Removed unused projection bounds and unreachable vertex reconstruction. [Per-container before/after counts](allocation-audit.md#cdt-finalization-removed-work).
+
+All 12 frozen fixtures exact. A differential replay of 1,171 clips matched ordered geometry, plane state and cut area. Zig tests `16/16`. Native serial cold BAAB, two samples per build, no concurrent project build. Milliseconds:
+
+| Fixture | Original median (range) | Direct median (range) |
+|---|---:|---:|
+| Menger | 22,150 (22,117–22,183) | 21,159 (21,072–21,246) |
+| Teapot body | 2,214 (2,180–2,248) | 2,076 (2,029–2,122) |
+| Voron | 1,976 (1,966–1,986) | 1,908 (1,841–1,975) |
+
+An earlier ABBA overlapped a cross-build; Menger medians were 22,690 vs 24,276 ms, body 2,184 vs 2,308 ms, Voron 1,982 vs 2,159 ms. Do not pool those observations. The uncontended bracket favors the cleanup on Menger and body; Voron ranges overlap. Keep for verified work removal. No warm, thread, peak-memory or general speed claim. Local reports: `build/bench/perf/cap-direct-output-63/`.
+
 ## Next checks
 
 - See [remaining experiments](perf-backlog.md). Reserve-and-commit prototype is detached and unvalidated; reconsider latency priorities before continuing it.

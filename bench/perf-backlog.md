@@ -8,7 +8,7 @@ A faster KNN kernel is not a 100× path. In the [split diagnostic](perf-experime
 
 ## Current: allocation-site audit
 
-[First inventory and measured sites](allocation-audit.md). [Single-thread leaf SIMD comparison](perf-experiments.md#61--single-thread-simd-across-leaf-candidates-defer) complete. Continue with CDT finalization attribution and remaining allocator families.
+[First inventory and measured sites](allocation-audit.md). [Single-thread leaf SIMD comparison](perf-experiments.md#61--single-thread-simd-across-leaf-candidates-defer) complete. CDT finalization split and [removed from the caller](perf-experiments.md#63--read-cap-triangles-without-finalizing-unused-topology). Next: separate constraint insertion sites and remaining solver bytes; continue release-pair and allocator-family coverage.
 
 Inventory allocation and release sites across the solver, public entry points, and dependencies they call. Include explicit `new`/`delete` (and array forms), `malloc`/`realloc`/`free`, aligned and custom allocators, smart-pointer factories, and implicit allocations from standard or Boost containers, copies, growth, and temporaries. Map calling stage, file/line, owner, lifetime, and backing resource. Distinguish logical arena requests from upstream heap calls and spills. Keep a source inventory even for sites not exercised by the corpus; use cold-run counts and bytes to rank measured sites, not as proof that unobserved sites never allocate. Inventory first, allocator changes separately.
 

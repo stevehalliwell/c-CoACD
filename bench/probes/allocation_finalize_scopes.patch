@@ -1,0 +1,49 @@
+--- a/src/clip.cpp
++++ b/src/clip.cpp
+@@ -198,7 +198,6 @@
+                 [](const std::pair<int, int> &p)
+                 { return (int)p.second - 1; });
+-            allocation_probe::stage=allocation_probe::erase_super;
+-            cdt.eraseSuperTriangle();
+             allocation_probe::stage=allocation_probe::other;
++            cdt.eraseSuperTriangle();
+         }
+         catch (const std::runtime_error &e)
+--- a/3rd/cdt/CDT/include/Triangulation.hpp
++++ b/3rd/cdt/CDT/include/Triangulation.hpp
+@@ -90,4 +90,5 @@
+     if(m_superGeomType != SuperGeometryType::SuperTriangle)
+         return;
++    allocation_probe::Scope scope(allocation_probe::removed_set);
+     // find triangles adjacent to super-triangle's vertices
+     TriIndUSet toErase;
+@@ -97,4 +98,5 @@
+             toErase.insert(iT);
+     }
++    allocation_probe::stage=allocation_probe::erase_super;
+     finalizeTriangulation(toErase);
+ }
+@@ -136,4 +138,5 @@
+         return;
+     // remove triangles and calculate triangle index mapping
++    allocation_probe::Scope scope(allocation_probe::surviving_map);
+     TriIndUMap triIndMap;
+     for(TriInd iT(0), iTnew(0); iT < TriInd(triangles.size()); ++iT)
+@@ -190,4 +193,5 @@
+         // Edge re-mapping
+         { // fixed edges
++            allocation_probe::Scope scope(allocation_probe::fixed_remap);
+             EdgeUSet updatedFixedEdges;
+             typedef CDT::EdgeUSet::const_iterator It;
+@@ -199,4 +203,5 @@
+         }
+         { // overlap count
++            allocation_probe::Scope scope(allocation_probe::overlap_remap);
+             unordered_map<Edge, BoundaryOverlapCount> updatedOverlapCount;
+             typedef unordered_map<Edge, BoundaryOverlapCount>::const_iterator
+@@ -211,4 +216,5 @@
+         }
+         { // split edges mapping
++            allocation_probe::Scope scope(allocation_probe::split_remap);
+             unordered_map<Edge, EdgeVec> updatedPieceToOriginals;
+             typedef unordered_map<Edge, EdgeVec>::const_iterator It;

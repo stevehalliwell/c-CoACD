@@ -1,4 +1,4 @@
-# Allocation-site audit — first pass
+# Allocation-site audit
 
 Target: production sources at `8baa9db`, single-threaded native `fast`, not the packed-leaf or threaded prototypes. Separate source candidates, confirmed allocation owners, and runtime requests. An arena request, a spill, an upstream heap call, and peak live bytes are different measures.
 
@@ -21,12 +21,28 @@ Count successful **ordinary global C++ `new`/`new[]`** during one cold C++ `RunD
 
 The two return stacks use `std::stack<TriInd>` with default deque backing. Their lifetime is one insertion, not the whole triangulation. Do not infer a latency win solely from the request volume: [experiment 32](perf-experiments.md#32--inline-cdt-flip-stack-deferred) already tested a smaller stack representation.
 
-**Next sites to split:** `eraseSuperTriangle` is a scope, not one allocating line. It builds a set of removed triangles, remaps fixed edges and overlap maps in `finalizeTriangulation`, and constructs `triIndMap` in `removeTriangles`. `triIndMap[iT] = iTnew` can allocate one node per surviving triangle even though the source line contains neither `new` nor `insert`. Verify which remapped outputs CoACD actually consumes before designing a replacement. Constraint insertion and the remaining solver bytes still need attribution.
+## CDT finalization: removed work
+
+One cold solve each. Requests include hash nodes and buckets; they are not element counts. Each column sums to the original super-triangle scope above.
+
+| Container and purpose | Teapot body | Repaired Voron | Repaired Menger |
+|---|---:|---:|---:|
+| `toErase`: triangles touching a synthetic vertex | 164,352 | 54,230 | 668,434 |
+| `triIndMap`: surviving triangle indices for neighbor remapping | 870,076 | 897,326 | 8,655,792 |
+| `updatedFixedEdges` and assignment back to `fixedEdges` | 516,732 | 476,492 | 4,672,869 |
+| `updatedOverlapCount` and assignment | 22,651 | 2 | 59,538 |
+| `updatedPieceToOriginals` and assignment | 0 | 0 | 0 |
+
+`Clip` discards CDT after reading its triangle vertex triples. Read those triples in CDT order and use CDT's own synthetic-vertex predicate instead of building finalized neighbors and edge maps. Keep split-vertex indices: the existing outlier filter rejects triangles outside the original border range. The old inverse-projection loop never ran: projected point count equaled `border.size()`.
+
+Measured after cleanup: **1,758,025 / 1,708,027 / 15,525,490** ordinary requests (body / Voron / Menger). All five finalization counters went to zero; all other scopes retained their request and byte totals. Menger removed 47.52% of requests but only 2.50% of cumulative bytes. [Native timing and exact checks](perf-experiments.md#63--read-cap-triangles-without-finalizing-unused-topology).
+
+**Next attribution:** the Menger insertion stacks still requested 18.47 GB combined; the previous inline-stack trial did not show a clear timing win. Split the remaining 4,765,804 constraint requests between `fixEdge`, overlap bookkeeping, and cavity vectors before changing containers. Attribute the 5.59 GB still in `other` to callers. None of these are peak-memory estimates.
 
 ## Other owners to trace
 
 - **Prepare / solve entry:** [model load](../src/model_obj.cpp#L396) takes vectors by value; lvalue callers can copy the whole mesh. [BVH construction](../src/bvh.cpp#L14) sizes nodes and centroids. Preparation also builds an edge vector. Track caller copies separately from retained prepared geometry.
-- **Clip:** [worker backing and per-cut containers](../src/clip.cpp#L375). Border/cap vectors, node-based maps and flat queue share the clip resource. [Overflow path](../src/clip.cpp#L30) uses `new_delete_resource`; output meshes and CDT's ordinary containers live outside it.
+- **Clip:** [worker backing and per-cut containers](../src/clip.cpp#L362). Border/cap vectors, node-based maps and flat queue share the clip resource. [Overflow path](../src/clip.cpp#L30) uses `new_delete_resource`; output meshes and CDT's ordinary containers live outside it.
 - **Search / merge:** [MCTS workspace](../src/mcts.h#L49) retains vectors across searches. [Refinement](../src/mcts.cpp#L12) creates local vectors of scores and `Model`s. [Merge matrix](../src/process.cpp#L259) owns one score per candidate pair; combined mesh and hull temporaries own point/index arrays per evaluated pair. Inspect assignments, not just container declarations.
 - **Hull:** [QuickHull point-list pool miss](../src/quickhull/Structs/Pool.hpp#L59) allocates a vector object; its element backing grows separately. [Bullet fallback](../src/btConvexHull/btConvexHullComputer.cpp#L668) allocates aligned pool slabs. Placement new into an existing slot does not itself allocate.
 - **Scoring:** [worker samples and index backing](../src/cost.h#L22); [KD block allocation](../src/nanoflann.hpp#L774) uses the query arena or `malloc` on the default path. Count backing growth, upstream overflow and logical blocks separately. A generic template containing `new` does not establish a live call site.
@@ -36,5 +52,5 @@ The two return stacks use `std::stack<TriInd>` with default deque backing. Their
 ## Replay and coverage gaps
 
 - `python scripts/list-allocation-sites.py > build/bench/allocation-candidates.tsv` (Python 3.10+). Review file/line/tag/source for the CLI, `src`, `public`, and CDT library headers. On this snapshot: 864 candidate lines in 46 files with matches. This lexical pass includes declarations and inactive variants; it misses some overloads, aliases, map subscripts, implicit copies and hidden library allocations. **Not an exhaustive list of actual heap sites.**
-- For counts, copy the production tree including `bench/probes` and the pinned CDT sources into a disposable directory. Apply `bench/probes/allocation_scope.patch` there with `patch --binary -p1`, then build the serial `fast` benchmark. Run `--repeat 1 --cold-only`, one fixture per process, against frozen references. `ordinary_new` stderr fields: innermost scope, requests, cumulative bytes. Raw reports: `build/bench/perf/alloc-sites-62/`.
+- For current counts, copy the production tree including `bench/probes` and the pinned CDT sources into a disposable directory. Apply `bench/probes/allocation_scope.patch` there with `patch --binary -p1`, then build the serial `fast` benchmark. To reproduce the pre-cleanup counts, use the tree and allocation probe at `694b278`; apply its `allocation_scope.patch`, then the newer `bench/probes/allocation_finalize_scopes.patch` for the per-container split. Run `--repeat 1 --cold-only`, one fixture per process, against frozen references. `ordinary_new` stderr fields: innermost scope, requests, cumulative bytes. Raw reports: `build/bench/perf/alloc-sites-62/` and `build/bench/perf/cap-direct-output-63/`.
 - Remaining coverage: explicit/direct C and aligned allocators; PMR logical requests vs spills; allocation/free pairing and lifetimes; first-party lines inside `other`; ABI, warm-cache and exceptional paths. Record unexercised sites as such, not zero allocations in every mode.

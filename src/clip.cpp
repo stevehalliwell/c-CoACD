@@ -134,7 +134,7 @@ namespace coacd
         return true;
     }
 
-    static short Triangulation(std::pmr::vector<vec3d> &border, const std::pmr::vector<pair<int, int>> &border_edges,
+    static short Triangulation(const std::pmr::vector<vec3d> &border, const std::pmr::vector<pair<int, int>> &border_edges,
                                std::pmr::vector<vec3i> &border_triangles, Plane &plane, ClipArena &arena)
     {
         double R[3][3];
@@ -146,7 +146,6 @@ namespace coacd
 
         std::pmr::vector<array<double, 2>> points(&arena);
 
-        double x_min = INF, x_max = -INF, y_min = INF, y_max = -INF;
         for (int i = 0; i < (int)border.size(); i++)
         {
             double x, y, z, px, py;
@@ -158,14 +157,7 @@ namespace coacd
             py = R[1][0] * x + R[1][1] * y + R[1][2] * z;
 
             points.push_back({px, py});
-
-            x_min = min(x_min, px);
-            x_max = max(x_max, px);
-            y_min = min(y_min, py);
-            y_max = max(y_max, py);
         }
-
-        int borderN = (int)points.size();
 
         // In rare cases with vertices very close together, CDT may raise
         // errors from topological inconsistencies if minDistToConstraintEdge
@@ -193,28 +185,22 @@ namespace coacd
                 { return (int)p.first - 1; },
                 [](const std::pair<int, int> &p)
                 { return (int)p.second - 1; });
-            cdt.eraseSuperTriangle();
         }
         catch (const std::runtime_error &e)
         {
             return 2;
         }
 
-        for (size_t i = 0; i < (size_t)cdt.triangles.size(); i++)
+        // Clip needs ordered vertex triples, not finalized neighbors or constraint maps.
+        // Match eraseSuperTriangle's stable filter; convert CDT indices to one-based border IDs.
+        for (const auto &triangle : cdt.triangles)
         {
-            border_triangles.push_back({(int)cdt.triangles[i].vertices[0] + 1,
-                                        (int)cdt.triangles[i].vertices[1] + 1,
-                                        (int)cdt.triangles[i].vertices[2] + 1});
-        }
-
-        for (int i = (int)border.size(); i < borderN; i++)
-        {
-            double x, y, z;
-            CDT::V2d<double> vertex = cdt.vertices[i];
-            x = R[0][0] * vertex.x + R[1][0] * vertex.y + T[0];
-            y = R[0][1] * vertex.x + R[1][1] * vertex.y + T[1];
-            z = R[0][2] * vertex.x + R[1][2] * vertex.y + T[2];
-            border.push_back({x, y, z});
+            if (CDT::touchesSuperTriangle(triangle))
+                continue;
+            const auto &v = triangle.vertices;
+            border_triangles.push_back({int(v[0] - CDT::nSuperTriangleVertices) + 1,
+                                        int(v[1] - CDT::nSuperTriangleVertices) + 1,
+                                        int(v[2] - CDT::nSuperTriangleVertices) + 1});
         }
 
         return 0;
