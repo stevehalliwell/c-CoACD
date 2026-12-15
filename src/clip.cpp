@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <deque>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace coacd
 {
@@ -228,14 +227,20 @@ namespace coacd
         return !overlap_map.empty() && (overlap_map[triangle[0]] || overlap_map[triangle[1]] || overlap_map[triangle[2]]);
     }
 
-    struct DirectedEdgeHash
+    // Border lookup is independent of edge direction; triangle winding is not.
+    static std::uint64_t ClipEdgeKey(int a, int b)
     {
-        std::size_t operator()(const pair<int, int> &edge) const noexcept
-        {
-            const auto packed = (std::uint64_t(static_cast<std::uint32_t>(edge.first)) << 32) |
-                                static_cast<std::uint32_t>(edge.second);
-            return std::hash<std::uint64_t>{}(packed);
-        }
+        const auto lo = static_cast<std::uint32_t>(min(a, b));
+        const auto hi = static_cast<std::uint32_t>(max(a, b));
+        return (std::uint64_t(lo) << 32) | hi;
+    }
+
+    struct CapEdge
+    {
+        int first_face = -1;
+        int second_face = -1;
+        unsigned char boundary = 0;
+        bool ascending = false;
     };
 
     static void RemoveOutlierTriangles(const std::pmr::vector<vec3d> &border, const std::pmr::vector<vec3d> &overlap,
@@ -244,9 +249,12 @@ namespace coacd
                                        std::pmr::vector<vec3i> &final_triangles, ClipArena &arena)
     {
         std::pmr::deque<pair<int, int>> BFS_edges(border_edges.begin(), border_edges.end(), &arena);
-        // Lookup only. Keep the directed edge and BFS order used to emit faces.
-        std::pmr::unordered_map<pair<int, int>, pair<int, int>, DirectedEdgeHash> edge_map(&arena);
-        std::pmr::unordered_set<pair<int, int>, DirectedEdgeHash> border_map(&arena), same_edge_map(&arena);
+        // Lookup only. Keep the original directed face records and BFS order.
+        std::pmr::unordered_map<std::uint64_t, CapEdge> edges(&arena);
+        auto is_frontier = [&](const pair<int, int> &edge) {
+            const auto entry = edges.find(ClipEdgeKey(edge.first, edge.second));
+            return entry != edges.end() && (entry->second.boundary == 1 || entry->second.boundary == 2);
+        };
         std::pmr::vector<char> overlap_map(&arena);
         std::pmr::vector<char> add_vertex(border.size(), 0, &arena);
         std::pmr::vector<char> remove_map(border_triangles.size(), 0, &arena);
@@ -258,20 +266,8 @@ namespace coacd
                 if (SamePointDetect(overlap[i], border[j]))
                     overlap_map[j + 1] = true;
 
-        for (int i = 0; i < (int)border_edges.size(); i++)
-        {
-            int v0 = border_edges[i].first, v1 = border_edges[i].second;
-            same_edge_map.emplace(v0, v1);
-        }
-        for (int i = 0; i < (int)border_edges.size(); i++)
-        {
-            int v0 = border_edges[i].first, v1 = border_edges[i].second;
-            if (same_edge_map.find(std::pair<int, int>(v1, v0)) == same_edge_map.end())
-            {
-                border_map.emplace(v0, v1);
-                border_map.emplace(v1, v0);
-            }
-        }
+        for (const auto &[from, to] : border_edges)
+            edges[ClipEdgeKey(from, to)].boundary |= from < to ? 1 : from > to ? 2 : 3;
 
         int borderN = border.size();
         for (int i = 0; i < (int)border_triangles.size(); i++)
@@ -284,21 +280,23 @@ namespace coacd
             if (!(v0 >= 1 && v0 <= borderN && v1 >= 1 && v1 <= borderN && v2 >= 1 && v2 <= borderN)) // ignore points added by triangle
                 continue;
 
-            pair<int, int> edge01 = std::pair<int, int>(v0, v1), edge10 = std::pair<int, int>(v1, v0);
-            pair<int, int> edge12 = std::pair<int, int>(v1, v2), edge21 = std::pair<int, int>(v2, v1);
-            pair<int, int> edge20 = std::pair<int, int>(v2, v0), edge02 = std::pair<int, int>(v0, v2);
-
-            auto record_face = [&](const pair<int, int> &forward, const pair<int, int> &reverse) {
-                if (same_edge_map.contains(forward) && same_edge_map.contains(reverse)) return;
-                const auto adjacent = edge_map.find(reverse);
-                if (adjacent == edge_map.end())
-                    edge_map.insert_or_assign(forward, pair<int, int>(i, -1));
+            auto record_face = [&](int from, int to) {
+                auto &edge = edges[ClipEdgeKey(from, to)];
+                if (edge.boundary == 3) return;
+                const bool ascending = from < to;
+                if (edge.first_face != -1 && (from == to || edge.ascending != ascending))
+                    edge.second_face = i;
                 else
-                    adjacent->second.second = i;
+                {
+                    // A repeated same-direction record overwrites the previous pair.
+                    edge.ascending = ascending;
+                    edge.first_face = i;
+                    edge.second_face = -1;
+                }
             };
-            record_face(edge01, edge10);
-            record_face(edge12, edge21);
-            record_face(edge20, edge02);
+            record_face(v0, v1);
+            record_face(v1, v2);
+            record_face(v2, v0);
         }
 
         int i = 0;
@@ -308,15 +306,15 @@ namespace coacd
             BFS_edges.pop_front();
             int v0 = item.first, v1 = item.second;
             int idx;
-            pair<int, int> edge01 = std::pair<int, int>(v0, v1), edge10 = std::pair<int, int>(v1, v0);
-            const auto reverse = edge_map.find(edge10);
-            const auto forward = edge_map.find(edge01);
-            if (i < (int)border_edges.size() && reverse != edge_map.end())
+            const auto entry = edges.find(ClipEdgeKey(v0, v1));
+            const CapEdge *faces = entry != edges.end() && entry->second.first_face != -1 ? &entry->second : nullptr;
+            const bool reverse = faces && (v0 == v1 || faces->ascending != (v0 < v1));
+            if (i < (int)border_edges.size() && reverse)
             {
-                idx = reverse->second.second;
+                idx = faces->second_face;
                 if (idx != -1)
                     remove_map[idx] = true;
-                idx = reverse->second.first;
+                idx = faces->first_face;
                 if (idx != -1 && !remove_map[idx] && !FaceOverlap(overlap_map, border_triangles[idx]))
                 {
                     remove_map[idx] = true;
@@ -328,35 +326,35 @@ namespace coacd
                     if (p2 != v0 && p2 != v1)
                     {
                         pair<int, int> pt12 = std::pair<int, int>(p1, p2), pt20 = std::pair<int, int>(p2, p0);
-                        if (border_map.find(pt12) == border_map.end())
+                        if (!is_frontier(pt12))
                             BFS_edges.push_back(pt12);
-                        if (border_map.find(pt20) == border_map.end())
+                        if (!is_frontier(pt20))
                             BFS_edges.push_back(pt20);
                     }
                     else if (p1 != v0 && p1 != v1)
                     {
                         pair<int, int> pt12 = std::pair<int, int>(p1, p2), pt01 = std::pair<int, int>(p0, p1);
-                        if (border_map.find(pt12) == border_map.end())
+                        if (!is_frontier(pt12))
                             BFS_edges.push_back(pt12);
-                        if (border_map.find(pt01) == border_map.end())
+                        if (!is_frontier(pt01))
                             BFS_edges.push_back(pt01);
                     }
                     else if (p0 != v0 && p0 != v1)
                     {
                         pair<int, int> pt01 = std::pair<int, int>(p0, p1), pt20 = std::pair<int, int>(p2, p0);
-                        if (border_map.find(pt01) == border_map.end())
+                        if (!is_frontier(pt01))
                             BFS_edges.push_back(pt01);
-                        if (border_map.find(pt20) == border_map.end())
+                        if (!is_frontier(pt20))
                             BFS_edges.push_back(pt20);
                     }
                 }
             }
-            else if (i < (int)border_edges.size() && forward != edge_map.end())
+            else if (i < (int)border_edges.size() && faces)
             {
-                idx = forward->second.first;
+                idx = faces->first_face;
                 if (idx != -1)
                     remove_map[idx] = true;
-                idx = forward->second.second;
+                idx = faces->second_face;
                 if (idx != -1 && !remove_map[idx] && !FaceOverlap(overlap_map, border_triangles[idx]))
                 {
                     remove_map[idx] = true;
@@ -368,35 +366,34 @@ namespace coacd
                     if (p2 != v0 && p2 != v1)
                     {
                         pair<int, int> pt21 = std::pair<int, int>(p2, p1), pt02 = std::pair<int, int>(p0, p2);
-                        if (border_map.find(pt21) == border_map.end())
+                        if (!is_frontier(pt21))
                             BFS_edges.push_back(pt21);
-                        if (border_map.find(pt02) == border_map.end())
+                        if (!is_frontier(pt02))
                             BFS_edges.push_back(pt02);
                     }
                     else if (p1 != v0 && p1 != v1)
                     {
                         pair<int, int> pt21 = std::pair<int, int>(p2, p1), pt10 = std::pair<int, int>(p1, p0);
-                        if (border_map.find(pt21) == border_map.end())
+                        if (!is_frontier(pt21))
                             BFS_edges.push_back(pt21);
-                        if (border_map.find(pt10) == border_map.end())
+                        if (!is_frontier(pt10))
                             BFS_edges.push_back(pt10);
                     }
                     else if (p0 != v0 && p0 != v1)
                     {
                         pair<int, int> pt10 = std::pair<int, int>(p1, p0), pt02 = std::pair<int, int>(p0, p2);
-                        if (border_map.find(pt10) == border_map.end())
+                        if (!is_frontier(pt10))
                             BFS_edges.push_back(pt10);
-                        if (border_map.find(pt02) == border_map.end())
+                        if (!is_frontier(pt02))
                             BFS_edges.push_back(pt02);
                     }
                 }
             }
-            else if (i >= (int)border_edges.size() && (forward != edge_map.end() || reverse != edge_map.end()))
+            else if (i >= (int)border_edges.size() && faces)
             {
-                const auto &faces = (forward != edge_map.end() ? forward : reverse)->second;
                 for (int j = 0; j < 2; j++)
                 {
-                    idx = j == 0 ? faces.first : faces.second;
+                    idx = j == 0 ? faces->first_face : faces->second_face;
                     if (idx != -1 && !remove_map[idx])
                     {
                         remove_map[idx] = true;
@@ -437,14 +434,6 @@ namespace coacd
                 vertex_map[i + 1] = ++index;
             }
         }
-    }
-
-    // Border lookup is independent of edge direction; triangle winding is not.
-    static std::uint64_t ClipEdgeKey(int a, int b)
-    {
-        const auto lo = static_cast<std::uint32_t>(min(a, b));
-        const auto hi = static_cast<std::uint32_t>(max(a, b));
-        return (std::uint64_t(lo) << 32) | hi;
     }
 
     template <typename Map>

@@ -245,11 +245,29 @@ Use arena-backed hash lookup for directed edge adjacency and boundary membership
 
 Isolated from `3899b69`. Cold ABBA, two samples per variant, medians: lid `938 → 797 ms`, body `2,942 → 2,418 ms`, Voron `2,926 → 2,168 ms`. All candidate samples faster than both unchanged brackets. Timing drift between unchanged brackets; do not add these gains to other isolated experiments. Exact on both public repaired cold fixtures. The port on top of canonical border-edge lookup matched 1,171 differential clip outputs and all 12 frozen fixtures; Zig tests `14/14`. No warm or Menger timing claim. Raw local reports: `build/bench/perf/clip-cap-adjacency/` and `build/bench/perf/clip-cap-current/`.
 
-## 38 — Reuse mesh slots during ternary refinement (pending replay)
+## 38 — Reuse mesh slots during ternary refinement (deferred)
 
-Reuse search part backing after the best path is selected. Erase only part references, not meshes. Preserve the original survivor order, score comparison, and failure handling. Cold ABBA from `e8be4d4`: body `3,212 → 2,888 ms`, two candidate samples faster than both unchanged samples. Lid `1,056 → 1,004 ms` and Voron `3,303 → 3,032 ms` overlap. Exact on tuning subset and Spot. Timing drift; replay on the cap checkpoint before retaining. Raw local reports: `build/bench/perf/refine-reuse/`.
+Reuse search part backing after the best path is selected. Erase only part references, not meshes. Preserve survivor order, score comparison, and failure handling. First body bracket `3,212 → 2,888 ms` with timing drift; lid and Voron overlapped. Retest from `35b52c5`: cold body `2,275 → 2,271 ms`, lid `763 → 763 ms`, Voron `2,122 → 2,084 ms`. All ranges overlap. Both trials exact on their tested fixtures. Raw local reports: `build/bench/perf/refine-reuse/` and `build/bench/perf/refine-cap-current/`.
 
-## Next allocation checks
+## 39 — Cache triangle plane coefficients during Hausdorff (deferred)
 
-- Fold the two cap boundary membership sets into one direction mask per edge. Compare against the directed adjacency checkpoint.
-- Retest refinement slots after the cap lookup change.
+128 fixed direct-mapped slots. Reset tags between mesh directions. Keep KNN, triangle distances, and the fallback unchanged. Exact on all public fixtures. Warm ABBA, two samples per variant: body `780 → 807 ms`, lid `200 → 199 ms`. Ranges overlap; do not retain. Raw local reports: `build/bench/perf/hausdorff-face-plane-cache/`.
+
+## 40 — Fold cap boundary directions
+
+Replace two membership sets with one mask per undirected cap edge. Keep adjacency separate in this first trial. Exact cold on tuning subset and both public repairs. Body `2,313 → 2,281 ms`, ranges disjoint; lid `788 → 778 ms` and Voron `2,117 → 2,108 ms` overlap. Do not retain this intermediate layout; test one lookup for both membership and adjacency. Raw local reports: `build/bench/perf/clip-cap-boundary/`.
+
+## 41 — One lookup for cap edge adjacency and membership
+
+Use one canonical edge entry for the boundary mask and directed face pair. A repeated same-direction face replaces the pair. A reverse face updates only the second slot. Keep self-edge priority and flood-fill order. Differential check: 50,000 ordered results matched, including repeated and reversed edges, self-edges, and invalid CDT vertex IDs.
+
+Cold BAAB from `35b52c5`: lid `909 → 853 ms`, body `2,626 → 2,429 ms`, Voron `2,498 → 2,172 ms`. Two samples per variant, disjoint ranges. Timing drift; do not add the gains to previous brackets. All 12 frozen fixtures exact, Zig tests `14/14`. Raw local reports: `build/bench/perf/clip-cap-single-lookup/`.
+
+## 42 — Start Hausdorff at the volume score floor (deferred)
+
+The combined score takes the maximum of volume and Hausdorff. Seed the Hausdorff search maximum with the volume score. Preserve sample draws and the nearest-sample fallback. All public fixtures exact; 22,528 differential checks include the fallback boundary and nonfinite floors. Warm ABBA: body `749 → 791 ms`, lid `190 → 194 ms`. Two samples per variant; no gain. Raw local reports: `build/bench/perf/hausdorff-volume-floor/`.
+
+## Next checks
+
+- Measure accumulated speedup against the frozen pre-optimization executable.
+- Compare a fixed ten-neighbor result set against nanoflann's runtime-capacity result set.
