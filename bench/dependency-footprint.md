@@ -1,4 +1,6 @@
-# Native dependency footprint — first review
+# Native dependency footprint
+
+Current native subset: [experiment 68](perf-experiments.md#68--strip-unused-dependency-paths-and-merge-data). The inventory below describes its baseline, not the current source counts.
 
 Scope: default serial Zig library at `5fcd1da`. **Keep the geometry kernels; simplify the data crossing their boundaries first.** A small caller API does not mean the implementation behind it is small. Source lines below include comments and templates; they are neither executed-line coverage nor linked binary size.
 
@@ -12,7 +14,7 @@ Scope: default serial Zig library at `5fcd1da`. **Keep the geometry kernels; sim
 
 **Working hypothesis:** composing general-purpose libraries costs time when one stage builds data the next stage does not consume, or converts it into another owning representation. Unused source alone is not a runtime cost. Trace one hot path from input to required output; count copies, allocations and passes that a direct data layout could avoid. Compare the simpler path against the current cold solve with exact ordered output.
 
-**Best next changes, in order:**
+**Baseline recommendations:**
 
 1. **Remove redundant boundary data, not geometry algorithms.** [MergeCH](../src/process.cpp#L228) builds a point array *and a triangle array* before `ComputeAPX`; both the box and Bullet paths consume only points. [The container probe](allocation-audit.md#local-containers-construction-vs-fill) confirms the face builder requests heap storage on every measured call. Separately, `ComputeVCH` passes an lvalue point vector to `btConvexHullComputer::compute` by value, then passes it by value again to `btConvexHullInternal::compute`. The latter reads the coordinates and sorts its **own** `Point32` array. Test borrowing the original points across both calls, without changing quantization or face emission. Compare allocations and ordered box/hull, degenerate and merge outputs before claiming a win.
 2. **Isolate the Sobol oracle in the test build.** This is the clearest source-footprint reduction, not an expected cold-solve gain. Check shipped symbols/consumers before changing the static/shared builds; retain the differential test and license notice.

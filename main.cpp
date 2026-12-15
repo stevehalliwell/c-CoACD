@@ -1,4 +1,5 @@
 #include <filesystem>
+#include <utility>
 #include <iostream>
 #include <fstream>
 #include <sstream>
@@ -222,7 +223,8 @@ int main(int argc, char *argv[])
   if (params.pca)
     rot = m.PCA();
 
-  vector<Model> parts = Compute(m, params, nullptr);
+  vector<Model> parts;
+  Compute(std::move(m), params, nullptr, parts);
 
   RecoverParts(parts, bbox, rot, params);
 

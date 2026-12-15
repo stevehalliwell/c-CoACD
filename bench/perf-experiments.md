@@ -513,6 +513,25 @@ Two samples per build per bracket. All 24 timed case outputs exact; all 12 froze
 
 [Per-call allocation evidence and replay](allocation-audit.md#local-containers-construction-vs-fill). CDT's two local insertion stacks allocated on their initial pushes, not their empty constructors, in every exercised call on this native build. Clip's PMR containers issued millions of logical requests with no upstream spills on the three audited cold fixtures. [Dependency footprint and recommended boundary changes](dependency-footprint.md). No production change or timing claim.
 
+## 68 — Strip unused dependency paths and merge data
+
+Baseline solver `5fcd1da`, native serial Zig fast. Remove nanoflann dynamic/Eigen trees, radius queries, serialization and unused metrics; keep the static build and ordered KNN search. Remove QuickHull double instantiation, raw-pointer and half-edge output APIs; retain its float vector output for the reuse oracle. Include CDT triangulation directly (8 headers in the native dependency trace, previously 11); no pinned CDT files or geometry predicates changed. Move the Sobol recurrence to a test-only reference with its first two dimension tables and original notices. Production sampling is unchanged.
+
+`MergeCH` reserves the combined point count, appends both point ranges in their original order and builds no faces. Both `ComputeBOX` and the unshrunk Bullet hull read only points. Bullet borrows the input across both `compute` calls; only its own quantized points are sorted. Remove face shifting, rational shifted vertices and their per-edge/per-vertex bookkeeping. Keep quantization, hull construction and face-ring emission order. Repair the CLI's pre-existing call to the old `Compute` signature; it now moves the model after saving the remesh.
+
+**Boundary check:** [merge probe](probes/check_merge_points.cpp), 128 generated cases per mode. Empty sides, duplicates, collinear, coplanar and 3D inputs. Compare ordered coordinate bits and triangle indices across baseline, points-only merge linked to baseline Bullet, and full change: all 256 outputs identical in all three builds. Ordinary `operator new` counts and cumulative requested bytes during `MergeCH` only:
+
+| Mode | Baseline | Points-only merge | Full change |
+|---|---:|---:|---:|
+| Box | 1,767 / 602,088 B | 1,270 / 288,036 B | 1,270 / 288,036 B |
+| Hull | 1,679 / 1,025,304 B | 1,182 / 711,252 B | 928 / 321,108 B |
+
+The second hull delta is two point-vector allocations per nonempty merge (127 cases). Counts exclude aligned Bullet pool blocks, are not whole-solve counts and do not measure peak memory. For replay, compile the probe against each tree's headers and native static archive. For the middle column only, compile the candidate `MergeCH` function against baseline headers under a distinct name; call that function from the probe linked with the baseline archive.
+
+**Cold latency:** uninstrumented serial ABBA, two solves per build per fixture, no concurrent validation or builds during timing. Median ms (range), baseline vs full change: Menger `20,012 (19,988–20,036)` vs `19,985 (19,939–20,031)`; Voron `1,745 (1,743–1,747)` vs `1,744 (1,740–1,747)`; body `1,948 (1,943–1,954)` vs `1,937 (1,935–1,939)`. Menger and Voron ranges overlap. No general latency claim.
+
+**Shipping and correctness:** Windows static archive `1,286,572 → 900,986 B`; DLL `983,040 → 820,224 B`. Installed headers identical and all 14 DLL export names unchanged. Unsupported internal static symbols intentionally removed. All 12 frozen fixtures and all 12 timed case outputs exact. Native install `12/12`, tests `18/18`; CLI tetrahedron smoke produced four OBJ faces and a VRML file. Local artifacts: `build/bench/perf/dependency-strip-68/`. These results do not cover optional third-party preprocessing or other platforms.
+
 ## Next checks
 
 - See [remaining experiments](perf-backlog.md). Reserve-and-commit prototype is detached and unvalidated; reconsider latency priorities before continuing it.

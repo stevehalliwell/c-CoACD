@@ -227,13 +227,11 @@ namespace coacd
 
     void MergeCH(Model &ch1, Model &ch2, Model &ch, Params &params)
     {
+        // Both box and convex hull construction consume only the ordered points.
         Model merge;
+        merge.points.reserve(ch1.points.size() + ch2.points.size());
         merge.points.insert(merge.points.end(), ch1.points.begin(), ch1.points.end());
         merge.points.insert(merge.points.end(), ch2.points.begin(), ch2.points.end());
-        merge.triangles.insert(merge.triangles.end(), ch1.triangles.begin(), ch1.triangles.end());
-        for (int i = 0; i < (int)ch2.triangles.size(); i++)
-            merge.triangles.push_back({int(ch2.triangles[i][0] + ch1.points.size()),
-                                       int(ch2.triangles[i][1] + ch1.points.size()), int(ch2.triangles[i][2] + ch1.points.size())});
         merge.ComputeAPX(ch, params.apx_mode, true);
     }
 

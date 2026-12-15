@@ -50,10 +50,6 @@ namespace quickhull {
 		return 0.0001f;
 	}
 	
-	template<>
-	double defaultEps() {
-		return 0.0000001; 
-	}
 	
 	/*
 	 * Implementation of the algorithm
@@ -65,24 +61,6 @@ namespace quickhull {
 		return getConvexHull(vertexDataSource,CCW,useOriginalIndices,flag,epsilon);
 	}
 	
-	template<typename T>
-	ConvexHull<T> QuickHull<T>::getConvexHull(const Vector3<T>* vertexData, size_t vertexCount, bool CCW, bool useOriginalIndices, bool& flag, T epsilon) {
-		VertexDataSource<T> vertexDataSource(vertexData,vertexCount);
-		return getConvexHull(vertexDataSource,CCW,useOriginalIndices,flag,epsilon);
-	}
-	
-	template<typename T>
-	ConvexHull<T> QuickHull<T>::getConvexHull(const T* vertexData, size_t vertexCount, bool CCW, bool useOriginalIndices, bool& flag, T epsilon) {
-		VertexDataSource<T> vertexDataSource((const vec3*)vertexData,vertexCount);
-		return getConvexHull(vertexDataSource,CCW,useOriginalIndices,flag,epsilon);
-	}
-	
-	template<typename FloatType>
-	HalfEdgeMesh<FloatType, size_t> QuickHull<FloatType>::getConvexHullAsMesh(const FloatType* vertexData, size_t vertexCount, bool CCW, FloatType epsilon) {
-		VertexDataSource<FloatType> vertexDataSource((const vec3*)vertexData,vertexCount);
-		buildMesh(vertexDataSource, CCW, false, epsilon);
-		return HalfEdgeMesh<FloatType, size_t>(m_mesh, m_vertexData);
-	}
 	
 	template<typename T>
 	bool QuickHull<T>::buildMesh(const VertexDataSource<T>& pointCloud, bool CCW, bool useOriginalIndices, T epsilon) {
@@ -540,6 +518,5 @@ namespace quickhull {
 	 */
 
 	template class QuickHull<float>;
-	template class QuickHull<double>;
 }
 

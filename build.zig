@@ -13,7 +13,6 @@ const core_sources: []const []const u8 = &.{
     "src/process.cpp",
     "src/quickhull/QuickHull.cpp",
     "src/shape.cpp",
-    "src/sobol.cpp",
 };
 const public_sources: []const []const u8 = &.{ "public/coacd.cpp", "public/coacd_c.cpp" };
 const public_headers = [_][]const u8{ "coacd.h", "coacd_c.h", "coacd_export.h" };
@@ -67,6 +66,8 @@ pub fn build(b: *std.Build) void {
         check.addCMacro("COACD_STATIC", "1");
         check.addIncludePath(b.path("src"));
         check.addCSourceFiles(.{ .files = &.{b.fmt("tests/{s}.cpp", .{name})}, .flags = &.{"-std=c++20"} });
+        if (std.mem.eql(u8, name, "check_sobol_2d"))
+            check.addCSourceFiles(.{ .files = &.{"tests/reference/sobol.cpp"}, .flags = &.{"-std=c++20"} });
         check.linkLibrary(static);
         test_step.dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = name, .root_module = check })).step);
     }

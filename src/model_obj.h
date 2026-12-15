@@ -19,7 +19,6 @@
 #include <unordered_map>
 
 #include "shape.h"
-#include "sobol.h"
 #include "config.h"
 #include "logger.h"
 

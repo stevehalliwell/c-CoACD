@@ -15,6 +15,7 @@ subject to the following restrictions:
 #ifndef BT_CONVEX_HULL_COMPUTER_H
 #define BT_CONVEX_HULL_COMPUTER_H
 
+// CoACD adaptation of Bullet's hull computer; not the general Bullet API.
 #include "btAlignedObjectArray.h"
 #include "btVector3.h"
 #include <vector>
@@ -74,30 +75,8 @@ public:
     // Faces of the convex hull. Each entry is an index into the "edges" array pointing to an edge of the face. Faces are planar n-gons
     btAlignedObjectArray<int32_t> faces;
 
-    /*
-		Compute convex hull of "count" vertices stored in "coords". "stride" is the difference in bytes
-		between the addresses of consecutive vertices. If "shrink" is positive, the convex hull is shrunken
-		by that amount (each face is moved by "shrink" length units towards the center along its normal).
-		If "shrinkClamp" is positive, "shrink" is clamped to not exceed "shrinkClamp * innerRadius", where "innerRadius"
-		is the minimum distance of a face to the center of the convex hull.
-
-		The returned value is the amount by which the hull has been shrunken. If it is negative, the amount was so large
-		that the resulting convex hull is empty.
-
-		The output convex hull can be found in the member variables "vertices", "edges", "faces".
-		*/
-
-    // btScalar compute(vector<array<float, 3>> points)
-    // {
-    //     return compute(points);
-    // }
-
-    // // same as above, but double precision
-    // btScalar compute(vector<array<double, 3>> points)
-    // {
-    //     return compute(points);
-    // }
-    btScalar compute(vector<array<double, 3>> points, btScalar shrink, btScalar shrinkClamp);
+    // CoACD uses the unshrunk hull. Borrow points; replace vertices, edges and faces.
+    void compute(const vector<array<double, 3>>& points);
 };
 
 #endif //BT_CONVEX_HULL_COMPUTER_H

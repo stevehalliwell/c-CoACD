@@ -8,7 +8,7 @@ A faster KNN kernel is not a 100× path. In the [split diagnostic](perf-experime
 
 ## Dependency integration
 
-[Native dependency footprint review](dependency-footprint.md) complete after the [triangle-side mask trial](perf-experiments.md#66--triangle-side-bits-for-fixed-edges-prototype). First test removing unused merge triangle buffers and borrowing Bullet input points. Keep upstream kernels and compare exact outputs before extracting any code.
+[Native dependency footprint review](dependency-footprint.md) complete after the [triangle-side mask trial](perf-experiments.md#66--triangle-side-bits-for-fixed-edges-prototype). [Experiment 68](perf-experiments.md#68--strip-unused-dependency-paths-and-merge-data) removed the merge triangle buffers and both Bullet input copies. Keep CDT pinned. Profile the next consumer boundary before removing more code.
 
 ## Current: allocation-site audit
 

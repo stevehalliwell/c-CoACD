@@ -4,9 +4,6 @@
 #include "process.h"
 #include "hull_workspace.h"
 #include "btConvexHull/btConvexHullComputer.h"
-#include "nanoflann.hpp"
-
-using namespace nanoflann;
 
 namespace coacd
 {
@@ -94,7 +91,7 @@ namespace coacd
     void Model::ComputeVCH(Model &convex)
     {
         btConvexHullComputer ch;
-        ch.compute(points, -1.0, -1.0);
+        ch.compute(points);
         for (int32_t v = 0; v < ch.vertices.size(); v++)
         {
             convex.points.push_back({ch.vertices[v].getX(), ch.vertices[v].getY(), ch.vertices[v].getZ()});

@@ -1,7 +1,6 @@
 #include "clip.h"
 #include "process.h"
-#include "CDTUtils.h"
-#include "CDT.h"
+#include "Triangulation.h"
 #include <cstdint>
 #include <unordered_map>
 
