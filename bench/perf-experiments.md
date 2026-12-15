@@ -197,6 +197,10 @@ Score the positive half first. If its score already equals or exceeds the curren
 
 Isolated from `cbd8061`. Cold ABBA, two samples per variant: body `3,244 → 3,158 ms` (2.6% lower), Voron `3,160 → 3,040 ms` (3.8% lower). Both ranges disjoint. Lid ranges overlap. No warm claim. Raw local reports: `build/bench/perf/rollout-score-bound/`.
 
+## 29 — Lazy Bullet pool slots (deferred)
+
+Borrow the point vector through both Bullet hull entry points. Construct pool slots as needed instead of writing free-list links across every slab. Keep the recycled-slot LIFO order. Exact on lid, body, Voron, and Spot. Two cold samples per variant (ABBA): body `3,118 → 3,128 ms`, Voron `3,029 → 2,975 ms`, lid `1,039 → 1,036 ms`. Ranges overlap. Defer; Bullet is a small share of current cold time. Raw local reports: `build/bench/perf/bullet-hull-storage/`.
+
 ## Next allocation checks
 
 - Benchmark caller-owned QuickHull emission and buffer reuse. Check CDT vertex-insertion flip stack with inline entries and spill past capacity. Keep third-party patch local until measurements justify carrying it.
