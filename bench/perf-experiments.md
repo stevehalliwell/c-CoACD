@@ -171,6 +171,20 @@ Keep the same KNN results and traversal. Stop testing triangles once a query's r
 
 Isolated from `4007770`. Body cold `3,850 / 3,377 / 3,862 ms` and lid cold `1,198 / 1,091 / 1,259 ms` (unchanged/candidate/replay). Body warm `1,216 / 791 / 1,213 ms`, lid warm `299 / 204 / 304 ms`. Candidate ranges disjoint from both brackets for these runs. Warm medians 32–35% lower than the first unchanged bracket. Raw local reports: `build/bench/perf/hausdorff-max-bound/`.
 
+## 25 — Flat MCTS and Sobol checkpoint
+
+Replay combined `10ba93a` against `4007770` without the later Hausdorff early-out. Ordered hull bytes matched on all 12 frozen fixtures. Static/shared C99 and Sobol differential test passed (`12/12` build steps). Cold lid medians `1,480 / 1,201 / 1,346 ms` and warm lid `353 / 291 / 340 ms` (unchanged/candidate/replay). Body ranges overlap. Do not add isolated percentages. Raw local reports: `build/bench/perf/flat-sobol-checkpoint/`.
+
+## 26 — Scoped allocation profile after Hausdorff early-out
+
+Instrument `cbd8061`. Count ordinary C++ `new`/`new[]` and Bullet aligned allocation requests inside solver scopes. No claim about all heap traffic, live bytes, or speed from instrumented runs. Body, Voron, and Menger matched frozen references.
+
+- Cold body: clip exclusive `1,080 ms` outside nested triangulation; CDT `3,148,088` allocations and `498 ms`; QuickHull construction and emission `3,732,898` allocations and `985 ms`. Bullet `17,968` allocations and `58 ms`.
+- Cold Menger: clip exclusive `11,554 ms`; CDT `28,090,404` allocations and `4,933 ms`; QuickHull construction and emission `12,118,267` allocations and `5,612 ms`.
+- Warm body: Hausdorff `203` calls, `724 ms` exclusive. Cold improvement still needs clipping and hull work; warm improvement still needs scoring work.
+
+Raw local reports: `build/bench/perf/peak-work-profile/`.
+
 ## Next allocation checks
 
-- Measure CDT and hull workspace separately. Keep cached state and returned hulls outside reusable scratch.
+- Benchmark caller-owned QuickHull emission and buffer reuse. Check CDT vertex-insertion flip stack with inline entries and spill past capacity. Keep third-party patch local until measurements justify carrying it.
