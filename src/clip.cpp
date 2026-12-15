@@ -4,6 +4,7 @@
 #include "CDT.h"
 #include <cstdint>
 #include <deque>
+#include <unordered_map>
 
 namespace coacd
 {
@@ -445,6 +446,31 @@ namespace coacd
         }
     }
 
+    // Border lookup is independent of edge direction; triangle winding is not.
+    static std::uint64_t ClipEdgeKey(int a, int b)
+    {
+        const auto lo = static_cast<std::uint32_t>(min(a, b));
+        const auto hi = static_cast<std::uint32_t>(max(a, b));
+        return (std::uint64_t(lo) << 32) | hi;
+    }
+
+    template <typename Map>
+    static int InternBorderPoint(Map &indices, typename Map::key_type key,
+                                 std::pmr::vector<vec3d> &border, const vec3d &point)
+    {
+        const auto [entry, inserted] = indices.try_emplace(key, -1);
+        if (!inserted) return entry->second;
+        for (int i = 0; i < (int)border.size(); ++i)
+        {
+            if (fabs(border[i][0] - point[0]) < 1e-4 && fabs(border[i][1] - point[1]) < 1e-4 &&
+                fabs(border[i][2] - point[2]) < 1e-4)
+                return entry->second = i;
+        }
+        const int index = (int)border.size();
+        border.push_back(point);
+        return entry->second = index;
+    }
+
     bool Clip(const Model &mesh, Model &pos, Model &neg, Plane &plane, double &cut_area, ClipScratch &scratch)
     {
         if (!scratch.buffer)
@@ -456,10 +482,9 @@ namespace coacd
         std::pmr::vector<int> border_map(&arena);
 
         const int N = (int)mesh.points.size();
-        int idx = 0;
         std::pmr::vector<bool> pos_map(N, false, &arena), neg_map(N, false, &arena);
 
-        std::pmr::map<pair<int, int>, int> edge_map(&arena);
+        std::pmr::unordered_map<std::uint64_t, int> edge_map(&arena);
         std::pmr::map<int, int> vertex_map(&arena);
 
         for (int i = 0; i < (int)mesh.triangles.size(); i++)
@@ -494,24 +519,24 @@ namespace coacd
                 {
                     if (s0 == 1 && s1 == 0 && s2 == 0)
                     {
-                        addPoint(vertex_map, border, p1, id1, idx);
-                        addPoint(vertex_map, border, p2, id2, idx);
-                        if (vertex_map[id1] != vertex_map[id2])
-                            border_edges.push_back(std::pair<int, int>(vertex_map[id1] + 1, vertex_map[id2] + 1));
+                        const int edge_start = InternBorderPoint(vertex_map, id1, border, p1);
+                        const int edge_end = InternBorderPoint(vertex_map, id2, border, p2);
+                        if (edge_start != edge_end)
+                            border_edges.emplace_back(edge_start + 1, edge_end + 1);
                     }
                     else if (s0 == 0 && s1 == 1 && s2 == 0)
                     {
-                        addPoint(vertex_map, border, p2, id2, idx);
-                        addPoint(vertex_map, border, p0, id0, idx);
-                        if (vertex_map[id2] != vertex_map[id0])
-                            border_edges.push_back(std::pair<int, int>(vertex_map[id2] + 1, vertex_map[id0] + 1));
+                        const int edge_start = InternBorderPoint(vertex_map, id2, border, p2);
+                        const int edge_end = InternBorderPoint(vertex_map, id0, border, p0);
+                        if (edge_start != edge_end)
+                            border_edges.emplace_back(edge_start + 1, edge_end + 1);
                     }
                     else if (s0 == 0 && s1 == 0 && s2 == 1)
                     {
-                        addPoint(vertex_map, border, p0, id0, idx);
-                        addPoint(vertex_map, border, p1, id1, idx);
-                        if (vertex_map[id0] != vertex_map[id1])
-                            border_edges.push_back(std::pair<int, int>(vertex_map[id0] + 1, vertex_map[id1] + 1));
+                        const int edge_start = InternBorderPoint(vertex_map, id0, border, p0);
+                        const int edge_end = InternBorderPoint(vertex_map, id1, border, p1);
+                        if (edge_start != edge_end)
+                            border_edges.emplace_back(edge_start + 1, edge_end + 1);
                     }
                 }
             }
@@ -526,24 +551,24 @@ namespace coacd
                 {
                     if (s0 == -1 && s1 == 0 && s2 == 0)
                     {
-                        addPoint(vertex_map, border, p2, id2, idx);
-                        addPoint(vertex_map, border, p1, id1, idx);
-                        if (vertex_map[id2] != vertex_map[id1])
-                            border_edges.push_back(std::pair<int, int>(vertex_map[id2] + 1, vertex_map[id1] + 1));
+                        const int edge_start = InternBorderPoint(vertex_map, id2, border, p2);
+                        const int edge_end = InternBorderPoint(vertex_map, id1, border, p1);
+                        if (edge_start != edge_end)
+                            border_edges.emplace_back(edge_start + 1, edge_end + 1);
                     }
                     else if (s0 == 0 && s1 == -1 && s2 == 0)
                     {
-                        addPoint(vertex_map, border, p0, id0, idx);
-                        addPoint(vertex_map, border, p2, id2, idx);
-                        if (vertex_map[id0] != vertex_map[id2])
-                            border_edges.push_back(std::pair<int, int>(vertex_map[id0] + 1, vertex_map[id2] + 1));
+                        const int edge_start = InternBorderPoint(vertex_map, id0, border, p0);
+                        const int edge_end = InternBorderPoint(vertex_map, id2, border, p2);
+                        if (edge_start != edge_end)
+                            border_edges.emplace_back(edge_start + 1, edge_end + 1);
                     }
                     else if (s0 == 0 && s1 == 0 && s2 == -1)
                     {
-                        addPoint(vertex_map, border, p1, id1, idx);
-                        addPoint(vertex_map, border, p0, id0, idx);
-                        if (vertex_map[id1] != vertex_map[id0])
-                            border_edges.push_back(std::pair<int, int>(vertex_map[id1] + 1, vertex_map[id0] + 1));
+                        const int edge_start = InternBorderPoint(vertex_map, id1, border, p1);
+                        const int edge_end = InternBorderPoint(vertex_map, id0, border, p0);
+                        if (edge_start != edge_end)
+                            border_edges.emplace_back(edge_start + 1, edge_end + 1);
                     }
                 }
             }
@@ -557,15 +582,8 @@ namespace coacd
 
                 if (f0 && f1 && !f2)
                 {
-                    // record the points
-                    // f0
-                    addEdgePoint(edge_map, border, pi0, id0, id1, idx);
-                    // f1
-                    addEdgePoint(edge_map, border, pi1, id1, id2, idx);
-
-                    // record the edges
-                    int f0_idx = edge_map[std::pair<int, int>(id0, id1)];
-                    int f1_idx = edge_map[std::pair<int, int>(id1, id2)];
+                    const int f0_idx = InternBorderPoint(edge_map, ClipEdgeKey(id0, id1), border, pi0);
+                    const int f1_idx = InternBorderPoint(edge_map, ClipEdgeKey(id1, id2), border, pi1);
                     if (s1 == 1)
                     {
                         if (f1_idx != f0_idx)
@@ -607,14 +625,8 @@ namespace coacd
                 }
                 else if (f1 && f2 && !f0)
                 {
-                    // f1
-                    addEdgePoint(edge_map, border, pi1, id1, id2, idx);
-                    // f2
-                    addEdgePoint(edge_map, border, pi2, id2, id0, idx);
-
-                    // record the edges
-                    int f1_idx = edge_map[std::pair<int, int>(id1, id2)];
-                    int f2_idx = edge_map[std::pair<int, int>(id2, id0)];
+                    const int f1_idx = InternBorderPoint(edge_map, ClipEdgeKey(id1, id2), border, pi1);
+                    const int f2_idx = InternBorderPoint(edge_map, ClipEdgeKey(id2, id0), border, pi2);
                     if (s2 == 1)
                     {
                         if (f2_idx != f1_idx)
@@ -656,13 +668,8 @@ namespace coacd
                 }
                 else if (f2 && f0 && !f1)
                 {
-                    // f2
-                    addEdgePoint(edge_map, border, pi2, id2, id0, idx);
-                    // f0
-                    addEdgePoint(edge_map, border, pi0, id0, id1, idx);
-
-                    int f0_idx = edge_map[std::pair<int, int>(id0, id1)];
-                    int f2_idx = edge_map[std::pair<int, int>(id2, id0)];
+                    const int f2_idx = InternBorderPoint(edge_map, ClipEdgeKey(id2, id0), border, pi2);
+                    const int f0_idx = InternBorderPoint(edge_map, ClipEdgeKey(id0, id1), border, pi0);
                     if (s0 == 1)
                     {
                         if (f0_idx != f2_idx)
@@ -728,16 +735,10 @@ namespace coacd
                     if (corner == 0) // intersect at p0
                     {
                         // f2 = f0 = p0
-                        addPoint(vertex_map, border, p0, id0, idx);
-                        edge_map[std::pair<int, int>(id0, id1)] = vertex_map[id0];
-                        edge_map[std::pair<int, int>(id1, id0)] = vertex_map[id0];
-                        edge_map[std::pair<int, int>(id2, id0)] = vertex_map[id0];
-                        edge_map[std::pair<int, int>(id0, id2)] = vertex_map[id0];
-
-                        // f1
-                        addEdgePoint(edge_map, border, pi1, id1, id2, idx);
-                        int f1_idx = edge_map[std::pair<int, int>(id1, id2)];
-                        int f0_idx = vertex_map[id0];
+                        const int f0_idx = InternBorderPoint(vertex_map, id0, border, p0);
+                        edge_map[ClipEdgeKey(id0, id1)] = f0_idx;
+                        edge_map[ClipEdgeKey(id2, id0)] = f0_idx;
+                        const int f1_idx = InternBorderPoint(edge_map, ClipEdgeKey(id1, id2), border, pi1);
                         if (s1 == 1)
                         {
                             if (f1_idx != f0_idx)
@@ -764,16 +765,10 @@ namespace coacd
                     else if (corner == 1) // intersect at p1
                     {
                         // f0 = f1 = p1
-                        addPoint(vertex_map, border, p1, id1, idx);
-                        edge_map[std::pair<int, int>(id0, id1)] = vertex_map[id1];
-                        edge_map[std::pair<int, int>(id1, id0)] = vertex_map[id1];
-                        edge_map[std::pair<int, int>(id1, id2)] = vertex_map[id1];
-                        edge_map[std::pair<int, int>(id2, id1)] = vertex_map[id1];
-
-                        // f2
-                        addEdgePoint(edge_map, border, pi2, id2, id0, idx);
-                        int f1_idx = vertex_map[id1];
-                        int f2_idx = edge_map[std::pair<int, int>(id2, id0)];
+                        const int f1_idx = InternBorderPoint(vertex_map, id1, border, p1);
+                        edge_map[ClipEdgeKey(id0, id1)] = f1_idx;
+                        edge_map[ClipEdgeKey(id1, id2)] = f1_idx;
+                        const int f2_idx = InternBorderPoint(edge_map, ClipEdgeKey(id2, id0), border, pi2);
                         if (s0 == 1)
                         {
                             if (f1_idx != f2_idx)
@@ -800,16 +795,10 @@ namespace coacd
                     else // intersect at p2
                     {
                         // f1 = f2 = p2
-                        addPoint(vertex_map, border, p2, id2, idx);
-                        edge_map[std::pair<int, int>(id1, id2)] = vertex_map[id2];
-                        edge_map[std::pair<int, int>(id2, id1)] = vertex_map[id2];
-                        edge_map[std::pair<int, int>(id2, id0)] = vertex_map[id2];
-                        edge_map[std::pair<int, int>(id0, id2)] = vertex_map[id2];
-
-                        // f0
-                        addEdgePoint(edge_map, border, pi0, id0, id1, idx);
-                        int f0_idx = edge_map[std::pair<int, int>(id0, id1)];
-                        int f1_idx = vertex_map[id2];
+                        const int f1_idx = InternBorderPoint(vertex_map, id2, border, p2);
+                        edge_map[ClipEdgeKey(id1, id2)] = f1_idx;
+                        edge_map[ClipEdgeKey(id2, id0)] = f1_idx;
+                        const int f0_idx = InternBorderPoint(edge_map, ClipEdgeKey(id0, id1), border, pi0);
                         if (s0 == 1)
                         {
                             if (f0_idx != f1_idx)

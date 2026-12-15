@@ -225,7 +225,17 @@ One QuickHull workspace per search worker. Reuse float input conversion, face tr
 
 Isolated from `cbd8061`. Cold medians in ms, unchanged/candidate/replay: body `3,045 / 2,720 / 3,209`, lid `976 / 889 / 1,056`. Both candidate ranges disjoint from the two unchanged brackets. No warm claim. Exact on tuning, Spot, and Voron in the isolated run. Combined checkpoint matched all 12 frozen fixtures, with C99, Sobol, and 2,000 QuickHull reuse differential cases passing (`14/14` build steps). Raw local reports: `build/bench/perf/quickhull-caller-storage/` and `build/bench/perf/quickhull-current/`.
 
+## 34 — Canonical clip edge lookup
+
+Use one arena-backed hash entry per undirected cut edge, not duplicate tree entries. Return the border index from the insertion lookup. Keep first-match border deduplication, triangle winding, and corner alias overwrites. Differential clip check: 1,171 ordered outputs identical, including oblique planes and planes through vertices or faces. Tuning subset and both public repaired cold fixtures matched frozen references.
+
+Isolated from `00fdfd0`. Cold ABBA, two samples per variant: lid `1,039 → 1,010 ms`, body `3,135 → 3,027 ms`, Voron `2,975 → 2,854 ms`. Candidate and unchanged ranges disjoint on all three. No Menger timing claim. Raw local reports: `build/bench/perf/clip-edge-table/`.
+
+## 35 — Skip adjacent repeated Hausdorff triangle tests (deferred)
+
+Skip a neighbor's distance test if it names the same triangle as the preceding neighbor. KNN, query order, and minimum/tie behavior unchanged. Exact on tuning and Spot. Two warm samples per variant: body `762 → 755 ms`, lid `194 → 195 ms`. Overlapping ranges; defer. Raw local reports: `build/bench/perf/hausdorff-adjacent-triangle/`.
+
 ## Next allocation checks
 
 - Count QuickHull allocation requests before and after reuse. Do not use instrumented timings as speed evidence.
-- Test canonical clip edge lookup and skip repeated adjacent triangle tests in Hausdorff.
+- Measure directed cap adjacency lookup while preserving the face flood-fill order.
