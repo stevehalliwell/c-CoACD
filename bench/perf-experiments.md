@@ -235,7 +235,21 @@ Isolated from `00fdfd0`. Cold ABBA, two samples per variant: lid `1,039 → 1,01
 
 Skip a neighbor's distance test if it names the same triangle as the preceding neighbor. KNN, query order, and minimum/tie behavior unchanged. Exact on tuning and Spot. Two warm samples per variant: body `762 → 755 ms`, lid `194 → 195 ms`. Overlapping ranges; defer. Raw local reports: `build/bench/perf/hausdorff-adjacent-triangle/`.
 
+## 36 — QuickHull allocation replay
+
+Repeat the `cbd8061` scoped diagnostic with only QuickHull reuse added. All three cold fixtures match ordered hull bytes. Hull call counts unchanged. QuickHull construction plus emission allocation requests: body `3,732,898 → 108,523`, Voron `1,991,707 → 268,696`, Menger `12,118,267 → 1,200,779`. Counts include only the instrumented allocation paths, not live bytes or all solver allocations. Raw local reports: `build/bench/perf/quickhull-alloc-profile/`.
+
+## 37 — Directed cap adjacency lookup
+
+Use arena-backed hash lookup for directed edge adjacency and boundary membership. Reuse iterators instead of searching again. Never iterate hash containers to emit geometry. Keep face insertion, adjacency direction priority, and flood-fill order.
+
+Isolated from `3899b69`. Cold ABBA, two samples per variant, medians: lid `938 → 797 ms`, body `2,942 → 2,418 ms`, Voron `2,926 → 2,168 ms`. All candidate samples faster than both unchanged brackets. Timing drift between unchanged brackets; do not add these gains to other isolated experiments. Exact on both public repaired cold fixtures. The port on top of canonical border-edge lookup matched 1,171 differential clip outputs and all 12 frozen fixtures; Zig tests `14/14`. No warm or Menger timing claim. Raw local reports: `build/bench/perf/clip-cap-adjacency/` and `build/bench/perf/clip-cap-current/`.
+
+## 38 — Reuse mesh slots during ternary refinement (pending replay)
+
+Reuse search part backing after the best path is selected. Erase only part references, not meshes. Preserve the original survivor order, score comparison, and failure handling. Cold ABBA from `e8be4d4`: body `3,212 → 2,888 ms`, two candidate samples faster than both unchanged samples. Lid `1,056 → 1,004 ms` and Voron `3,303 → 3,032 ms` overlap. Exact on tuning subset and Spot. Timing drift; replay on the cap checkpoint before retaining. Raw local reports: `build/bench/perf/refine-reuse/`.
+
 ## Next allocation checks
 
-- Count QuickHull allocation requests before and after reuse. Do not use instrumented timings as speed evidence.
-- Measure directed cap adjacency lookup while preserving the face flood-fill order.
+- Fold the two cap boundary membership sets into one direction mask per edge. Compare against the directed adjacency checkpoint.
+- Retest refinement slots after the cap lookup change.
