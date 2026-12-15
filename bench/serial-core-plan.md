@@ -23,4 +23,5 @@ Branch `perf/serial-core`, dedicated worktree `D:/Repos/CoACD-serial-core`, base
 
 ## Progress
 
-- Step 1: removed unreachable distance debug branches and borrowed XYZ query arrays directly. Keep the KD dataset layout. 12 frozen fixtures exact; fast tests `18/18`. No standalone timing claim.
+- Step 1 (`cc4fed7`): removed unreachable distance debug branches and borrowed XYZ query arrays directly. Kept the KD dataset layout. 12 frozen fixtures exact; fast tests `18/18`. No standalone timing claim.
+- Step 2a: reuse two mesh buffers per merge-score worker. `MergeMesh` now overwrites a distinct destination and retains capacity. `ComputeAPX` already clears output length. Transfer accepted pair geometry into its owning slots; no mesh scratch aliases results. Pair order, RNG reseeding before scoring and serial matrix compaction are unchanged. Native install `12/12`, Debug and fast tests `18/18` each, all 12 fixtures exact. Retained scratch can increase peak live memory; measure against the prior checkpoint.

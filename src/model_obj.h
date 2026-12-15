@@ -89,6 +89,6 @@ namespace coacd
     double MeshVolume(Model &mesh);
     void RecoverParts(vector<Model> &meshes, vector<double> bbox, array<array<double, 3>, 3> rot, Params &params);
     bool ComputeOverlapFace(Model &convex1, Model &convex2, Plane &plane);
-    void MergeMesh(Model &mesh1, Model &mesh2, Model &merge);
+    void MergeMesh(const Model &mesh1, const Model &mesh2, Model &merge);
 
 }

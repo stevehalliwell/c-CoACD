@@ -247,8 +247,10 @@ namespace coacd
         }
     }
 
-    void MergeMesh(Model &mesh1, Model &mesh2, Model &merge)
+    void MergeMesh(const Model &mesh1, const Model &mesh2, Model &merge)
     {
+        // Output is distinct from both inputs. Keep its capacity for the next pair.
+        merge.Clear();
         merge.points.insert(merge.points.end(), mesh1.points.begin(), mesh1.points.end());
         merge.points.insert(merge.points.end(), mesh2.points.begin(), mesh2.points.end());
         merge.triangles.insert(merge.triangles.end(), mesh1.triangles.begin(), mesh1.triangles.end());

@@ -218,7 +218,18 @@ namespace coacd
             vector<double> costMatrix;
             costMatrix.resize(bound); // only keeps the top half of the matrix
 
-            auto process_index = [&](int idx, ScoreScratch &scratch) {
+            struct PairGeometry
+            {
+                Model hull, mesh;
+            };
+            PairGeometry serial_pair;
+            auto score_pair = [&](size_t a, size_t b, ScoreScratch &scratch, PairGeometry &pair) {
+                MergeCH(cvxs[a], cvxs[b], pair.hull, params);
+                MergeMesh(partMeshs[a], partMeshs[b], pair.mesh);
+                return ComputeHCost(pair.mesh, pair.hull, scratch, params.rv_k, params.resolution);
+            };
+
+            auto process_index = [&](int idx, ScoreScratch &scratch, PairGeometry &pair) {
                 // Sampling inside ComputeHCost draws from the thread-local
                 // engine; reseed per pair so the cost does not depend on what
                 // this worker thread happened to process before.
@@ -229,27 +240,17 @@ namespace coacd
                 local_p1++;
 
                 double dist = MeshDist(cvxs[local_p1], cvxs[local_p2], scratch);
-                if (dist < threshold)
-                {
-                    Model combinedCH, combinedMesh;
-                    MergeCH(cvxs[local_p1], cvxs[local_p2], combinedCH, params);
-                    MergeMesh(partMeshs[local_p1], partMeshs[local_p2], combinedMesh);
-
-                    costMatrix[idx] = ComputeHCost(combinedMesh, combinedCH, scratch, params.rv_k, params.resolution);
-                }
-                else
-                {
-                    costMatrix[idx] = INF;
-                }
+                costMatrix[idx] = dist < threshold ? score_pair(local_p1, local_p2, scratch, pair) : INF;
             };
 
 #if defined(_OPENMP)
             #pragma omp parallel default(none) shared(bound, process_index)
             {
                 ScoreScratch scratch{};
+                PairGeometry pair;
                 #pragma omp for
                 for (int idx = 0; idx < bound; ++idx)
-                    process_index(idx, scratch);
+                    process_index(idx, scratch, pair);
             }
 #elif defined(WITH_STD_THREADS)
             // Fallback to standard library multi-threading when explicitly requested.
@@ -267,11 +268,12 @@ namespace coacd
             	threads.emplace_back([t, chunk_size, bound, &process_index, &exceptions]() {
                     try {
                         ScoreScratch scratch{};
+                        PairGeometry pair;
                         int start_idx = t * chunk_size;
                         int end_idx = std::min(start_idx + chunk_size, bound);
                         for (int idx = start_idx; idx < end_idx; ++idx)
                         {
-                            process_index(idx, scratch);
+                            process_index(idx, scratch, pair);
                         }
                     } catch (...) {
                         exceptions[t] = std::current_exception();
@@ -298,7 +300,7 @@ namespace coacd
             // Fallback to sequential execution when OpenMP and standard threads are disabled.
             for (int idx = 0; idx < bound; ++idx)
             {
-                process_index(idx, score_scratch);
+                process_index(idx, score_scratch, serial_pair);
             }
 #endif
 
@@ -361,8 +363,8 @@ namespace coacd
                 Model cch, cmesh;
                 MergeCH(cvxs[p1], cvxs[p2], cch, params);
                 MergeMesh(partMeshs[p1], partMeshs[p2], cmesh);
-                cvxs[p2] = cch;
-                partMeshs[p2] = cmesh;
+                cvxs[p2] = std::move(cch);
+                partMeshs[p2] = std::move(cmesh);
 
                 std::swap(cvxs[p1], cvxs[cvxs.size() - 1]);
                 cvxs.pop_back();
@@ -371,39 +373,21 @@ namespace coacd
 
                 costSize = costSize - 1;
 
-                // Calculate costs versus the new hull
+                // Calculate costs versus the new hull, keeping pair and matrix order.
+                auto new_cost = [&](size_t i) {
+                    if (!(MeshDist(cvxs[p2], cvxs[i], score_scratch) < threshold)) return INF;
+                    random_engine.seed(params.seed);
+                    return score_pair(p2, i, score_scratch, serial_pair);
+                };
                 size_t rowIdx = ((p2 - 1) * p2) >> 1;
-                for (size_t i = 0; (i < p2); ++i)
-                {
-                    double dist = MeshDist(cvxs[p2], cvxs[i], score_scratch);
-                    if (dist < threshold)
-                    {
-                        Model combinedCH, combinedMesh;
-                        MergeCH(cvxs[p2], cvxs[i], combinedCH, params);
-                        MergeMesh(partMeshs[p2], partMeshs[i], combinedMesh);
-                        random_engine.seed(params.seed); // per-pair, matching process_index
-                        costMatrix[rowIdx++] = ComputeHCost(combinedMesh, combinedCH, score_scratch, params.rv_k, params.resolution);
-                    }
-                    else
-                        costMatrix[rowIdx++] = INF;
-                }
+                for (size_t i = 0; i < p2; ++i)
+                    costMatrix[rowIdx++] = new_cost(i);
 
                 rowIdx += p2;
-                for (size_t i = p2 + 1; (i < costSize); ++i)
+                for (size_t i = p2 + 1; i < costSize; ++i)
                 {
-                    double dist = MeshDist(cvxs[p2], cvxs[i], score_scratch);
-                    if (dist < threshold)
-                    {
-                        Model combinedCH, combinedMesh;
-                        MergeCH(cvxs[p2], cvxs[i], combinedCH, params);
-                        MergeMesh(partMeshs[p2], partMeshs[i], combinedMesh);
-                        random_engine.seed(params.seed); // per-pair, matching process_index
-                        costMatrix[rowIdx] = ComputeHCost(combinedMesh, combinedCH, score_scratch, params.rv_k, params.resolution);
-                    }
-                    else
-                        costMatrix[rowIdx] = INF;
+                    costMatrix[rowIdx] = new_cost(i);
                     rowIdx += i;
-                    assert(rowIdx >= 0);
                 }
 
                 // Move the top column in to replace its space
