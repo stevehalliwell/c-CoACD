@@ -353,6 +353,26 @@ Baseline `d4b340e` (same tree as `c8c2f6a`) plus the identical benchmark and log
 
 All cold ranges disjoint. Prepared solves on torus/body/lid `2.56×/2.55×/2.25×`; warm scored-cut `2.13×/2.22×/1.88×`; ranges disjoint. Warm L-prism `1.58×`. Warm cube was slower in this bracket (`0.018 → 0.136 ms`) but did not separate in experiment 53. Do not generalize that sub-millisecond result. No direct final-output lookup measured. Raw local reports: `build/bench/perf/original-zig-fork-comparison/`.
 
+## 57 — Reuse a KNN witness during merge (prototype only)
+
+Inside each directed Hausdorff pass during serial merge, remember the last full query's center, nearest sample and tenth-neighbor distance. In exact arithmetic, displacement strictly below `(r10 - r1) / 2` keeps that nearest sample ahead of every sample outside the old ten. It need not stay *nearest*. Shrink the gap by a floating-point margin; decline tied endpoints and short result sets. Evaluate the witness face with the reference scorer. Skip only at `cmax >= 1e-14` and face distance `<= min(cmax, 10)` to preserve both early exit and nearest-sample fallback. On a miss, run the original search in its original order and refresh the anchor. Do not refresh on predicted hits in either replay or skip mode.
+
+Count-only replay, one cold run per fixture. Every predicted witness belonged to the actual ten; **zero predicted skips changed the running maximum** (bit-for-bit). These counts cover merge only, not partition scoring or pair-distance queries.
+
+| Fixture | Directed queries | Predicted skips | Share |
+|---|---:|---:|---:|
+| Repaired Menger | 9,333,276 | 1,223,559 | 13.11% |
+| Teapot body | 678,922 | 71,010 | 10.46% |
+| Repaired Voron | 44,803 | 1,060 | 2.37% |
+
+Menger original-mesh samples querying the merged hull: `1,205,050 / 7,044,367` skipped (`17.11%`). Reverse: `18,509 / 2,288,909` (`0.81%`). Only `18,033` of all merge queries actually raised `cmax`; the remainder are not automatically safe to skip.
+
+Timed the actual skip in a separate native `fast` build without replay counters, serial cold `ABBA BAAB` vs the experiment 55 cap-queue solver. Four samples per build. Menger median `23,023 → 22,648 ms` (`1.63%` lower); ranges `22,879–23,557` vs `22,404–22,777 ms`. Body `2,267 → 2,227 ms` and Voron `2,064 → 2,089 ms` with overlapping ranges. All 12 frozen fixtures exact with skips enabled. Standalone check: 10,000 KD queries including duplicates and translated coordinates, 8,820 certified members, no misses; also checked ties, short result sets, radius boundary, tiny `cmax`, NaN face distance and fallback cutoff. No warm or threaded speed claim.
+
+Keep as a benchmark prototype. Next test the original-mesh-to-hull direction alone, without bookkeeping on the low-hit reverse pass. Before enabling in the solver, justify the rounding margin against the actual KD traversal and validate per-worker lifetime and more numeric boundary cases. Four timing samples on one machine do not establish a general gain.
+
+Replay: in a disposable source copy containing `bench/probes/`, `git apply bench/probes/merge_knn_witness.patch`. Run serial native `fast` benchmark with `--cold-only --repeat 1` against frozen references. Stderr `merge_witness` fields: direction (`0` hull to mesh, `1` mesh to hull), queries, inside certificate radius, predicted skips, reference maximum updates, witness outside ten, predicted skips changing maximum, disabled anchors. For timing only, define `MERGE_WITNESS_SKIP` in the **staged** probe header and rebuild. `bench/probes/check_merge_knn_witness.cpp` is a standalone C++20 membership check. Raw local reports: `build/bench/perf/merge-knn-witness-57/`.
+
 ## Next checks
 
 - See [remaining experiments](perf-backlog.md). Reserve-and-commit prototype is detached and unvalidated; reconsider latency priorities before continuing it.
