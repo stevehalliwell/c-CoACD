@@ -19,7 +19,7 @@ Target: 100× where measurements support it. Measure cold solves, warm scored-cu
 - Smoke range: generated controls and 3,712–8,432-triangle teapot fixtures. Keep Spot, public repaired meshes, and anonymous private repaired meshes in separate cohorts. Reject non-manifold input before timing; record timeouts, capacity errors, and other failures separately.
 - [First profile](results.md): clipping, scoring, and convex-hull construction dominated cold solves. Warm path spent most time in finalization, chiefly Hausdorff scoring. Inspect counts and access patterns before picking new data layouts. No speedup expected or claimed from dead-code deletion alone.
 - Assumption: repeated queries usually change threshold and output caps, not geometry or search configuration. Check real usage before trading memory for more retained state.
-- Budget by mode. Repaired Voron baseline needs about `54 ms` cold for 100×, versus `107 ms` median standalone preparation with the same normalization and manifold check. Solver-only changes cannot meet that cold target if these costs stay unchanged. Prepared and warm targets exclude preparation, not finalization. Report improvements against their own baselines.
+- Budget by mode. Repaired Voron needs about `52 ms` cold for 100× against the accumulated-comparison baseline. Standalone preparation measured `52.44 ms` after the BVH and edge-table changes. Preparation alone consumes that budget on this fixture. Prepared and warm targets exclude preparation, not finalization.
 
 ## First verified slice
 
@@ -37,7 +37,7 @@ Private Workbench qualification and derivative checks stay local. See [private s
 
 Run holdout fixtures before keeping a candidate. See the [experiment log](perf-experiments.md) for changes, exact/equivalent results, sample timings, memory cost, and keep/revert decisions.
 
-First candidates: remove Hausdorff query buffer allocations, unused MCTS initial-mesh metrics and hulls, and an unused mesh copy in `Clip`. Merge selection also copies its cost vector before scanning it. Measure changes independently before changing data layout or adding SIMD.
+The accumulated single-thread checkpoint measured `2.36×–2.70×` cold on the torus, teapot parts, and public repaired fixtures. This is not the `100×` target. See [checkpoint timings](perf-experiments.md#43--accumulated-speedup-checkpoint) for warm and cold scopes. Refresh the work profile after the clip and hull changes before choosing another layout or SIMD trial.
 
 ## Reference
 

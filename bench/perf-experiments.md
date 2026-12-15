@@ -267,7 +267,21 @@ Cold BAAB from `35b52c5`: lid `909 → 853 ms`, body `2,626 → 2,429 ms`, Voron
 
 The combined score takes the maximum of volume and Hausdorff. Seed the Hausdorff search maximum with the volume score. Preserve sample draws and the nearest-sample fallback. All public fixtures exact; 22,528 differential checks include the fallback boundary and nonfinite floors. Warm ABBA: body `749 → 791 ms`, lid `190 → 194 ms`. Two samples per variant; no gain. Raw local reports: `build/bench/perf/hausdorff-volume-floor/`.
 
+## 43 — Accumulated speedup checkpoint
+
+ABBA, two samples per build, single-threaded native Zig `fast`. Compare `876b779` with the benchmark-only `--cold-only` switch against `cd8c15f`; both timed the same pinned inputs and settings. All 28 case reports exact. Every candidate sample faster than both unchanged samples for the comparisons below. Do not add isolated speedups.
+
+Cold medians, unchanged → checkpoint:
+
+- Body: `5,610 → 2,236 ms` (`2.51×`).
+- Lid: `1,801 → 748 ms` (`2.41×`).
+- Torus: `555 → 206 ms` (`2.70×`).
+- Repaired Voron: `5,156 → 2,072 ms` (`2.49×`).
+- Repaired Menger: `54,943 → 23,275 ms` (`2.36×`).
+
+Warm scored-cut medians: body `1,504 → 773 ms` (`1.95×`), lid `379 → 195 ms` (`1.94×`), torus `69.3 → 32.3 ms` (`2.15×`). Cold includes preparation. No final-output lookup measured. The `100×` cold target is not met. Raw local reports: `build/bench/perf/accumulated-speedup/`.
+
 ## Next checks
 
-- Measure accumulated speedup against the frozen pre-optimization executable.
 - Compare a fixed ten-neighbor result set against nanoflann's runtime-capacity result set.
+- Measure a flat cap edge table, then refresh the cold work profile on this checkpoint.
