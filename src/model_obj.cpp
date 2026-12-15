@@ -196,7 +196,7 @@ namespace coacd
         return false;
     }
 
-    void Model::ExtractPointSet(vector<vec3d> &samples, vector<int> &sample_tri_ids, unsigned int seed, size_t resolution, double base, bool flag, Plane plane)
+    void Model::ExtractPointSet(vector<vec3d> &samples, vector<int> &sample_tri_ids, size_t resolution)
     {
         if (resolution == 0)
             return;
@@ -206,17 +206,10 @@ namespace coacd
             aObj += Area(points[triangles[i][0]], points[triangles[i][1]], points[triangles[i][2]]);
         }
 
-        if (base != 0)
-            resolution = size_t(max(1000, int(resolution * (aObj / base))));
+        resolution = size_t(max(1000, int(resolution * aObj)));
 
         for (int i = 0; i < (int)triangles.size(); i++)
         {
-            if (flag && plane.Side(points[triangles[i][0]], 1e-3) == 0 &&
-                plane.Side(points[triangles[i][1]], 1e-3) == 0 &&
-                plane.Side(points[triangles[i][2]], 1e-3) == 0)
-            {
-                continue;
-            }
             double area = Area(points[triangles[i][0]], points[triangles[i][1]], points[triangles[i][2]]);
             int N;
             if ((size_t)triangles.size() > resolution && resolution)

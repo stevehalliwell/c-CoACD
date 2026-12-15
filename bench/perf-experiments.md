@@ -540,6 +540,12 @@ The sole `MergeConvexHulls` caller ignored maximum accepted cost. Removed that r
 
 Windows native install `12/12`, Debug and fast tests `18/18` each. All 12 frozen fixtures exact, installed headers identical, 14 DLL export names unchanged. CLI cube with decimation to six vertices and extrusion enabled: baseline and candidate OBJ bytes matched in hull and box modes (six and eight output vertices respectively). Reindexed 29 TUs: 1,036 symbols, 910 distinct direct-call edges. Net 56 fewer physical lines in `src/`. No third-party change or latency measurement.
 
+## 72 — Narrow internal sampling and score inputs
+
+Baseline `19e5a14`. Both `ExtractPointSet` calls passed base `1` and disabled face filtering. Removed the inactive filter and unit division, unused seed argument, and unused scoring epsilon and flag. Kept explicit RNG seeding in the solver and per-triangle random draws in the sampler. Kept area weighting, draw order and minimum resolution of 1,000 for nonzero requests.
+
+40 generated sampler comparisons matched ordered coordinates, face IDs and full final RNG state. Coverage includes empty input, zero resolution, fewer samples than faces, and meshes above the resolution floor. All 12 frozen fixtures exact. Native install `12/12`, fast and Debug tests `18/18` each, installed headers and 14 DLL export names unchanged. 29 indexed TUs, 1,036 symbols and 908 direct edges. No timing claim.
+
 ## Next checks
 
 - See [remaining experiments](perf-backlog.md). Reserve-and-commit prototype is detached and unvalidated; reconsider latency priorities before continuing it.

@@ -235,7 +235,7 @@ namespace coacd
                     MergeCH(cvxs[local_p1], cvxs[local_p2], combinedCH, params);
                     MergeMesh(partMeshs[local_p1], partMeshs[local_p2], combinedMesh);
 
-                    costMatrix[idx] = ComputeHCost(combinedMesh, combinedCH, scratch, params.rv_k, params.resolution, params.seed);
+                    costMatrix[idx] = ComputeHCost(combinedMesh, combinedCH, scratch, params.rv_k, params.resolution);
                 }
                 else
                 {
@@ -382,7 +382,7 @@ namespace coacd
                         MergeCH(cvxs[p2], cvxs[i], combinedCH, params);
                         MergeMesh(partMeshs[p2], partMeshs[i], combinedMesh);
                         random_engine.seed(params.seed); // per-pair, matching process_index
-                        costMatrix[rowIdx++] = ComputeHCost(combinedMesh, combinedCH, score_scratch, params.rv_k, params.resolution, params.seed);
+                        costMatrix[rowIdx++] = ComputeHCost(combinedMesh, combinedCH, score_scratch, params.rv_k, params.resolution);
                     }
                     else
                         costMatrix[rowIdx++] = INF;
@@ -398,7 +398,7 @@ namespace coacd
                         MergeCH(cvxs[p2], cvxs[i], combinedCH, params);
                         MergeMesh(partMeshs[p2], partMeshs[i], combinedMesh);
                         random_engine.seed(params.seed); // per-pair, matching process_index
-                        costMatrix[rowIdx] = ComputeHCost(combinedMesh, combinedCH, score_scratch, params.rv_k, params.resolution, params.seed);
+                        costMatrix[rowIdx] = ComputeHCost(combinedMesh, combinedCH, score_scratch, params.rv_k, params.resolution);
                     }
                     else
                         costMatrix[rowIdx] = INF;
@@ -555,7 +555,7 @@ namespace coacd
                 else
                 {
                     pmesh.ComputeAPX(pCH, params.apx_mode);
-                    h = ComputeHCost(pmesh, pCH, workspace.scoring, params.rv_k, params.resolution, params.seed, 0.0001, false);
+                    h = ComputeHCost(pmesh, pCH, workspace.scoring, params.rv_k, params.resolution);
                     if (cut && std::isfinite(h))
                     {
                         cut->state = CachedCut::Scored;
@@ -591,7 +591,7 @@ namespace coacd
                         {
                             // An unvisited cut must begin with the same RNG state as a cold search.
                             pmesh.ComputeAPX(pCH, params.apx_mode);
-                            ComputeHCost(pmesh, pCH, workspace.scoring, params.rv_k, params.resolution, params.seed, 0.0001, false);
+                            ComputeHCost(pmesh, pCH, workspace.scoring, params.rv_k, params.resolution);
                             known_score = false;
                         }
                         split = FindMctsCut(pmesh, params, bestplane, scratch, workspace.mcts);

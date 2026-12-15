@@ -6,7 +6,7 @@ namespace coacd
 
   constexpr double Pi = 3.14159265;
 
-  double ComputeRv(Model &tmesh1, Model &tmesh2, double k, double epsilon)
+  double ComputeRv(Model &tmesh1, Model &tmesh2, double k)
   {
     double v1, v2;
     v1 = MeshVolume(tmesh1);
@@ -17,7 +17,7 @@ namespace coacd
     return d;
   }
 
-  static double ComputeHb(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, unsigned int resolution, unsigned int seed)
+  static double ComputeHb(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, unsigned int resolution)
   {
     auto &first = scratch.first;
     auto &second = scratch.second;
@@ -26,16 +26,16 @@ namespace coacd
     first.faces.clear();
     second.points.clear();
     second.faces.clear();
-    tmesh1.ExtractPointSet(first.points, first.faces, seed, resolution, 1);
-    tmesh2.ExtractPointSet(second.points, second.faces, seed, resolution, 1);
+    tmesh1.ExtractPointSet(first.points, first.faces, resolution);
+    tmesh2.ExtractPointSet(second.points, second.faces, resolution);
     if (!((int)first.points.size() > 0 && (int)second.points.size() > 0))
       return INF;
     return face_hausdorff_distance(tmesh1, tmesh2, scratch);
   }
-  double ComputeHCost(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, double k, unsigned int resolution, unsigned int seed, double epsilon, bool)
+  double ComputeHCost(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, double k, unsigned int resolution)
   {
-    double h1 = ComputeRv(tmesh1, tmesh2, k, epsilon);
-    double h2 = ComputeHb(tmesh1, tmesh2, scratch, resolution, seed);
+    double h1 = ComputeRv(tmesh1, tmesh2, k);
+    double h2 = ComputeHb(tmesh1, tmesh2, scratch, resolution);
 
     return max(h1, h2);
   }

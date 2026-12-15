@@ -36,10 +36,10 @@ int main()
         ScoreScratch fresh{};
         const unsigned resolution = i % 13 == 0 ? 0 : (i == 9 ? 12000 : 900 + i * 19);
         random_engine.seed(i);
-        const double reference = ComputeHCost(a, b, fresh, 0.3, resolution, i);
+        const double reference = ComputeHCost(a, b, fresh, 0.3, resolution);
         const auto end_state = random_engine;
         random_engine.seed(i);
-        const double candidate = ComputeHCost(a, b, reuse, 0.3, resolution, i);
+        const double candidate = ComputeHCost(a, b, reuse, 0.3, resolution);
         if (!Exact(candidate, reference) || random_engine != end_state)
         {
             std::fprintf(stderr, "score or RNG mismatch at case %u\n", i);

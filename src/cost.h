@@ -52,7 +52,7 @@ namespace coacd
         } indices;
     };
 
-    double ComputeRv(Model &tmesh1, Model &tmesh2, double k, double epsilon = 0.0001);
-    double ComputeHCost(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, double k, unsigned int resolution, unsigned int seed = 1235, double epsilon = 0.0001, bool flag = false);
+    double ComputeRv(Model &tmesh1, Model &tmesh2, double k);
+    double ComputeHCost(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, double k, unsigned int resolution);
     double MeshDist(const Model &ch1, const Model &ch2, ScoreScratch &scratch);
 }
