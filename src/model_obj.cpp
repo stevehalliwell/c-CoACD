@@ -11,13 +11,6 @@ using namespace nanoflann;
 namespace coacd
 {
 
-    Model::Model()
-    {
-        barycenter[0] = 0.0;
-        barycenter[1] = 0.0;
-        barycenter[2] = 0.0;
-    }
-
     void Model::ComputeAPX(Model &convex, string apx_mode, bool if_vch)
     {
         // clean convex points and triangles

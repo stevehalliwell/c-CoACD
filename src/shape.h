@@ -61,9 +61,9 @@ namespace coacd
     class Plane
     {
     public:
-        double a, b, c, d;
-        bool pFlag;       // whether three point form exists
-        vec3d p0, p1, p2; // three point form
+        double a{}, b{}, c{}, d{};
+        bool pFlag = false;       // whether three point form exists
+        vec3d p0{}, p1{}, p2{}; // three point form
         short CutSide(vec3d p0, vec3d p1, vec3d p2, Plane plane);
         short Side(vec3d p, double eps = 1e-6);
         bool IntersectSegment(vec3d p1, vec3d p2, vec3d &pi, double eps = 1e-6);

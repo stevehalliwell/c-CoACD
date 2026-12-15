@@ -58,16 +58,15 @@ namespace coacd
     class Model
     {
     public:
-        double bbox[6];
+        double bbox[6]{};
         // double m_len, g_len;
         // double m_Xmid, m_Ymid, m_Zmid;
-        double barycenter[3];
-        array<array<double, 3>, 3> m_rot;
+        double barycenter[3]{};
+        array<array<double, 3>, 3> m_rot{};
 
         vector<vec3d> points;
         vector<vec3i> triangles;
 
-        Model();
         bool LoadOBJ(const string &fileName);
         bool Load(vector<vec3d> vertices, vector<vec3i> face_indices);
         void SaveOBJ(const string &fileName);

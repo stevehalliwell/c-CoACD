@@ -159,6 +159,12 @@ Differential check: bit-identical against the original across 100,000 sequential
 
 Warm medians in ms, unchanged/candidate/replay: body `1,202 / 1,148 / 1,208`, lid `307 / 286 / 298`. All candidate warm samples beat both unchanged brackets on these two fixtures. Cold ranges overlap. Raw local reports: `build/bench/perf/sobol-random-access/`.
 
+## 23 — Flat MCTS workspace
+
+One aggregate per worker. Reset part and node cursors per search, and rewind rollout-only parts after each rollout. States carry ordered part indices, costs, and move cursors, not mesh copies. Store split meshes once. Reuse trial meshes, hull outputs, and path buffers. No separate node or state `new`/`delete`. Vectors still grow if backing runs out. `FindMctsCut` writes the plane through the caller's reference.
+
+Exact on tuning, Spot, and both public and all four anonymous repaired derivatives (cold-only replay for derivatives except the full Voron check). Static/shared C99 passed. Cold medians in ms, unchanged/candidate/replay: lid `1,306 / 1,215 / 1,458`, body `3,934 / 3,676 / 4,140`. Lid ranges disjoint, body ranges overlap. No warm claim. Raw local reports: `build/bench/perf/mcts-flat-workspace/`.
+
 ## Next allocation checks
 
 - Measure CDT and hull workspace separately. Keep cached state and returned hulls outside reusable scratch.

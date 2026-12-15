@@ -5,246 +5,7 @@
 
 namespace coacd
 {
-    Part::Part(Params _params, Model mesh)
-    {
-        params = _params;
-        current_mesh = mesh;
-        next_choice = 0;
-        ComputeAxesAlignedClippingPlanes(mesh, params.mcts_nodes, available_moves, params.cut_axes, true);
-    }
-    Part Part::operator=(const Part &_part)
-    {
-        params = _part.params;
-        current_mesh = _part.current_mesh;
-        next_choice = _part.next_choice;
-        available_moves = _part.available_moves;
-
-        return (*this);
-    }
-    Plane Part::get_one_move()
-    {
-        return available_moves[next_choice++];
-    }
-
-    State::State()
-    {
-        current_cost = 0;
-        current_score = INF;
-        current_round = 0;
-        worst_part_idx = 0;
-    }
-    State::State(Params _params)
-    {
-        params = _params;
-        terminal_threshold = params.threshold;
-        current_cost = 0;
-        current_score = INF;
-        current_round = 0;
-        worst_part_idx = 0;
-    }
-    State::State(Params _params, Model &_initial_part)
-    {
-        params = _params;
-        terminal_threshold = params.threshold;
-        current_score = INF;
-        current_round = 0;
-        worst_part_idx = 0;
-        Part p(params, _initial_part);
-        current_costs.push_back(INF); // costs for every part
-        current_parts.push_back(p);
-        current_cost = 0; // accumulated score
-    }
-    State::State(Params _params, vector<double> &_current_costs, vector<Part> &_current_parts)
-    {
-        params = _params;
-        terminal_threshold = params.threshold;
-        current_score = INF;
-        current_round = 0;
-        current_costs = _current_costs;
-        current_parts = _current_parts;
-        worst_part_idx = 0;
-        current_cost = 0;
-    }
-    State State::operator=(const State &_state)
-    {
-        params = _state.params;
-        terminal_threshold = _state.terminal_threshold;
-        current_value = _state.current_value;
-        current_cost = _state.current_cost;
-        current_score = _state.current_score;
-        current_round = _state.current_round;
-        current_costs = _state.current_costs;
-        current_parts = _state.current_parts;
-        worst_part_idx = _state.worst_part_idx;
-
-        return (*this);
-    }
-
-    void State::set_current_value(pair<Plane, int> value)
-    {
-        current_value = value;
-    }
-    pair<Plane, int> State::get_current_value()
-    {
-        return current_value;
-    }
-    bool State::is_terminal()
-    {
-        if (current_round >= params.mcts_max_depth || (int)current_parts[worst_part_idx].available_moves.size() == 0)
-            return true;
-        return false;
-    }
-    double State::compute_reward()
-    {
-        current_score = 0;
-        for (int i = 0; i < (int)current_costs.size(); ++i)
-        {
-            if (current_costs[i] > current_score)
-            {
-                current_score = current_costs[i];
-                worst_part_idx = i;
-            }
-        }
-        return current_score;
-    }
-    Plane State::one_move(int worst_part_idx)
-    {
-        return current_parts[worst_part_idx].get_one_move();
-    }
-    State State::get_next_state_with_random_choice(ClipScratch &scratch)
-    {
-        // choose the mesh with highest score and pick one available move
-        Plane cutting_plane = one_move(worst_part_idx);
-        Model pos, neg, posCH, negCH;
-        double cut_area;
-        bool flag = Clip(current_parts[worst_part_idx].current_mesh, pos, neg, cutting_plane, cut_area, scratch);
-        if (!flag)
-        {
-            State next_state(params, current_costs, current_parts);
-            next_state.current_cost = INF;
-            next_state.current_round = params.mcts_max_depth;
-
-            return next_state;
-        }
-        else
-        {
-            vector<double> _current_costs;
-            vector<Part> _current_parts;
-            for (int i = 0; i < (int)current_parts.size(); i++)
-            {
-                if (i != worst_part_idx)
-                {
-                    _current_costs.push_back(current_costs[i]);
-                    _current_parts.push_back(current_parts[i]);
-                }
-            }
-            pos.ComputeAPX(posCH);
-            neg.ComputeAPX(negCH);
-            double cost_pos = ComputeRv(pos, posCH, params.rv_k);
-            double cost_neg = ComputeRv(neg, negCH, params.rv_k);
-            Part part_pos(params, pos);
-            Part part_neg(params, neg);
-            _current_parts.push_back(part_pos);
-            _current_parts.push_back(part_neg);
-            _current_costs.push_back(cost_pos);
-            _current_costs.push_back(cost_neg);
-
-            State next_state(params, _current_costs, _current_parts);
-            _current_costs.clear();
-            _current_parts.clear();
-
-            next_state.current_value = make_pair(cutting_plane, worst_part_idx);
-            double single_reward = next_state.compute_reward();
-            next_state.current_cost = current_cost + single_reward;
-            next_state.current_round = current_round + 1;
-
-            return next_state;
-        }
-    }
-
-    Node::Node(Params _params)
-    {
-        params = _params;
-        parent = NULL;
-        visit_times = 0;
-        quality_value = INF;
-        // quality_value = 0;
-        state = NULL;
-    }
-    Node::~Node()
-    {
-        if (state != NULL)
-            delete state;
-    }
-    Node Node::operator=(const Node &_node)
-    {
-        params = _node.params;
-        children = _node.children;
-        visit_times = _node.visit_times;
-        quality_value = _node.quality_value;
-        state = _node.state;
-        parent = _node.parent;
-
-        return (*this);
-    }
-    void Node::set_state(State _state)
-    {
-        state = new State(params);
-        *state = _state;
-    }
-    State *Node::get_state()
-    {
-        return state;
-    }
-    void Node::set_parent(Node *_parent)
-    {
-        parent = _parent;
-    }
-    Node *Node::get_parent()
-    {
-        return parent;
-    }
-    vector<Node *> Node::get_children()
-    {
-        return children;
-    }
-    double Node::get_visit_times()
-    {
-        return visit_times;
-    }
-    void Node::set_visit_times(double _visit_times)
-    {
-        visit_times = _visit_times;
-    }
-    void Node::visit_times_add_one()
-    {
-        visit_times += 1;
-    }
-    void Node::set_quality_value(double _quality_value)
-    {
-        quality_value = _quality_value;
-    }
-    double Node::get_quality_value()
-    {
-        return quality_value;
-    }
-    void Node::quality_value_add_n(double n)
-    {
-        quality_value = min(quality_value, n);
-    }
-    bool Node::is_all_expand()
-    {
-        State *_state = get_state();
-        int current_max_expand_nodes = (int)_state->current_parts[_state->worst_part_idx].available_moves.size();
-        return (int)children.size() == current_max_expand_nodes;
-    }
-    void Node::add_child(Node *sub_node)
-    {
-        sub_node->set_parent(this);
-        children.push_back(sub_node);
-    }
-
-    bool clip_by_path(Model &m, double &final_cost, Params &params, Plane &first_plane, vector<Plane> &best_path, ClipScratch &scratch)
+    static bool clip_by_path(Model &m, double &final_cost, Params &params, Plane &first_plane, vector<Plane> &best_path, ClipScratch &scratch)
     {
         int worst_idx = 0;
         vector<double> scores;
@@ -326,8 +87,8 @@ namespace coacd
         return true;
     }
 
-    bool TernaryMCTS(Model &m, Params &params, Plane &bestplane, vector<Plane> &best_path, double best_cost,
-                     ClipScratch &scratch, bool mode, double epsilon)
+    static bool TernaryMCTS(Model &m, Params &params, Plane &bestplane, vector<Plane> &best_path, double best_cost,
+                     ClipScratch &scratch, bool mode = true, double epsilon = 0.0001)
     {
         double *bbox = m.GetBBox();
         double interval;
@@ -520,7 +281,7 @@ namespace coacd
         return true;
     }
 
-    void ComputeAxesAlignedClippingPlanes(Model &m, int mcts_nodes, vector<Plane> &planes, unsigned cut_axes, bool shuffle)
+    static void ComputeAxesAlignedClippingPlanes(Model &m, int mcts_nodes, vector<Plane> &planes, unsigned cut_axes, bool shuffle = false)
     {
         const double *bbox = m.GetBBox();
         const CutAxis axes[] = {CutX, CutY, CutZ};
@@ -542,202 +303,261 @@ namespace coacd
         }
     }
 
-    struct RolloutSplit
+    static std::size_t ReserveParts(MctsWorkspace &workspace, std::size_t count)
     {
-        Plane plane;
-        Model pos, neg;
-        double cost_pos, cost_neg;
-    };
+        const std::size_t start = workspace.parts_used;
+        if (count > workspace.parts.max_size() - start)
+            throw std::length_error("Too many MCTS parts");
+        workspace.parts_used += count;
+        if (workspace.parts.size() < workspace.parts_used)
+            workspace.parts.resize(workspace.parts_used);
+        for (std::size_t i = start; i < workspace.parts_used; ++i)
+            workspace.parts[i].mesh.Clear();
+        return start;
+    }
 
-    static bool FindRolloutSplit(const Model &mesh, const Params &params, vector<Plane> &planes, RolloutSplit &best, ClipScratch &scratch)
+    static void InitPart(SearchPart &part, const Params &params)
+    {
+        part.moves.clear();
+        ComputeAxesAlignedClippingPlanes(part.mesh, params.mcts_nodes, part.moves, params.cut_axes, true);
+    }
+
+    static std::size_t AddNode(MctsWorkspace &workspace, std::size_t parent)
+    {
+        const std::size_t i = workspace.nodes_used++;
+        if (i == workspace.nodes.size())
+            workspace.nodes.emplace_back();
+        auto &node = workspace.nodes[i];
+        node.state.parts.clear();
+        node.state.plane = Plane{};
+        node.state.worst = 0;
+        node.state.depth = 0;
+        node.state.cost = 0;
+        node.parent = parent;
+        node.first_child = node.last_child = node.next_sibling = NoSearchNode;
+        node.child_count = 0;
+        node.visits = 0;
+        node.quality = INF;
+        if (parent != NoSearchNode)
+        {
+            auto &p = workspace.nodes[parent];
+            if (p.last_child == NoSearchNode)
+                p.first_child = i;
+            else
+                workspace.nodes[p.last_child].next_sibling = i;
+            p.last_child = i;
+            ++p.child_count;
+        }
+        return i;
+    }
+
+    static double WorstCost(SearchState &state)
+    {
+        double cost = 0;
+        for (std::size_t i = 0; i < state.parts.size(); ++i)
+            if (state.parts[i].cost > cost)
+            {
+                cost = state.parts[i].cost;
+                state.worst = i;
+            }
+        return cost;
+    }
+
+    static bool Terminal(const MctsWorkspace &workspace, const SearchState &state, const Params &params)
+    {
+        return state.depth >= params.mcts_max_depth || workspace.parts[state.parts[state.worst].part].moves.empty();
+    }
+
+    static void ScorePair(Model &pos, Model &neg, const Params &params, MctsWorkspace &workspace,
+                          double &cost_pos, double &cost_neg)
+    {
+        pos.ComputeAPX(workspace.hull_pos);
+        neg.ComputeAPX(workspace.hull_neg);
+        cost_pos = ComputeRv(pos, workspace.hull_pos, params.rv_k);
+        cost_neg = ComputeRv(neg, workspace.hull_neg, params.rv_k);
+    }
+
+    static std::size_t Expand(MctsWorkspace &workspace, std::size_t parent, const Params &params, ClipScratch &clip)
+    {
+        const auto child = AddNode(workspace, parent);
+        auto &source = workspace.nodes[parent].state;
+        auto &target = workspace.nodes[child].state;
+        auto &selected = source.parts[source.worst];
+        Plane plane = workspace.parts[selected.part].moves[selected.next_move++];
+        const auto first = ReserveParts(workspace, 2);
+        auto &pos = workspace.parts[first];
+        auto &neg = workspace.parts[first + 1];
+        double cut_area;
+        if (!Clip(workspace.parts[selected.part].mesh, pos.mesh, neg.mesh, plane, cut_area, clip))
+        {
+            workspace.parts_used = first;
+            target.parts = source.parts;
+            target.depth = params.mcts_max_depth;
+            target.cost = INF;
+            return child;
+        }
+
+        double cost_pos, cost_neg;
+        ScorePair(pos.mesh, neg.mesh, params, workspace, cost_pos, cost_neg);
+        InitPart(pos, params);
+        InitPart(neg, params);
+        for (std::size_t i = 0; i < source.parts.size(); ++i)
+            if (i != source.worst)
+                target.parts.push_back(source.parts[i]);
+        target.parts.push_back({first, 0, cost_pos});
+        target.parts.push_back({first + 1, 0, cost_neg});
+        target.plane = plane;
+        target.cost = source.cost + WorstCost(target);
+        target.depth = source.depth + 1;
+        return child;
+    }
+
+    static std::size_t BestChild(const MctsWorkspace &workspace, std::size_t parent, bool explore, double initial_cost)
+    {
+        const auto &node = workspace.nodes[parent];
+        std::size_t best = NoSearchNode;
+        double best_score = INF;
+        for (std::size_t i = node.first_child; i != NoSearchNode; i = workspace.nodes[i].next_sibling)
+        {
+            const auto &child = workspace.nodes[i];
+            const double C = explore ? initial_cost / sqrt(2.0) : 0.0;
+            const double left = child.quality;
+            const double right = 2.0 * log(static_cast<double>(node.visits)) / child.visits;
+            const double score = left - C * sqrt(right);
+            if (score < best_score)
+            {
+                best_score = score;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    static std::size_t Select(MctsWorkspace &workspace, const Params &params, double initial_cost, ClipScratch &clip)
+    {
+        std::size_t i = 0;
+        while (!Terminal(workspace, workspace.nodes[i].state, params))
+        {
+            const auto &node = workspace.nodes[i];
+            const auto part = node.state.parts[node.state.worst].part;
+            if (node.child_count != workspace.parts[part].moves.size())
+                return Expand(workspace, i, params, clip);
+            i = BestChild(workspace, i, true, initial_cost);
+            if (i == NoSearchNode)
+                throw runtime_error("Wrong MCTS clip proposal!");
+        }
+        return i;
+    }
+
+    static bool RolloutSplit(MctsWorkspace &workspace, const Model &mesh, SearchPart &pos, SearchPart &neg,
+                             const Params &params, Plane &cut, double &best_pos, double &best_neg, ClipScratch &clip)
     {
         double best_cost = INF;
-        for (auto &plane : planes)
+        for (auto &plane : workspace.planes)
         {
-            Model pos, neg, posCH, negCH;
             double cut_area;
-            if (!Clip(mesh, pos, neg, plane, cut_area, scratch) || pos.points.empty() || neg.points.empty())
+            workspace.trial_pos.Clear();
+            workspace.trial_neg.Clear();
+            if (!Clip(mesh, workspace.trial_pos, workspace.trial_neg, plane, cut_area, clip) ||
+                workspace.trial_pos.points.empty() || workspace.trial_neg.points.empty())
                 continue;
-
-            pos.ComputeAPX(posCH);
-            neg.ComputeAPX(negCH);
-            const double cost_pos = ComputeRv(pos, posCH, params.rv_k);
-            const double cost_neg = ComputeRv(neg, negCH, params.rv_k);
+            double cost_pos, cost_neg;
+            ScorePair(workspace.trial_pos, workspace.trial_neg, params, workspace, cost_pos, cost_neg);
             const double cost = max(cost_pos, cost_neg);
             if (cost < best_cost)
             {
                 best_cost = cost;
-                best = {plane, std::move(pos), std::move(neg), cost_pos, cost_neg};
+                cut = plane;
+                best_pos = cost_pos;
+                best_neg = cost_neg;
+                std::swap(pos.mesh, workspace.trial_pos);
+                std::swap(neg.mesh, workspace.trial_neg);
             }
         }
         return best_cost < INF;
     }
 
-    Node *tree_policy(Node *node, double initial_cost, bool &flag, ClipScratch &scratch)
+    static double Rollout(MctsWorkspace &workspace, const SearchState &from, const Params &params, ClipScratch &clip)
     {
-        while (node->get_state()->is_terminal() == false)
+        const std::size_t mark = workspace.parts_used;
+        auto &state = workspace.rollout;
+        state.parts = from.parts;
+        state.depth = from.depth;
+        state.cost = from.cost;
+        state.worst = from.worst;
+        while (!Terminal(workspace, state, params))
         {
-            if (node->is_all_expand())
-            {
-                node = best_child(node, true, initial_cost);
-            }
-            else
-            {
-                Node *sub_node = expand(node, scratch);
-                return sub_node;
-            }
-        }
-
-        return node;
-    }
-
-    double default_policy(Node *node, Params &params, vector<Plane> &current_path, ClipScratch &scratch) // evaluate the quality until the mesh is all cut MAX_ROUND times
-    {
-        State *original_state = node->get_state();
-        State current_state = *original_state;
-        double current_state_reward;
-        original_state->worst_part_idx = current_state.worst_part_idx;
-
-        while (current_state.is_terminal() == false)
-        {
-            vector<Plane> planes;
-            Model &mesh = current_state.current_parts[current_state.worst_part_idx].current_mesh;
-            ComputeAxesAlignedClippingPlanes(mesh, MCTS_RANDOM_CUT, planes, params.cut_axes);
-            if (planes.empty())
+            const auto part = state.parts[state.worst].part;
+            workspace.planes.clear();
+            ComputeAxesAlignedClippingPlanes(workspace.parts[part].mesh, 1, workspace.planes, params.cut_axes);
+            if (workspace.planes.empty())
                 break;
-
-            RolloutSplit split;
-            if (!FindRolloutSplit(mesh, params, planes, split, scratch))
+            const auto first = ReserveParts(workspace, 2);
+            auto &pos = workspace.parts[first];
+            auto &neg = workspace.parts[first + 1];
+            Plane plane{};
+            double cost_pos, cost_neg;
+            if (!RolloutSplit(workspace, workspace.parts[part].mesh, pos, neg, params, plane, cost_pos, cost_neg, clip))
                 throw runtime_error("Wrong MCTS clip proposal!");
-            current_path.push_back(split.plane);
-            vector<double> _current_costs;
-            vector<Part> _current_parts;
-            for (int i = 0; i < (int)current_state.current_parts.size(); i++)
-            {
-                if (i != current_state.worst_part_idx)
-                {
-                    _current_costs.push_back(current_state.current_costs[i]);
-                    _current_parts.push_back(current_state.current_parts[i]);
-                }
-            }
-            Part part_pos(params, split.pos);
-            Part part_neg(params, split.neg);
-            _current_parts.push_back(part_pos);
-            _current_parts.push_back(part_neg);
-            _current_costs.push_back(split.cost_pos);
-            _current_costs.push_back(split.cost_neg);
-
-            current_state.current_costs = _current_costs;
-            current_state.current_parts = _current_parts;
-
-            _current_costs.clear();
-            _current_parts.clear();
-
-            current_state_reward = current_state.compute_reward();
-            current_state.current_cost += current_state_reward;
-
-            current_state.current_round = current_state.current_round + 1;
+            workspace.path.push_back(plane);
+            state.parts.erase(state.parts.begin() + state.worst);
+            InitPart(pos, params);
+            InitPart(neg, params);
+            state.parts.push_back({first, 0, cost_pos});
+            state.parts.push_back({first + 1, 0, cost_neg});
+            state.cost += WorstCost(state);
+            ++state.depth;
         }
-
-        return current_state.current_cost / params.mcts_max_depth; // mean
+        workspace.parts_used = mark;
+        return state.cost / params.mcts_max_depth;
     }
 
-    Node *expand(Node *node, ClipScratch &scratch)
+    static void Backup(MctsWorkspace &workspace, std::size_t at, double reward)
     {
-        State new_state = node->get_state()->get_next_state_with_random_choice(scratch);
-
-        Node *sub_node = new Node(node->params);
-        sub_node->set_state(new_state);
-        node->add_child(sub_node);
-
-        return sub_node;
+        auto &path = workspace.backtrack;
+        path.assign(workspace.path.rbegin(), workspace.path.rend());
+        while (at != NoSearchNode)
+        {
+            auto &node = workspace.nodes[at];
+            if (node.state.depth == 0 && node.quality > reward)
+                workspace.best_path = path;
+            path.push_back(node.state.plane);
+            ++node.visits;
+            node.quality = min(node.quality, reward);
+            at = node.parent;
+        }
     }
 
-    Node *best_child(Node *node, bool is_exploration, double initial_cost)
+    bool FindMctsCut(Model &mesh, Params &params, Plane &cut, ClipScratch &clip, MctsWorkspace &workspace)
     {
-        double best_score = INF;
-        Node *best_sub_node = NULL;
-
-        vector<Node *> children = node->get_children();
-        for (int i = 0; i < (int)children.size(); i++)
+        // Reserve for ordinary profiles; indices remain valid if a larger budget grows the arrays.
+        const std::size_t visits = static_cast<std::size_t>(std::clamp(params.mcts_iteration, 0, 255));
+        const std::size_t depth = static_cast<std::size_t>(std::clamp(params.mcts_max_depth, 0, 8));
+        workspace.nodes.reserve(visits + 1);
+        workspace.parts.reserve(1 + 2 * (visits + depth));
+        workspace.nodes_used = 0;
+        workspace.parts_used = 0;
+        workspace.best_path.clear();
+        const auto root = AddNode(workspace, NoSearchNode);
+        const auto initial = ReserveParts(workspace, 1);
+        auto &part = workspace.parts[initial];
+        part.mesh = mesh;
+        InitPart(part, params);
+        workspace.nodes[root].state.parts.push_back({initial, 0, INF});
+        part.mesh.ComputeAPX(workspace.hull_pos);
+        const double cost = ComputeRv(part.mesh, workspace.hull_pos, params.rv_k) / params.mcts_max_depth;
+        for (int i = 0; i < params.mcts_iteration; ++i)
         {
-            double C;
-            Node *sub_node = children[i];
-            if (is_exploration)
-                C = initial_cost / sqrt(2.0);
-            else
-                C = 0.0;
-
-            double left = sub_node->get_quality_value();
-            double right = 2.0 * log(node->get_visit_times()) / sub_node->get_visit_times();
-            double score = left - C * sqrt(right);
-
-            if (score < best_score)
-            {
-                best_sub_node = sub_node;
-                best_score = score;
-            }
+            workspace.path.clear();
+            const auto node = Select(workspace, params, cost, clip);
+            const double reward = Rollout(workspace, workspace.nodes[node].state, params, clip);
+            Backup(workspace, node, reward);
         }
-
-        return best_sub_node;
-    }
-
-    void backup(Node *node, double reward, vector<Plane> &current_path, vector<Plane> &best_path)
-    {
-        vector<Plane> tmp_path;
-        int N = (int)current_path.size();
-        for (int i = 0; i < N; i++)
-            tmp_path.push_back(current_path[N - 1 - i]);
-
-        while (node != NULL)
-        {
-            if (node->get_state()->current_round == 0 && node->quality_value > reward)
-                best_path = tmp_path;
-            tmp_path.push_back(node->get_state()->current_value.first);
-
-            node->visit_times_add_one();
-            node->quality_value_add_n(reward);
-            node = node->parent;
-        }
-
-        tmp_path.clear();
-    }
-
-    void free_tree(Node *root, int idx)
-    {
-        if (root->get_children().size() == 0)
-        {
-            delete root;
-            return;
-        }
-
-        vector<Node *> children = root->get_children();
-        while (idx < (int)children.size())
-        {
-            free_tree(children[idx++], 0);
-        }
-        delete root;
-        return;
-    }
-
-    Node *MonteCarloTreeSearch(Params &params, Node *node, vector<Plane> &best_path, ClipScratch &scratch)
-    {
-        int computation_budget = params.mcts_iteration;
-        Model initial_mesh = node->get_state()->current_parts[0].current_mesh, initial_ch;
-        initial_mesh.ComputeAPX(initial_ch);
-        double cost = ComputeRv(initial_mesh, initial_ch, params.rv_k) / params.mcts_max_depth;
-        vector<Plane> current_path;
-
-        for (int i = 0; i < computation_budget; i++)
-        {
-            current_path.clear();
-            bool flag = false;
-            Node *expand_node = tree_policy(node, cost, flag, scratch);
-            double reward = default_policy(expand_node, params, current_path, scratch);
-            backup(expand_node, reward, current_path, best_path);
-        }
-        Node *best_next_node = best_child(node, false);
-
-        return best_next_node;
+        const auto best = BestChild(workspace, root, false, 0.1);
+        if (best == NoSearchNode)
+            return false;
+        cut = workspace.nodes[best].state.plane;
+        TernaryMCTS(mesh, params, cut, workspace.best_path, workspace.nodes[best].quality, clip);
+        return true;
     }
 }
