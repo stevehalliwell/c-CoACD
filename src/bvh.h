@@ -50,12 +50,14 @@ namespace coacd
         vector<vec3d> centroids;
         int rootNodeIdx, nodesUsed;
 
-        BVH(const Model _model);
+        explicit BVH(const Model &input);
         void BuildBVH();
         void UpdateNodeBounds(int nodeIdx);
         void Subdivide(int nodeIdx);
 
-        bool IntersectAABB(vec3i triangleIdx, const vec3d &aabbMin, const vec3d &aabbMax);
-        bool IntersectBVH(vec3i triangleIdx, const int nodeIdx);
+        bool IntersectBVH(const vec3i &triangle);
+
+    private:
+        bool IntersectNode(const vec3i &triangle, int nodeIdx, const vec3d &queryMin, const vec3d &queryMax);
     };
 }

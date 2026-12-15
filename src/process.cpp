@@ -82,7 +82,7 @@ namespace coacd
         BVH bvhTree(input);
         for (int i = 0; i < (int)input.triangles.size(); i++)
         {
-            bool is_intersect = bvhTree.IntersectBVH(input.triangles[i], 0);
+            bool is_intersect = bvhTree.IntersectBVH(input.triangles[i]);
             if (is_intersect)
             {
                 logger::info("\tTriangle self-intersection");

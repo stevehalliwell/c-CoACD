@@ -3,9 +3,8 @@
 
 namespace coacd
 {
-    BVH::BVH(const Model _model)
+    BVH::BVH(const Model &input) : model(input)
     {
-        this->model = _model;
         BuildBVH();
     }
 
@@ -150,8 +149,9 @@ namespace coacd
                 isOverlap1D(aabbMin1[2], aabbMin2[2], aabbMax1[2], aabbMax2[2]));
     }
 
-    bool BVH::IntersectAABB(vec3i triangleIdx, const vec3d &aabbMin, const vec3d &aabbMax)
+    bool BVH::IntersectBVH(const vec3i &triangleIdx)
     {
+        // The query bounds do not depend on the node visited.
         vec3d tri_aabbMin = {1e10, 1e10, 1e10};
         vec3d tri_aabbMax = {-1e10, -1e10, -1e10};
         for (int j = 0; j < 3; j++)
@@ -160,13 +160,13 @@ namespace coacd
                 tri_aabbMin[i] = min(tri_aabbMin[i], model.points[triangleIdx[j]][i]);
                 tri_aabbMax[i] = max(tri_aabbMax[i], model.points[triangleIdx[j]][i]);
             }
-        return isOverlap3D(tri_aabbMin, aabbMin, tri_aabbMax, aabbMax);
+        return IntersectNode(triangleIdx, rootNodeIdx, tri_aabbMin, tri_aabbMax);
     }
 
-    bool BVH::IntersectBVH(vec3i triangleIdx, const int nodeIdx)
+    bool BVH::IntersectNode(const vec3i &triangleIdx, int nodeIdx, const vec3d &queryMin, const vec3d &queryMax)
     {
         BVHNode &node = bvhNode[nodeIdx];
-        if (!IntersectAABB(triangleIdx, node.aabbMin, node.aabbMax))
+        if (!isOverlap3D(queryMin, node.aabbMin, queryMax, node.aabbMax))
             return false;
         if (node.isLeaf())
         {
@@ -217,13 +217,13 @@ namespace coacd
         {
             if (node.left != -1)
             {
-                bool left_intersect = IntersectBVH(triangleIdx, node.left);
+                bool left_intersect = IntersectNode(triangleIdx, node.left, queryMin, queryMax);
                 if (left_intersect)
                     return true;
             }
             if (node.right != -1)
             {
-                bool right_intersect = IntersectBVH(triangleIdx, node.right);
+                bool right_intersect = IntersectNode(triangleIdx, node.right, queryMin, queryMax);
                 return right_intersect;
             }
             return false;

@@ -123,7 +123,13 @@ Use one-based arrays for border compaction indices and overlap marks. Do not all
 
 Cold `ABBA BAAB`, four samples per variant against the `1 MiB` checkpoint. Medians in ms: lid `1,304 → 1,294`, body `4,067 → 3,957`, Voron `3,816 → 3,374`. Sample ranges overlap on all three. Keep to replace per-entry tree work; no repeatable wall-time claim. Raw local reports: `build/bench/perf/clip-dense-remap/`.
 
+## 17 — Reuse BVH query bounds in preparation
+
+Compute the triangle's AABB once before traversal. Keep node visit order, leaf tests, and arithmetic. Copy the tree's working mesh directly from the input, not through a second copy. The two original public rejects still failed qualification. Both repaired cold outputs matched ordered hull bytes.
+
+Preparation-only ABBA, 10 samples per variant, mesh load excluded. Medians in ms: teapot body `20.3 → 17.9` (11.6% lower), Menger `200.8 → 173.8` (13.5% lower). All candidate samples beat all baseline samples for both. Voron `89.8 → 81.4` with overlapping ranges. Keep; these are preparation gains, not cold solve gains. Raw local reports: `build/bench/perf/prepare-bvh-bounds/`.
+
 ## Next allocation checks
 
-- Preparation: reuse one query AABB across each BVH traversal. Separately test one flat edge table instead of a growable list plus per-edge tree nodes.
-- Measure CDT and hull workspace separately. Profile border dedup scans before replacing the ordered first-match search with a spatial index.
+- Compare one flat preparation edge table with the growable edge list and per-edge tree nodes.
+- Measure CDT and hull workspace separately. Count border dedup scans before replacing the ordered first-match search with a spatial index.
