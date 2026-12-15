@@ -72,6 +72,25 @@ Fixed seed `0`. Threshold `0.12`; hull cap `8`; vertex cap `32` per hull; sampli
 - `range` tests one different setting inside the reported range against a fresh cold run. It is a check, not an exhaustive range proof. No finalized-output lookup is timed as decomposition.
 - `build` gives Zig version, optimize mode, and effective CPU model. `error` rows and non-passing `case` rows are not evidence of speedups. Do not use timings from a case that aborts before grading.
 
+## Cold timeline
+
+[View the cold-solve timeline](cold-timeline.svg) for teapot body, repaired Voron, and repaired Menger. Phase bands use elapsed wall time from C++ `RunDecomposition` entry to exit. Each column under a band shows the work mix in that time window, not a sequence sorted by cost. The innermost timed scope owns each interval: `clip` excludes `triangulate` and cap `filter`; `other` includes all uninstrumented work. Each fixture has its own seconds axis.
+
+Recreate with Python 3.9+ and the standard serial Zig build. `stage` copies source into a new directory and inserts trace scopes there. Use one mesh, one repeat, and cold-only mode per capture. Run from repository root:
+
+```bash
+root=$(pwd -W)  # Git Bash on Windows; use pwd on Unix
+python scripts/cold-timeline.py stage build/cold-trace
+(cd build/cold-trace && zig build bench --release=fast -- --cold-only --repeat 1 --no-controls \
+  --mesh tea-pot "$root/build/bench-assets/tea-pot.obj" \
+  --probe tea-pot mouth clear -.346 .15 .06 -.346 .055 .06 \
+  --probe tea-pot bottom blocked -.346 -.02 .06 -.346 .035 .06) \
+  > build/body-case.tsv 2> build/body.trace
+python scripts/cold-timeline.py render --run 'Teapot body' build/body.trace > build/body.svg
+```
+
+Add `--run LABEL TRACE` for each extra panel. Use the corpus runner and frozen references to verify exact outputs. The serial recorder buffers up to 1,000,000 transitions; rendering rejects overflow or multiple solves. No file IO inside the trace interval. Trace export runs before the instrumented benchmark timer stops: **never use that binary for speed comparisons.**
+
 ## Quality gates
 
 - **Exact:** compare full ordered serialized bytes in memory across repeats and cache modes. Include hull counts, vertex and triangle counts, IEEE-754 doubles, and triangle indices in little-endian order. No sorting or rounding. Across reports, compare SHA-256 of these bytes. Input hash covers ordered mesh and probe definitions; mismatched inputs cannot pass.

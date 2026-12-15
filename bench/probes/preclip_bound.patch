@@ -1,0 +1,61 @@
+--- a/src/mcts.cpp
++++ b/src/mcts.cpp
+@@ -1,6 +1,7 @@
+ #include <stdint.h>
+ #include <utility>
+ #include "mcts.h"
++#include "../bench/probes/preclip_bound.h"
+ #include "process.h"
+ 
+ namespace coacd
+@@ -454,22 +455,48 @@
+                              const Params &params, Plane &cut, double &best_pos, double &best_neg, ClipScratch &clip)
+     {
+         double best_cost = INF;
++        thread_local preclip_probe::Scratch probe_scratch;
++        double parent = -1;
+         for (auto &plane : workspace.planes)
+         {
++            const bool eligible = best_cost < INF;
++            double prediction = 0;
++            long long probe_ns = 0;
++            if (eligible) {
++                auto start = preclip_probe::Clock::now();
++                if (parent < 0) parent = preclip_probe::parent_volume(mesh);
++                prediction = preclip_probe::lower_score(preclip_probe::witness(mesh, plane, probe_scratch), parent, params.rv_k);
++                probe_ns = preclip_probe::elapsed(start);
++            }
++            auto start = preclip_probe::Clock::now();
+             double cut_area;
+             workspace.trial_pos.Clear();
+             workspace.trial_neg.Clear();
+             if (!Clip(mesh, workspace.trial_pos, workspace.trial_neg, plane, cut_area, clip) ||
+-                workspace.trial_pos.points.empty() || workspace.trial_neg.points.empty())
++                workspace.trial_pos.points.empty() || workspace.trial_neg.points.empty()) {
++                std::fprintf(stderr,"clip_failed\t%d\n",int(eligible));
+                 continue;
++            }
+             workspace.trial_pos.ComputeCH(workspace.hull_pos, workspace.hull);
+             const double cost_pos = ComputeRv(workspace.trial_pos, workspace.hull_pos, params.rv_k);
+             // The first side alone can rule out a strict improvement.
+-            if (cost_pos >= best_cost)
++            if (cost_pos >= best_cost) {
++                const auto paid = preclip_probe::elapsed(start);
++                if (eligible) {
++                    workspace.trial_neg.ComputeCH(probe_scratch.hull, probe_scratch.quick);
++                    const double shadow_neg = ComputeRv(workspace.trial_neg, probe_scratch.hull, params.rv_k);
++                    preclip_probe::record(best_cost,prediction,parent,params.rv_k,workspace.hull_pos,probe_scratch.hull,
++                                          max(cost_pos,shadow_neg),paid,probe_ns,true);
++                }
+                 continue;
++            }
+             workspace.trial_neg.ComputeCH(workspace.hull_neg, workspace.hull);
+             const double cost_neg = ComputeRv(workspace.trial_neg, workspace.hull_neg, params.rv_k);
+             const double cost = max(cost_pos, cost_neg);
++            const auto paid = preclip_probe::elapsed(start);
++            if (eligible)
++                preclip_probe::record(best_cost,prediction,parent,params.rv_k,workspace.hull_pos,workspace.hull_neg,cost,paid,probe_ns,false);
++            else std::fputs("no_incumbent\n",stderr);
+             if (cost < best_cost)
+             {
+                 best_cost = cost;

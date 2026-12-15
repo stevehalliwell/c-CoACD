@@ -1,0 +1,37 @@
+--- a/src/hausdorff.h
++++ b/src/hausdorff.h
+@@ -183,20 +183,12 @@
+         // Do not prune above the distance where the nearest-sample fallback applies.
+         constexpr double sample_fallback = 10;
+         constexpr size_t neighbor_count = 10;
+-        merge_witness::Anchor first{}, second{};
+         for (int i = 0; i < nB; i++)
+         {
+             double query_pt[3] = {XB[i][0], XB[i][1], XB[i][2]};
+             size_t ret_index[neighbor_count]{};
+             double out_dist_sqr[neighbor_count]{};
+ 
+-            auto &counter = merge_witness::counts[0];
+-            const double before = cmax;
+-            const bool hit = merge_witness::active && merge_witness::predicts(first, XB[i], cmax, counter, [&](size_t ix) {
+-                const auto &t = meshA.triangles[idA[ix]];
+-                return dist_point2triangle(XB[i], meshA.points[t[0]], meshA.points[t[1]], meshA.points[t[2]]);
+-            });
+-            if constexpr (!merge_witness::replay) if (hit) continue;
+             const size_t num_results = indexA.knnSearch(query_pt, neighbor_count, ret_index, out_dist_sqr);
+             const double prune_at = min(cmax, sample_fallback);
+             double cmin = INF;
+@@ -215,12 +207,9 @@
+                 cmin = sqrt(out_dist_sqr[0]);
+             if (cmin > cmax && INF > cmin)
+                 cmax = cmin;
+-            if (merge_witness::active) {
+-                if constexpr (merge_witness::replay) merge_witness::verify(hit, first, ret_index, num_results, before, cmax, counter);
+-                if (!hit) merge_witness::remember(first, XB[i], ret_index, out_dist_sqr, num_results, counter);
+-            }
+         }
+ 
++        merge_witness::Anchor second{};
+         for (int i = 0; i < nA; i++)
+         {
+             double query_pt[3] = {XA[i][0], XA[i][1], XA[i][2]};

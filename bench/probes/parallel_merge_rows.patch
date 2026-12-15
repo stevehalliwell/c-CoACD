@@ -1,0 +1,95 @@
+--- a/src/process.cpp
++++ b/src/process.cpp
+@@ -356,6 +356,9 @@
+ #endif
+ 
+             size_t costSize = (size_t)cvxs.size();
++            struct PairJob { size_t other, cell; };
++            std::vector<PairJob> jobs;
++            jobs.reserve(costSize);
+ 
+             while (true)
+             {
+@@ -425,46 +428,51 @@
+ 
+                 costSize = costSize - 1;
+ 
+-                // Calculate costs versus the new hull
+-                size_t rowIdx = ((p2 - 1) * p2) >> 1;
+-                for (size_t i = 0; (i < p2); ++i)
+-                {
+-                    double dist = MeshDist(cvxs[p2], cvxs[i], score_scratch);
+-                    if (dist < threshold)
+-                    {
++                // Collect only close pairs. Each writes a distinct matrix cell; do not
++                // compact the matrix or choose the next merge until all scores finish.
++                jobs.clear();
++                for (size_t i=0; i<costSize; ++i) {
++                    if (i==p2) continue;
++                    const size_t hi=std::max(i,p2), lo=std::min(i,p2);
++                    const size_t cell=hi*(hi-1)/2+lo;
++                    if (MeshDist(cvxs[p2],cvxs[i],score_scratch)<threshold) jobs.push_back({i,cell});
++                    else costMatrix[cell]=INF;
++                }
++                auto score_jobs = [&](size_t begin,size_t end,ScoreScratch &scratch) {
++                    for (size_t j=begin; j<end; ++j) {
++                        const auto [i,cell]=jobs[j];
+                         Model combinedCH, combinedMesh;
+-                        MergeCH(cvxs[p2], cvxs[i], combinedCH, params);
+-                        MergeMesh(partMeshs[p2], partMeshs[i], combinedMesh);
+-                        random_engine.seed(params.seed); // per-pair, matching process_index
+-                        costMatrix[rowIdx++] = ComputeHCost(combinedMesh, combinedCH, score_scratch, params.rv_k, params.resolution, params.seed);
++                        MergeCH(cvxs[p2],cvxs[i],combinedCH,params);
++                        MergeMesh(partMeshs[p2],partMeshs[i],combinedMesh);
++                        random_engine.seed(params.seed);
++                        costMatrix[cell]=ComputeHCost(combinedMesh,combinedCH,scratch,params.rv_k,params.resolution,params.seed);
+                     }
+-                    else
+-                        costMatrix[rowIdx++] = INF;
+-                }
+-
+-                rowIdx += p2;
+-                for (size_t i = p2 + 1; (i < costSize); ++i)
+-                {
+-                    double dist = MeshDist(cvxs[p2], cvxs[i], score_scratch);
+-                    if (dist < threshold)
+-                    {
+-                        Model combinedCH, combinedMesh;
+-                        MergeCH(cvxs[p2], cvxs[i], combinedCH, params);
+-                        MergeMesh(partMeshs[p2], partMeshs[i], combinedMesh);
+-                        random_engine.seed(params.seed); // per-pair, matching process_index
+-                        costMatrix[rowIdx] = ComputeHCost(combinedMesh, combinedCH, score_scratch, params.rv_k, params.resolution, params.seed);
++                };
++                const size_t workers=std::min<size_t>(ProbeWorkers(),jobs.size());
++                if (workers<=1) score_jobs(0,jobs.size(),score_scratch);
++                else {
++                    std::vector<std::exception_ptr> errors(workers-1);
++                    std::vector<std::jthread> threads;
++                    threads.reserve(workers-1);
++                    for (size_t t=0; t+1<workers; ++t) {
++                        threads.emplace_back([&,t] {
++                            try {
++                                ScoreScratch scratch{};
++                                score_jobs(jobs.size()*t/workers,jobs.size()*(t+1)/workers,scratch);
++                            } catch (...) { errors[t]=std::current_exception(); }
++                        });
+                     }
+-                    else
+-                        costMatrix[rowIdx] = INF;
+-                    rowIdx += i;
+-                    assert(rowIdx >= 0);
++                    // Keep the last scored pair (and its post-sampling RNG state) on the caller.
++                    score_jobs(jobs.size()*(workers-1)/workers,jobs.size(),score_scratch);
++                    threads.clear(); // join before inspecting exceptions or modifying shared arrays
++                    for (auto &error:errors) if (error) std::rethrow_exception(error);
+                 }
+ 
+                 // Move the top column in to replace its space
+                 const size_t erase_idx = ((costSize - 1) * costSize) >> 1;
+                 if (p1 < costSize)
+                 {
+-                    rowIdx = (addrI * p1) >> 1;
++                    size_t rowIdx = (addrI * p1) >> 1;
+                     size_t top_row = erase_idx;
+                     for (size_t i = 0; i < p1; ++i)
+                     {

@@ -353,6 +353,36 @@ Baseline `d4b340e` (same tree as `c8c2f6a`) plus the identical benchmark and log
 
 All cold ranges disjoint. Prepared solves on torus/body/lid `2.56×/2.55×/2.25×`; warm scored-cut `2.13×/2.22×/1.88×`; ranges disjoint. Warm L-prism `1.58×`. Warm cube was slower in this bracket (`0.018 → 0.136 ms`) but did not separate in experiment 53. Do not generalize that sub-millisecond result. No direct final-output lookup measured. Raw local reports: `build/bench/perf/original-zig-fork-comparison/`.
 
+## 55 — Flat cap flood-fill queue and cold work timeline
+
+Read boundary seed edges in place. Append generated edges to one contiguous queue in the clip arena and visit by index. Each emitted triangle contributes at most two edges. Keep the existing heap spill path for larger clips. The diagnostic saw one queue reservation per cap filter: body `5,944`, Voron `1,557`, Menger `24,215`; largest single queue reservations `17,872 B`, `39,696 B`, `56,704 B`. No queue reservation spilled on these three cold runs. This is not an allocation-free clip or solve.
+
+Native cold ABBA vs the unchanged `26d5b41` solver, two samples per variant. Median ms: body `2,256 → 2,224`, Voron `2,050 → 2,031`, Menger `22,912 → 22,741`. Repaired ranges overlap; no general speed claim. Keep for simpler traversal and bounded queue requests. All 12 frozen fixtures exact, 50,000 cap-order differential cases byte-identical, Zig tests `16/16` steps.
+
+[Cold timeline](cold-timeline.svg): one serial diagnostic cold solve per fixture, all exact. Body: partition `1,473 ms`, merge `723 ms` (`654 ms` in Hausdorff). Voron: partition `1,907 ms` of `2,024 ms` total; hull `713 ms`, clip excluding cap work `490 ms`, triangulation `401 ms` in partition. Menger: partition `13.26 s`, merge `9.27 s` (`8.67 s` in Hausdorff). Trace phases are chronological; work times exclude nested timed scopes. See [trace and render instructions](README.md#cold-timeline).
+
+Separate instrumented `RolloutSplit` run: each batch retained one of three candidates. Body kept `927 / 2,781`, Voron `261 / 783`, Menger `3,780 / 11,340`. Existing first-side bound rejected `838`, `213`, and `2,325` before building the second hull, but after clipping. Rollout loop time minus final winning candidate time: body `366 ms` (~17% of instrumented cold), Voron `549 ms` (~28%), Menger `3,315 ms` (~15%). Includes loop overhead; an oracle ceiling for this rollout loop, **not** achievable savings or all search work. Every proposed candidate clipped successfully on these fixtures. Raw local reports: `build/bench/perf/cap-fifo-current/`.
+
+## 56 — Pre-clip rollout rejection (count only; defer this bound)
+
+Test whether a cheap lower bound can reject a rollout plane before `Clip`. The first successful cut sets the incumbent. Later cuts can be rejected only against the **then-current** best, not the final winner. Keep every reference clip, hull, comparison, swap, and RNG draw. For candidates already rejected by the first-side check, score the negative side separately in probe scratch, outside the reference-work timer.
+
+Witness: find 14 directional extrema among original vertices strictly on each side; sum the two witness hull volumes `S`. With parent volume `V`, ideal closed geometry gives `max(child volume deficit) >= max(0, (S - V) / 2)`. Convert the deficit with the same `ComputeRv` scale. This assumes volume conservation and hull containment; float hulls, clipping tolerance, degeneracy and Bullet fallback prevent treating the formula as a proven numerical bound. Also evaluate this formula with the reference child hull volumes *after clipping* to test its potential. That second measurement is not a pre-clip implementation.
+
+One serial native diagnostic cold run each. All three exact against frozen references; zero failed clips. `Gross` measures reference clip/hull/score time on predicted rejections, stopping at the existing early-out where applicable. `Cost` covers all eligible witness evaluations, including one parent volume scan per batch. Excludes logging and post-hoc validation.
+
+| Fixture | Eligible / proposed | Witness rejections | Gross | Cost | Full-hull diagnostic |
+|---|---:|---:|---:|---:|---:|
+| Repaired Voron | 522 / 783 | 43 | 27.7 ms | 74.0 ms | 187 hits, 222.2 ms gross |
+| Teapot body | 1,854 / 2,781 | 170 | 25.3 ms | 43.8 ms | 714 hits, 126.1 ms gross |
+| Repaired Menger | 7,560 / 11,340 | 146 | 133.5 ms | 508.7 ms | 1,553 hits, 799.9 ms gross |
+
+Neither prediction exceeded the reference candidate score or falsely rejected an incumbent improvement in these runs. No production skip; fixture replay is not an admissibility proof. Defer this scan and two witness hull builds: **even a free skip on every hit would not recover the probe cost**. These figures are diagnostic, not uninstrumented speed changes.
+
+On Voron, only **285** of the 522 eligible cuts failed to improve the incumbent, accounting for **327.6 ms** of reference candidate work. The prior `549 ms` hindsight figure also included intermediate winners; it overstates the opportunity for this incumbent-only rule. Revisit only with a cheaper witness or independently useful side-volume information. The next distinct experiment is query removal during Menger merge.
+
+Replay on a disposable copy of the current source tree including `bench/probes/`: apply `git apply bench/probes/preclip_bound.patch` at its root. Build the normal serial native `fast` benchmark, then run one `--cold-only --repeat 1` case per process with its frozen reference. Save stderr per fixture. Run `python scripts/summarize-preclip-probe.py LOG [LOG ...]` and check each TSV grade separately. Raw local reports: `build/bench/perf/preclip-bound-56/`.
+
 ## 57 — Reuse a KNN witness during merge (prototype only)
 
 Inside each directed Hausdorff pass during serial merge, remember the last full query's center, nearest sample and tenth-neighbor distance. In exact arithmetic, displacement strictly below `(r10 - r1) / 2` keeps that nearest sample ahead of every sample outside the old ten. It need not stay *nearest*. Shrink the gap by a floating-point margin; decline tied endpoints and short result sets. Evaluate the witness face with the reference scorer. Skip only at `cmax >= 1e-14` and face distance `<= min(cmax, 10)` to preserve both early exit and nearest-sample fallback. On a miss, run the original search in its original order and refresh the anchor. Do not refresh on predicted hits in either replay or skip mode.
@@ -372,6 +402,46 @@ Timed the actual skip in a separate native `fast` build without replay counters,
 Keep as a benchmark prototype. Next test the original-mesh-to-hull direction alone, without bookkeeping on the low-hit reverse pass. Before enabling in the solver, justify the rounding margin against the actual KD traversal and validate per-worker lifetime and more numeric boundary cases. Four timing samples on one machine do not establish a general gain.
 
 Replay: in a disposable source copy containing `bench/probes/`, `git apply bench/probes/merge_knn_witness.patch`. Run serial native `fast` benchmark with `--cold-only --repeat 1` against frozen references. Stderr `merge_witness` fields: direction (`0` hull to mesh, `1` mesh to hull), queries, inside certificate radius, predicted skips, reference maximum updates, witness outside ten, predicted skips changing maximum, disabled anchors. For timing only, define `MERGE_WITNESS_SKIP` in the **staged** probe header and rebuild. `bench/probes/check_merge_knn_witness.cpp` is a standalone C++20 membership check. Raw local reports: `build/bench/perf/merge-knn-witness-57/`.
+
+## 58 — Mesh-to-hull witness only (prototype)
+
+Remove the witness and all its bookkeeping from the hull-to-mesh loop. Leave the mesh-to-hull loop and score order unchanged. In a disposable copy, apply experiment 57's patch, then `bench/probes/mesh_to_hull_only.patch`. Use the same replay and skip build instructions as experiment 57. Replay reproduced every mesh-to-hull counter on body, Voron, and Menger. No missing witnesses or changed running maxima. Retained `1,205,050 / 1,223,559` of the two-direction skips on Menger (`98.49%`). All 12 frozen fixtures exact with skips enabled.
+
+Serial native `fast`, one cold solve per fixture per build per block. All six build permutations (`ABC BCA CAB CBA ACB BAC`); A = no skip (experiment 55), B = both directions (57), C = mesh-to-hull only. Six samples per build and fixture; all 54 timed outputs exact. Median ms:
+
+| Fixture | No skip | Both directions | Mesh-to-hull only |
+|---|---:|---:|---:|
+| Repaired Menger | 23,205 | 22,566 | 22,458 |
+| Teapot body | 2,271 | 2,235 | 2,212 |
+| Repaired Voron | 2,082 | 2,076 | 2,062 |
+
+On Menger, one direction took `3.22%` less time than no skip (faster in 5/6 blocks) and `0.48%` less than both directions (4/6). Ranges overlapped: A `22,980–23,394 ms`, B `22,199–23,250 ms`, C `21,736–23,541 ms`. No established speed advantage over two directions; prefer one direction for the simpler candidate. Body and Voron ranges also overlapped. Do not sum gains across brackets. Before production, validate the floating-point membership margin against the real KD traversal and check threaded behavior. Raw local reports and binary hashes: `build/bench/perf/merge-knn-mesh-to-hull-58/`.
+
+## 59 — Check witness boundaries and std::thread workers
+
+`check_witness_boundaries.cpp` compares each accepted sample against nanoflann's actual ordered ten and an exhaustive rank including ties. Test duplicate points, near-equal shells, skewed clusters, KD leaf sizes 1/10/32, translations, very small and large scales, and queries one representable coordinate either side of the radius. Native and baseline-target `-O3` each produced 10,368 anchors, 7,235 disabled, 61,367 accepted probes, 32,623 refused probes outside the radius; zero membership/rank mismatches. The triangle inequality establishes the gap in real arithmetic, **not** a general error bound for this implementation: KD pruning updates squared bounds along the path (`mindistsq + cut_dist - dst`), while experiment 57's `64 * epsilon * scale` does not depend on depth. Do not infer a production guarantee from stress tests.
+
+Enable `WITH_STD_THREADS` only in staged builds; cap existing hardware concurrency with test-only `COACD_PROBE_THREADS`. Use relaxed atomic increments for Bullet's non-debug allocation/free counters in **all threaded variants**: original concurrent increments are not safe. Leave allocator hooks unchanged. Merge probe activation is thread-local: explicitly enter a probe scope on the initial matrix workers and on the caller. At 2 and 12 workers, aggregated counts matched the serial mesh-to-hull replay for all three tuning fixtures, including Menger's `1,205,050` skips; zero missing witnesses and score changes. No race sanitizer or OpenMP verification.
+
+## 60 — Score refreshed merge rows in parallel (prototype)
+
+The initial matrix was already parallel. On Menger, `6,007,873 / 7,044,367` mesh-to-hull queries still ran on the caller while updating rows after a merge. Collect close pairs in index order; assign each job its original matrix cell. Workers read geometry, own their scratch and reseed per pair. Score the last chunk on the caller to preserve its post-sampling RNG state. Join before matrix compaction and the next minimum selection. No parallel choice of merges. No scoring approximation required.
+
+Single machine, native `fast`, cold C++ solve, five samples per variant and fixture. Each block included every variant; each build occupied each position once. A = serial baseline (55); B = 12-worker std backend; C = B + mesh-to-hull witness; D = C + parallel row updates; E = B + parallel row updates **without** witness. Compare E to B for scheduling alone. Median ms:
+
+| Fixture | A serial | B threaded | C threaded + witness | D parallel rows + witness | E parallel rows only |
+|---|---:|---:|---:|---:|---:|
+| Repaired Menger | 22,938 | 13,233 | 12,731 | 7,863 | 8,051 |
+| Teapot body | 2,241 | 1,389 | 1,367 | 1,010 | 1,032 |
+| Repaired Voron | 2,047 | 1,623 | 1,636 | 1,595 | 1,588 |
+
+Row scheduling alone reduced Menger cold median by **39.16%** and body by **25.68%** against the same threaded baseline, faster in all five blocks on both. Voron `2.17%` lower with overlapping ranges. `2.85×` on Menger vs serial includes backend parallelism; not an algorithm-only gain. Adding the witness to parallel rows was another `2.35%` lower on Menger, with no clear Voron win. All 75 timed reports exact. Both row variants separately passed all 12 frozen fixtures. Row-only Zig tests `16/16` steps. An independent row-only diagnostic compared every cost-matrix double bit and the serialized caller RNG before each selection against B: byte-identical for Menger (120 matrices, 341,320 cells) and Voron (3 matrices, 109 cells).
+
+Worker-limit sweep on cold Menger, row-only, one run each: 1/2/4/6/12 workers `23.58 / 15.68 / 10.31 / 9.14 / 8.09 s`. Peak process working sets `169.6 / 179.3 / 181.4 / 182.7 / 178.4 MiB`; threaded baseline at 12 workers `176.3 MiB`. Sampled OS process peak during whole benchmark including qualification and grading, not scratch size or a worst-case budget. Fixed blocks spawn and join new workers per row. No persistent pool, default-mode change, batch-throughput claim, or production integration.
+
+**Next:** prefer row scheduling without the witness for integration review. Keep serial default. Check small jobs, concurrent-call thread/memory budgets and worker-launch failure handling before exposing a production worker limit. Fresh 12-worker row-only phase diagnostic: Menger partition `4.27 s` vs merge `2.91 s`; Voron `1.38 s` vs `0.020 s`. The first two partition rounds used only one and two input parts: combined `1.47 s` on Menger and `0.81 s` on Voron. Profile those underfilled rounds before changing search order or adding nested workers.
+
+Replay on a disposable copy of the cap-queue source (55). Apply `bench/probes/std_thread_test.patch` for B; add `parallel_merge_rows.patch` for E. For C/D, apply **only the `src/hausdorff.h` hunks** of experiment 57's patch, then `mesh_to_hull_only.patch`. Apply `merge_initial_witness_scopes.patch` for C or `merge_row_witness_scopes.patch` for D. Use the staged `MERGE_WITNESS_SKIP` define for timing only. For matrix comparison, separately apply `merge_matrix_replay.patch` to B and E; compare stderr for one cold solve, not timings. Runtime logs, exact references, binary hashes, worker-limit measurements and frontier scope patch: `build/bench/perf/merge-knn-workers-59/` (private holdouts remain local).
 
 ## Next checks
 

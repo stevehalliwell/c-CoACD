@@ -3,7 +3,6 @@
 #include "CDTUtils.h"
 #include "CDT.h"
 #include <cstdint>
-#include <deque>
 #include <unordered_map>
 
 namespace coacd
@@ -248,7 +247,6 @@ namespace coacd
                                        int oriN, std::pmr::vector<int> &vertex_map, std::pmr::vector<vec3d> &final_border,
                                        std::pmr::vector<vec3i> &final_triangles, ClipArena &arena)
     {
-        std::pmr::deque<pair<int, int>> BFS_edges(border_edges.begin(), border_edges.end(), &arena);
         // Lookup only. Keep the original directed face records and BFS order.
         std::pmr::unordered_map<std::uint64_t, CapEdge> edges(&arena);
         auto is_frontier = [&](const pair<int, int> &edge) {
@@ -299,128 +297,47 @@ namespace coacd
             record_face(v2, v0);
         }
 
-        int i = 0;
-        while (!BFS_edges.empty())
+        struct DirectedEdge { int from, to; };
+        std::pmr::vector<DirectedEdge> pending(&arena);
+        // A face is marked before enqueue and contributes at most two edges.
+        // Read seed edges in place; only generated edges need queue storage.
+        if (!border_edges.empty() && border_triangles.size() <= pending.max_size() / 2)
+            pending.reserve(2 * border_triangles.size());
+
+        auto emit_face = [&](int face, DirectedEdge incoming, bool seed, bool flip) {
+            if (face == -1 || remove_map[face]) return;
+            const auto &triangle = border_triangles[face];
+            if (seed && FaceOverlap(overlap_map, triangle)) return;
+            remove_map[face] = true;
+            final_triangles.push_back(triangle);
+            for (int vertex : triangle) add_vertex[vertex - 1] = true;
+
+            auto enqueue = [&](int from, int to) {
+                if (flip) std::swap(from, to);
+                if (!seed || !is_frontier({from, to})) pending.push_back({from, to});
+            };
+            const auto [a, b, c] = triangle;
+            if (c != incoming.from && c != incoming.to) { enqueue(b, c); enqueue(c, a); }
+            else if (b != incoming.from && b != incoming.to) { enqueue(b, c); enqueue(a, b); }
+            else if (a != incoming.from && a != incoming.to) { enqueue(a, b); enqueue(c, a); }
+        };
+
+        for (const auto &[from, to] : border_edges)
         {
-            pair<int, int> item = BFS_edges[0];
-            BFS_edges.pop_front();
-            int v0 = item.first, v1 = item.second;
-            int idx;
-            const auto entry = edges.find(ClipEdgeKey(v0, v1));
-            const CapEdge *faces = entry != edges.end() && entry->second.first_face != -1 ? &entry->second : nullptr;
-            const bool reverse = faces && (v0 == v1 || faces->ascending != (v0 < v1));
-            if (i < (int)border_edges.size() && reverse)
-            {
-                idx = faces->second_face;
-                if (idx != -1)
-                    remove_map[idx] = true;
-                idx = faces->first_face;
-                if (idx != -1 && !remove_map[idx] && !FaceOverlap(overlap_map, border_triangles[idx]))
-                {
-                    remove_map[idx] = true;
-                    final_triangles.push_back(border_triangles[idx]);
-                    for (int k = 0; k < 3; k++)
-                        add_vertex[border_triangles[idx][k] - 1] = true;
-
-                    int p0 = border_triangles[idx][0], p1 = border_triangles[idx][1], p2 = border_triangles[idx][2];
-                    if (p2 != v0 && p2 != v1)
-                    {
-                        pair<int, int> pt12 = std::pair<int, int>(p1, p2), pt20 = std::pair<int, int>(p2, p0);
-                        if (!is_frontier(pt12))
-                            BFS_edges.push_back(pt12);
-                        if (!is_frontier(pt20))
-                            BFS_edges.push_back(pt20);
-                    }
-                    else if (p1 != v0 && p1 != v1)
-                    {
-                        pair<int, int> pt12 = std::pair<int, int>(p1, p2), pt01 = std::pair<int, int>(p0, p1);
-                        if (!is_frontier(pt12))
-                            BFS_edges.push_back(pt12);
-                        if (!is_frontier(pt01))
-                            BFS_edges.push_back(pt01);
-                    }
-                    else if (p0 != v0 && p0 != v1)
-                    {
-                        pair<int, int> pt01 = std::pair<int, int>(p0, p1), pt20 = std::pair<int, int>(p2, p0);
-                        if (!is_frontier(pt01))
-                            BFS_edges.push_back(pt01);
-                        if (!is_frontier(pt20))
-                            BFS_edges.push_back(pt20);
-                    }
-                }
-            }
-            else if (i < (int)border_edges.size() && faces)
-            {
-                idx = faces->first_face;
-                if (idx != -1)
-                    remove_map[idx] = true;
-                idx = faces->second_face;
-                if (idx != -1 && !remove_map[idx] && !FaceOverlap(overlap_map, border_triangles[idx]))
-                {
-                    remove_map[idx] = true;
-                    final_triangles.push_back(border_triangles[idx]);
-                    for (int k = 0; k < 3; k++)
-                        add_vertex[border_triangles[idx][k] - 1] = true;
-
-                    int p0 = border_triangles[idx][0], p1 = border_triangles[idx][1], p2 = border_triangles[idx][2];
-                    if (p2 != v0 && p2 != v1)
-                    {
-                        pair<int, int> pt21 = std::pair<int, int>(p2, p1), pt02 = std::pair<int, int>(p0, p2);
-                        if (!is_frontier(pt21))
-                            BFS_edges.push_back(pt21);
-                        if (!is_frontier(pt02))
-                            BFS_edges.push_back(pt02);
-                    }
-                    else if (p1 != v0 && p1 != v1)
-                    {
-                        pair<int, int> pt21 = std::pair<int, int>(p2, p1), pt10 = std::pair<int, int>(p1, p0);
-                        if (!is_frontier(pt21))
-                            BFS_edges.push_back(pt21);
-                        if (!is_frontier(pt10))
-                            BFS_edges.push_back(pt10);
-                    }
-                    else if (p0 != v0 && p0 != v1)
-                    {
-                        pair<int, int> pt10 = std::pair<int, int>(p1, p0), pt02 = std::pair<int, int>(p0, p2);
-                        if (!is_frontier(pt10))
-                            BFS_edges.push_back(pt10);
-                        if (!is_frontier(pt02))
-                            BFS_edges.push_back(pt02);
-                    }
-                }
-            }
-            else if (i >= (int)border_edges.size() && faces)
-            {
-                for (int j = 0; j < 2; j++)
-                {
-                    idx = j == 0 ? faces->first_face : faces->second_face;
-                    if (idx != -1 && !remove_map[idx])
-                    {
-                        remove_map[idx] = true;
-                        final_triangles.push_back(border_triangles[idx]);
-                        for (int k = 0; k < 3; k++)
-                            add_vertex[border_triangles[idx][k] - 1] = true;
-
-                        int p0 = border_triangles[idx][0], p1 = border_triangles[idx][1], p2 = border_triangles[idx][2];
-                        if (p2 != v0 && p2 != v1)
-                        {
-                            BFS_edges.push_back(std::pair<int, int>(p1, p2));
-                            BFS_edges.push_back(std::pair<int, int>(p2, p0));
-                        }
-                        else if (p1 != v0 && p1 != v1)
-                        {
-                            BFS_edges.push_back(std::pair<int, int>(p1, p2));
-                            BFS_edges.push_back(std::pair<int, int>(p0, p1));
-                        }
-                        else if (p0 != v0 && p0 != v1)
-                        {
-                            BFS_edges.push_back(std::pair<int, int>(p0, p1));
-                            BFS_edges.push_back(std::pair<int, int>(p2, p0));
-                        }
-                    }
-                }
-            }
-            i++;
+            const auto &edge = edges.find(ClipEdgeKey(from, to))->second; // recorded above
+            if (edge.first_face == -1) continue;
+            const bool reverse = from == to || edge.ascending != (from < to);
+            const int discard = reverse ? edge.second_face : edge.first_face;
+            if (discard != -1) remove_map[discard] = true;
+            emit_face(reverse ? edge.first_face : edge.second_face, {from, to}, true, !reverse);
+        }
+        for (std::size_t head = 0; head < pending.size(); ++head)
+        {
+            const DirectedEdge next = pending[head];
+            const auto entry = edges.find(ClipEdgeKey(next.from, next.to));
+            if (entry == edges.end()) continue;
+            emit_face(entry->second.first_face, next, false, false);
+            emit_face(entry->second.second_face, next, false, false);
         }
 
         // Border indices are dense and one-based; keep zero for removed points.

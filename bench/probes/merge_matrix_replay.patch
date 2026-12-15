@@ -1,0 +1,24 @@
+--- a/src/process.cpp
++++ b/src/process.cpp
+@@ -1,4 +1,7 @@
+ #include "./process.h"
++#include <bit>
++#include <sstream>
++#include <cstdio>
+ #include <cstdlib>
+ #include <thread>
+ // Experiment only: cap the existing std::thread backend on both paths.
+@@ -362,6 +365,13 @@
+ 
+             while (true)
+             {
++                // Cold diagnostics only. Compare every matrix before tie-breaking and
++                // the complete caller RNG state; never use this executable for timing.
++                std::ostringstream state;
++                state << random_engine;
++                std::fprintf(stderr,"matrix %zu rng %s\n",costMatrix.size(),state.str().c_str());
++                for (double x:costMatrix) std::fprintf(stderr,"%016llx",std::bit_cast<unsigned long long>(x));
++                std::fputc('\n',stderr);
+                 // Search for lowest cost
+                 double bestCost = INF;
+                 const int32_t addr = FindMinimumElement(costMatrix, &bestCost, 0, (int32_t)costMatrix.size());

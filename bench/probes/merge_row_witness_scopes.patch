@@ -1,0 +1,32 @@
+--- a/src/process.cpp
++++ b/src/process.cpp
+@@ -1,4 +1,5 @@
+ #include "./process.h"
++#include "../bench/probes/merge_knn_witness.h"
+ #include <cstdlib>
+ #include <thread>
+ // Experiment only: cap the existing std::thread backend on both paths.
+@@ -253,6 +254,7 @@
+     double MergeConvexHulls(vector<Model> &partMeshs, vector<Model> &cvxs, Params &params,
+                             ScoreScratch &score_scratch, double epsilon, double threshold, OutputRange *output)
+     {
++        merge_witness::MergeScope main_merge_scope;
+         logger::info(" - Merge Convex Hulls");
+         size_t nConvexHulls = (size_t)cvxs.size();
+         double h = 0;
+@@ -319,6 +321,7 @@
+             {
+             	threads.emplace_back([t, chunk_size, bound, &process_index, &exceptions]() {
+                     try {
++                        merge_witness::MergeScope worker_merge_scope;
+                         ScoreScratch scratch{};
+                         int start_idx = t * chunk_size;
+                         int end_idx = std::min(start_idx + chunk_size, bound);
+@@ -457,6 +460,7 @@
+                     for (size_t t=0; t+1<workers; ++t) {
+                         threads.emplace_back([&,t] {
+                             try {
++                                merge_witness::MergeScope scope;
+                                 ScoreScratch scratch{};
+                                 score_jobs(jobs.size()*t/workers,jobs.size()*(t+1)/workers,scratch);
+                             } catch (...) { errors[t]=std::current_exception(); }

@@ -1,0 +1,78 @@
+--- a/build.zig
++++ b/build.zig
+@@ -112,6 +112,7 @@
+ }
+ 
+ fn configureCore(module: *std.Build.Module) void {
++    module.addCMacro("WITH_STD_THREADS", "1");
+     module.addCMacro("WITH_3RD_PARTY_LIBS", "0");
+     module.addCMacro("DISABLE_SPDLOG", "1");
+ }
+--- a/src/btConvexHull/btAlignedAllocator.cpp
++++ b/src/btConvexHull/btAlignedAllocator.cpp
+@@ -14,6 +14,7 @@
+ */
+ 
+ #include "btAlignedAllocator.h"
++#include <atomic> // CoACD diagnostic: account for allocations from parallel workers.
+ 
+ #ifdef _MSC_VER
+ #pragma warning(disable:4311 4302)
+@@ -159,7 +160,7 @@
+ 
+ void* btAlignedAllocInternal(size_t size, int32_t alignment)
+ {
+-    gNumAlignedAllocs++;
++    std::atomic_ref<int32_t>(gNumAlignedAllocs).fetch_add(1, std::memory_order_relaxed);
+     void* ptr;
+     ptr = sAlignedAllocFunc(size, alignment);
+     //	printf("btAlignedAllocInternal %d, %x\n",size,ptr);
+@@ -172,7 +173,7 @@
+         return;
+     }
+ 
+-    gNumAlignedFree++;
++    std::atomic_ref<int32_t>(gNumAlignedFree).fetch_add(1, std::memory_order_relaxed);
+     //	printf("btAlignedFreeInternal %x\n",ptr);
+     sAlignedFreeFunc(ptr);
+ }
+--- a/src/process.cpp
++++ b/src/process.cpp
+@@ -1,4 +1,17 @@
+ #include "./process.h"
++#include <cstdlib>
++#include <thread>
++// Experiment only: cap the existing std::thread backend on both paths.
++static unsigned ProbeWorkers() {
++    const char *v = std::getenv("COACD_PROBE_THREADS");
++    unsigned n = std::thread::hardware_concurrency();
++    if (!n) n = 4;
++    if (!v) return n;
++    char *end = nullptr;
++    const long cap = std::strtol(v, &end, 10);
++    if (!*v || *end || cap < 1 || cap > 256) throw std::invalid_argument("COACD_PROBE_THREADS must be 1..256");
++    return std::min(n, static_cast<unsigned>(cap));
++}
+ #include "mcts.h"
+ #include "config.h"
+ #include "bvh.h"
+@@ -294,8 +307,7 @@
+             }
+ #elif defined(WITH_STD_THREADS)
+             // Fallback to standard library multi-threading when explicitly requested.
+-            unsigned int num_threads = std::thread::hardware_concurrency();
+-            if (num_threads == 0) num_threads = 4; // Thread count bounds fallback
++            unsigned int num_threads = ProbeWorkers();
+             num_threads = std::min(static_cast<unsigned int>(bound), num_threads);
+             
+             std::vector<std::thread> threads;
+@@ -678,8 +690,7 @@
+                     process_mesh_part(p, workspace);
+             }
+ #elif defined(WITH_STD_THREADS)
+-            unsigned int num_threads = std::thread::hardware_concurrency();
+-            if (num_threads == 0) num_threads = 4;
++            unsigned int num_threads = ProbeWorkers();
+             num_threads = std::min(static_cast<unsigned int>(num_inputs), num_threads);
+ 
+             std::vector<std::thread> threads;
