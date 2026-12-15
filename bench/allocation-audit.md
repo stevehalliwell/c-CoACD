@@ -52,6 +52,27 @@ At `4218762`, split the remaining CDT constraint requests by innermost instrumen
 
 Of the previous 5.59 GB Menger `other` total, 3.61 GB fell inside refinement but outside its nested instrumented scopes. [Flattening the scored-part list](perf-experiments.md#65--flatten-cut-path-refinement) reduced that to 2.65 GB. The remaining `other` scope accounts for 1.98 GB. Separate clip outputs, hull outputs and merge temporaries before choosing the next backing store. These are cumulative requests, not peak memory.
 
+## Local containers: construction vs fill
+
+Experiment 67, native serial Zig/libc++, `5fcd1da` (production CDT, **not** the side-mask prototype). One cold solve each on teapot body, repaired Voron and repaired Menger; all exact. Count calls with at least one successful ordinary `new`/`new[]` separately from total requests. Menger results:
+
+| Operation | Calls | Calls allocating | Requests | Requested bytes |
+|---|---:|---:|---:|---:|
+| Construct empty inside-triangle `std::stack<TriInd>` | 4,464,370 | 0 | 0 | 0 |
+| First three pushes into that stack (as a group) | 4,464,370 | 4,464,370 | 8,928,740 | 18,321,774,480 |
+| Construct empty on-edge stack | 36,431 | 0 | 0 | 0 |
+| First four pushes into that stack (as a group) | 36,431 | 36,431 | 72,862 | 149,512,824 |
+| Construct local `Model merge` with empty vectors | 934 | 0 | 0 | 0 |
+| Append both hull point ranges | 934 | 934 | 1,868 | 4,278,144 |
+| Build merged triangle list | 934 | 934 | 2,290 | 5,835,552 |
+| `Recover(bbox)` with a by-value six-double vector | 8 | 8 | 8 | 384 |
+
+The same empty-vs-fill distinction held for all exercised sites on body and Voron. Neither fixture exercised the on-edge insertion stack. Direct clip-resource counters (logical requests into the worker buffer / upstream requests): body **2,189,849 / 0**, Voron **1,945,413 / 0**, Menger **19,359,524 / 0**. Menger's logical payload was 3.11 GB cumulative; no spill does not mean the 2 MiB worker backing was free.
+
+Control from the side-mask test: a local `std::vector<CDT::V2d<double>> points{{0,0},{8,0},{8,8},{0,8}}` had a 24-byte descriptor, size/capacity 4, one **64-byte** ordinary request. A fixed `std::array` needs no element allocation, but this fixture subsequently appends points. Do not classify a container by local scope alone. For Boost, the native CDT translation unit did not include it; conditional Boost paths remain unmeasured.
+
+Replay: apply `bench/probes/container_calls.patch` **alone** to a disposable production tree containing `allocation_scope.h` and `container_calls.h`. Build serial `fast`; run one cold solve per process. `container` rows: site, calls, calls allocating, requests, bytes. `clip_resource` rows: backing, requests, bytes. All ordinary totals matched the experiment 65 candidate. Only the listed sites were split; this is not an exhaustive negative finding for all containers. Raw reports: `build/bench/perf/local-container-calls-67/`.
+
 ## Two broken release pairs
 
 - **Owned KD blocks:** `PooledAllocator::malloc` wrote the previous block pointer but never set `base` to the new block. `free_all()` therefore walked an empty list. Restore the list head. [ELF malloc/free probe](probes/check_pool_release.cpp): two owned blocks, explicit reset twice, third block, destructor. Before: 3 allocations / 0 releases. After: 3 / 3. Borrowed arena: 0 / 0 direct C calls. Build on an ELF target with `zig c++ -std=c++20 -O1 -fno-builtin-malloc -fno-builtin-free -Wl,--wrap=malloc,--wrap=free -Isrc bench/probes/check_pool_release.cpp -o check_pool_release`. The production score trees borrow an arena; do not attribute this leak to cold solve timings.

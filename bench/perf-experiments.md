@@ -491,6 +491,28 @@ Uninstrumented serial cold ABBA, two solves per build. Median ms (range), origin
 
 All 12 frozen fixtures exact. The [private-helper differential](probes/check_refinement.cpp) matched all 189 records at depths 0–6 on three axes, including tangent and missed cuts: score bits, first plane, path planes, refined plane and next RNG draw. Compile with the same native flags and solver library twice: make baseline `mcts.cpp` first on the include path and define `COACD_BASELINE_REFINEMENT`; use current `src` without the define for the candidate. Compare stdout. Zig tests `18/18` steps. Local reports: `build/bench/perf/refinement-frontier-65/`.
 
+## 66 — Triangle-side bits for fixed edges (prototype)
+
+CoACD uses a single batch of vertices followed by `insertEdges` with `TryResolve`, then reads raw triangles. Replace fixed-edge membership on that path with a contiguous byte per triangle, using bits 0–2 for its sides. Allocate after vertex insertion, grow on splits, mark both adjacent triangles. Reuse the triangle ID from the existing-edge search. Rebuild rewritten flip/split slots from surviving neighbors. Save marked endpoint pairs before recycling cavity slots and restore them after retriangulation. Duplicate counts and split-to-original mappings still use CDT's existing structures. No production solver or submodule change. This mode **does not** maintain the exposed `fixedEdges` set for other CDT callers, conforming insertion, or finalization.
+
+Menger cold ordinary allocations: **15,477,852 → 10,829,558** (4,648,294 requests and 202,258,871 cumulative bytes removed). Body: 510,771 fewer; Voron: 474,932 fewer. Not peak memory. A separate trace at `5fcd1da` timed Menger constraint insertion at 327 ms of 20.26 s. Sampling about 1/32 of fixed-set inserts and subtracting empty timer-pair overhead estimated 151 ms (~0.75% of cold). This is not the cost of all reads/frees or a prediction of speedup.
+
+Native serial cold A=original, B=mask. Initial BAAB medians A/B (ms): body 1,944/1,942, Menger 19,902/19,843, Voron 1,754/1,778. Initial run overlapped some test compilation. Separate uncontended ABBA medians and ranges:
+
+| Fixture | Original | Side mask |
+|---|---:|---:|
+| Body | 1,906 (1,897–1,914) | 1,897 (1,894–1,900) |
+| Menger | 19,606 (19,568–19,645) | 19,407 (19,399–19,416) |
+| Voron | 1,720 (1,711–1,729) | 1,736 (1,735–1,736) |
+
+Two samples per build per bracket. All 24 timed case outputs exact; all 12 frozen fixtures exact. Staged Zig tests passed `18/18` steps. Independent [per-insert comparison](probes/check_triangle_side_masks.cpp) ran reference and mask modes side by side, checked both copies of every protected edge, ordered triangles and neighbors, vertex-coordinate bits, overlap counts and split mappings. 64 deterministic trials, 1,018 matching insertion states, 899 new intersection vertices, two matching CDT errors. A longer stress run stalled inside the **reference** insertion on trial 70; the 64-trial result is not a general robustness guarantee.
+
+**Decision: park the side mask; keep the replay.** Cold Menger removed 4,648,294 allocation requests. In the uncontended bracket, Menger was about 1% faster and Voron about 1% slower. Neither timing change justifies maintaining a CDT fork on its own. Revisit the mask if a dependency review finds that CoACD needs only a small enough subset of CDT to justify a dedicated cap triangulator. Apply `bench/probes/triangle_side_masks.patch` with `patch --binary -p1` in a disposable copy of `5fcd1da` including pinned CDT `ec03b30`; the patch uses exact baseline line offsets. Build `zig build bench --release=fast`. Compile the differential with `zig c++ -std=c++20 -O2 -I3rd/cdt/CDT/include bench/probes/check_triangle_side_masks.cpp -o check_masks`. Diagnostic counts used only the `bench/mesh_bench.cpp` and `public/coacd.cpp` hooks from `allocation_scope.patch`. Local reports: `build/bench/perf/triangle-side-mask-66/` and `fixed-edge-time-65/` under the same parent.
+
+## 67 — Measure local container construction and fill
+
+[Per-call allocation evidence and replay](allocation-audit.md#local-containers-construction-vs-fill). CDT's two local insertion stacks allocated on their initial pushes, not their empty constructors, in every exercised call on this native build. Clip's PMR containers issued millions of logical requests with no upstream spills on the three audited cold fixtures. [Dependency footprint and recommended boundary changes](dependency-footprint.md). No production change or timing claim.
+
 ## Next checks
 
 - See [remaining experiments](perf-backlog.md). Reserve-and-commit prototype is detached and unvalidated; reconsider latency priorities before continuing it.

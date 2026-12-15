@@ -1,0 +1,105 @@
+--- a/3rd/cdt/CDT/include/Triangulation.h
++++ b/3rd/cdt/CDT/include/Triangulation.h
+@@ -264,0 +265,4 @@
++    // Probe only: opt in after insertVertices, before the first insertEdges.
++    // Only insertEdges/TryResolve and raw triangle reads are supported in this mode.
++    std::vector<unsigned char> sideMasks;
++    void enableSideMasks() { sideMasks.assign(triangles.size(), 0); }
+@@ -661 +665 @@
+-    bool isFlipNeeded(VertInd iV1, VertInd iV2, VertInd iV3, VertInd iV4) const;
++    bool isFlipNeeded(VertInd iV1, VertInd iV2, VertInd iV3, VertInd iV4, TriInd tri) const;
+@@ -693,2 +697,30 @@
+-    void fixEdge(const Edge& edge);
+-    void fixEdge(const Edge& edge, const Edge& originalEdge);
++    bool sideFixed(TriInd tri, VertInd a, VertInd b) const {
++        return sideMasks[tri] & (1u << edgeNeighborInd(triangles[tri].vertices,a,b));
++    }
++    bool markSides(const Edge& edge, TriInd tri) {
++        const auto a = edge.v1(), b = edge.v2();
++        const auto side = edgeNeighborInd(triangles[tri].vertices,a,b);
++        const unsigned char bit = 1u << side;
++        const bool fresh = !(sideMasks[tri] & bit);
++        sideMasks[tri] |= bit;
++        const auto neighbor = triangles[tri].neighbors[side];
++        if(neighbor != noNeighbor)
++            sideMasks[neighbor] |= 1u << edgeNeighborInd(triangles[neighbor].vertices,a,b);
++        return fresh;
++    }
++    // A rewritten triangle inherits surviving boundary bits from its untouched neighbors.
++    void rebuildSides(std::initializer_list<TriInd> rewritten) {
++        if(sideMasks.empty()) return;
++        sideMasks.resize(triangles.size());
++        for(auto tri : rewritten) sideMasks[tri] = 0;
++        for(auto tri : rewritten) {
++            const auto& t = triangles[tri];
++            for(Index i=0; i<3; ++i) {
++                const auto neighbor = t.neighbors[i];
++                if(neighbor != noNeighbor && sideFixed(neighbor,t.vertices[i],t.vertices[ccw(i)]))
++                    sideMasks[tri] |= 1u << i;
++            }
++        }
++    }
++    void fixEdge(const Edge& edge, TriInd known = noNeighbor);
++    void fixEdge(const Edge& edge, const Edge& originalEdge, TriInd known = noNeighbor);
+--- a/3rd/cdt/CDT/include/Triangulation.hpp
++++ b/3rd/cdt/CDT/include/Triangulation.hpp
+@@ -307 +307 @@
+-void Triangulation<T, TNearPointLocator>::fixEdge(const Edge& edge)
++void Triangulation<T, TNearPointLocator>::fixEdge(const Edge& edge, TriInd known)
+@@ -309 +309,3 @@
+-    if(!fixedEdges.insert(edge).second)
++    const bool fresh = sideMasks.empty() ? fixedEdges.insert(edge).second :
++        markSides(edge, known == noNeighbor ? edgeTriangles(edge.v1(),edge.v2()).first : known);
++    if(!fresh)
+@@ -353 +355 @@
+-    fixedEdges.erase(edge);
++    if(sideMasks.empty()) fixedEdges.erase(edge); // old diagonal's sides already disappeared
+@@ -408 +410 @@
+-    const Edge& originalEdge)
++    const Edge& originalEdge, TriInd known)
+@@ -410 +412 @@
+-    fixEdge(edge);
++    fixEdge(edge, known);
+@@ -465 +467,2 @@
+-    if(hasEdge(iA, iB))
++    const TriInd existing = edgeTriangles(iA,iB).first;
++    if(existing != noNeighbor)
+@@ -467 +470 @@
+-        fixEdge(edge, originalEdge);
++        fixEdge(edge, originalEdge, existing);
+@@ -532 +535 @@
+-            if(!fixedEdges.count(Edge(iVL, iVR)))
++            if(!(sideMasks.empty() ? fixedEdges.count(Edge(iVL,iVR)) : sideFixed(iT,iVL,iVR)))
+@@ -591,0 +595,10 @@
++    // Save protected endpoint pairs before either side recycles cavity slots.
++    EdgeVec retained;
++    if(!sideMasks.empty()) {
++        for(const auto tri : intersected) {
++            const auto& v = triangles[tri].vertices;
++            for(Index i=0; i<3; ++i) if(sideMasks[tri] & (1u<<i))
++                retained.emplace_back(v[i],v[ccw(i)]);
++            sideMasks[tri] = 0;
++        }
++    }
+@@ -609,0 +623 @@
++    for(const auto& e : retained) markSides(e,edgeTriangles(e.v1(),e.v2()).first);
+@@ -995 +1009 @@
+-        if(iTopo != noNeighbor && isFlipNeeded(iV1, iV2, iV3, iV4))
++        if(iTopo != noNeighbor && isFlipNeeded(iV1, iV2, iV3, iV4, iT))
+@@ -1050 +1064 @@
+-        if(iTopo != noNeighbor && isFlipNeeded(iV1, iV2, iV3, iV4))
++        if(iTopo != noNeighbor && isFlipNeeded(iV1, iV2, iV3, iV4, iT))
+@@ -1166 +1180 @@
+-    const VertInd iV4) const
++    const VertInd iV4, const TriInd tri) const
+@@ -1168 +1182 @@
+-    if(fixedEdges.count(Edge(iV2, iV4)))
++    if(sideMasks.empty() ? fixedEdges.count(Edge(iV2, iV4)) : sideFixed(tri,iV2,iV4))
+@@ -1246,0 +1261 @@
++    rebuildSides({iT,iTopo});
+@@ -1353,0 +1369 @@
++    rebuildSides({iT1,iT2,iTnew1,iTnew2});
+--- a/src/clip.cpp
++++ b/src/clip.cpp
+@@ -180,0 +181 @@
++            cdt.enableSideMasks();

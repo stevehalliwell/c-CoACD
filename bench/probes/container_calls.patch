@@ -1,0 +1,74 @@
+--- a/bench/mesh_bench.cpp
++++ b/bench/mesh_bench.cpp
+@@ -1 +1,3 @@
++#define COACD_DEFINE_NEW_PROBE
++#include "probes/allocation_scope.h"
+ #include "quality.h"
+--- a/public/coacd.cpp
++++ b/public/coacd.cpp
+@@ -1 +1,2 @@
++#include "../bench/probes/container_calls.h"
+ #include "../src/decompose.h"
+@@ -13,3 +14,5 @@
+     meshes[i].RevertPCA(rot);
++    container_calls::Interval sample(container_calls::recover);
+     meshes[i].Recover(bbox);
++    sample.finish();
+   }
+@@ -121,2 +124,4 @@
+                       CutCache *cuts, std::vector<Mesh> &result) {
++  allocation_probe::Run profile;
++  container_calls::Run local;
+   Model m;
+--- a/src/process.cpp
++++ b/src/process.cpp
+@@ -1 +1,2 @@
++#include "../bench/probes/container_calls.h"
+ #include "./process.h"
+@@ -229,5 +230,8 @@
+     {
++        container_calls::Interval sample(container_calls::merge_empty);
+         Model merge;
++        sample.next(container_calls::merge_points);
+         merge.points.insert(merge.points.end(), ch1.points.begin(), ch1.points.end());
+         merge.points.insert(merge.points.end(), ch2.points.begin(), ch2.points.end());
++        sample.next(container_calls::merge_faces);
+         merge.triangles.insert(merge.triangles.end(), ch1.triangles.begin(), ch1.triangles.end());
+@@ -236,2 +240,3 @@
+                                        int(ch2.triangles[i][1] + ch1.points.size()), int(ch2.triangles[i][2] + ch1.points.size())});
++        sample.finish();
+         merge.ComputeAPX(ch, params.apx_mode, true);
+--- a/src/clip.cpp
++++ b/src/clip.cpp
+@@ -1 +1,2 @@
++#include "../bench/probes/container_calls.h"
+ #include "clip.h"
+@@ -27,4 +28,6 @@
+                     used = capacity - remaining + reserved;
++                    container_calls::arena(false, bytes);
+                     return start;
+                 }
++                container_calls::arena(true, bytes);
+                 return std::pmr::new_delete_resource()->allocate(bytes, alignment);
+--- a/3rd/cdt/CDT/include/Triangulation.hpp
++++ b/3rd/cdt/CDT/include/Triangulation.hpp
+@@ -1301,3 +1301,5 @@
+     // return newly added triangles
++    container_calls::Interval sample(container_calls::inside_ctor);
+     std::stack<TriInd> newTriangles;
++    sample.next(container_calls::inside_push);
+     newTriangles.push(iT);
+@@ -1305,2 +1307,3 @@
+     newTriangles.push(iNewT2);
++    sample.finish();
+     return newTriangles;
+@@ -1354,3 +1357,5 @@
+     // return newly added triangles
++    container_calls::Interval sample(container_calls::edge_ctor);
+     std::stack<TriInd> newTriangles;
++    sample.next(container_calls::edge_push);
+     newTriangles.push(iT1);
+@@ -1359,2 +1364,3 @@
+     newTriangles.push(iTnew1);
++    sample.finish();
+     return newTriangles;
