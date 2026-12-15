@@ -10,7 +10,7 @@ Target: 100× where measurements support it. Measure cold solves, warm scored-cu
 4. Remove work first: redundant scoring, copies, allocations, repeated index builds. Keep RNG and geometry order for the exact gate. Report changed geometry separately only after the equivalent gate passes with predeclared limits.
 5. Flatten measured hot-path data into arrays and indices; compare AoS and SoA against actual access patterns. Do not rewrite classes outside the hot path just for style.
 6. Batch independent items across SIMD lanes. Compare scalar and vector outputs, handle tails, inspect emitted instructions, and measure end-to-end. Do not assume FMA, reduced precision, or changed reduction order preserve the exact gate.
-7. Preallocate hot-loop scratch from measured high-water marks. Keep prepared data, cached scores, and outputs outside reset scopes. Reset after the last consumer. Count backing allocations, requests, spills, and peak live bytes. Preserve support for larger inputs with an explicit, measured spill path unless an input limit is agreed. Claim allocation-free only for the scope measured to make zero runtime heap calls.
+7. Move hot-loop scratch toward one reserved backing per worker, committing capacity on demand. Measure high-water marks first. Keep exact allocation reductions even when timing overlaps; record the retained memory cost. Keep prepared data, cached scores, and outputs outside reset scopes. Reset after the last consumer. Count backing allocations, requests, spills, and peak live bytes. Preserve larger inputs with an explicit, measured spill path unless an input limit is agreed. Claim allocation-free only for the scope measured to make zero runtime heap calls.
 
 ## Data and cost
 

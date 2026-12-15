@@ -303,7 +303,20 @@ CDT still made `3,148,088` counted requests on body and `28,090,404` on Menger. 
 
 Remove two vector copies per nonempty Hausdorff call and three per nonempty pair-distance call. Keep the same cloud layout, tree build, and neighbor order. Warm ABBA, two samples per variant: body `738 → 739 ms`, lid `186 → 184 ms`; ranges overlap. Retain for allocation removal, not a speed claim. All 12 frozen fixtures exact; Zig tests `14/14`. Raw local reports: `build/bench/perf/kdtree-cloud-copy/`.
 
+## 48 — Split Hausdorff work and verify copy removal
+
+Cold diagnostic on `e01b614`. Body exclusive scopes: setup `53 ms`, KNN `687 ms`, face loop `71 ms`. Menger: setup `722 ms`, KNN `8,438 ms`, face loop `793 ms`. Timers inside each query perturb cost; use for hotspot ranking, not speedup. Exact on lid, body, Voron, and Menger.
+
+Body counted allocations confirm copy removal: Hausdorff `1,596 → 1,064` across 266 calls; pair distance `4,700 → 1,880` across 940 calls. Raw local reports: `build/bench/perf/hausdorff-work-split/`.
+
+## 49 — Reuse scoring arrays per worker
+
+Reuse sample points, face IDs, and KD point clouds across partition scoring, merge, and extrusion. Clear sample lengths before each fill. Overwrite clouds only after the prior trees are gone. Buffers grow on demand and drop with their worker. No cached scores or output geometry refer to scratch. Node pools and index arrays still allocate per query.
+
+Cold diagnostic, ordinary allocation requests in sampling, Hausdorff setup, and pair distance only: lid `2,800 → 216`, body `15,466 → 1,532`, Voron `1,976 → 188`, Menger `92,194 → 18,062`. Retained vector payload at solve end: lid `794,800 B`, body `1,060,944 B`, Voron `539,832 B`, Menger `7,482,208 B`. These are not process peaks. Separate Menger KD node pool counter: `38,479` block allocations, `1,556,480 B` peak live backing, zero live at solve end.
+
+Native warm ABBA from `e01b614`: body `752 → 750 ms` (overlap), lid `187 → 182 ms` (ranges disjoint by `0.8 ms`). Cold ranges overlap. Retain for allocation reduction, not a timing claim. All 12 frozen fixtures exact; Zig tests `16/16`, including 40 fresh-vs-reused score/RNG cases. Standard-thread process source compiled; optional threaded runtime not measured. Raw local reports: `build/bench/perf/score-scratch/` and `build/bench/perf/score-scratch-profile/`.
+
 ## Next checks
 
-- Split Hausdorff setup, neighbor traversal, and triangle tests. Measure allocations separately from native timing.
-- Reuse caller-owned score buffers across queries. Keep exact changes that reduce measured allocation traffic even if timing overlaps. Record retained backing and reset points on the path toward reserve-and-commit storage.
+- Reuse KD node backing, then index arrays. Measure actual backing allocations, overflow, and peak live bytes separately from logical requests.

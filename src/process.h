@@ -30,9 +30,9 @@ namespace coacd
   void DecimateConvexHulls(vector<Model> &cvxs, Params &params);
   void MergeCH(Model &ch1, Model &ch2, Model &ch, Params &params);
   struct OutputRange;
-  double MergeConvexHulls(vector<Model> &part_meshes, vector<Model> &cvxs, Params &params, double epsilon = 0.02, double threshold = 0.01, OutputRange *output = nullptr);
+  double MergeConvexHulls(vector<Model> &part_meshes, vector<Model> &cvxs, Params &params, ScoreScratch &scratch, double epsilon = 0.02, double threshold = 0.01, OutputRange *output = nullptr);
   void ExtrudeCH(Model &ch, Plane overlap_plane, Params &params, double margin = 0.01);
-  void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, double eps = 1e-4);
+  void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, PointCloud<double> &cloud, double eps = 1e-4);
       // Consumes mesh storage; fills parts in decomposition order.
       void Compute(Model &&mesh, Params &params, CutCache *cuts, vector<Model> &parts);
   bool IsManifold(Model &input);

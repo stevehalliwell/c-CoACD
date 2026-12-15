@@ -30,45 +30,39 @@ namespace coacd
     return d;
   }
 
-  double ComputeHb(Model &tmesh1, Model &tmesh2, unsigned int resolution, unsigned int seed, bool flag)
+  static double ComputeHb(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, unsigned int resolution, unsigned int seed)
   {
-    vector<vec3d> samples1, samples2;
-    vector<int> sample_tri_ids1, sample_tri_ids2;
-
-    tmesh1.ExtractPointSet(samples1, sample_tri_ids1, seed, resolution, 1);
-    tmesh2.ExtractPointSet(samples2, sample_tri_ids2, seed, resolution, 1);
-
-    if (!((int)samples1.size() > 0 && (int)samples2.size() > 0))
+    auto &first = scratch.first;
+    auto &second = scratch.second;
+    // The previous query's trees are gone. Retain backing, not samples or face IDs.
+    first.points.clear();
+    first.faces.clear();
+    second.points.clear();
+    second.faces.clear();
+    tmesh1.ExtractPointSet(first.points, first.faces, seed, resolution, 1);
+    tmesh2.ExtractPointSet(second.points, second.faces, seed, resolution, 1);
+    if (!((int)first.points.size() > 0 && (int)second.points.size() > 0))
       return INF;
-
-    double h;
-    h = face_hausdorff_distance(tmesh1, samples1, sample_tri_ids1, tmesh2, samples2, sample_tri_ids2);
-
-    return h;
+    return face_hausdorff_distance(tmesh1, tmesh2, scratch);
   }
   double ComputeHb(Model &cvx1, Model &cvx2, Model &cvxCH, unsigned int resolution, unsigned int seed)
   {
     if (cvx1.points.size() + cvx2.points.size() == cvxCH.points.size())
       return 0.0;
     Model cvx;
-    vector<vec3d> samples1, samples2;
-    vector<int> sample_tri_ids1, sample_tri_ids2;
+    ScoreScratch scratch{};
     MergeMesh(cvx1, cvx2, cvx);
-    ExtractPointSet(cvx1, cvx2, samples1, sample_tri_ids1, seed, resolution);
-    cvxCH.ExtractPointSet(samples2, sample_tri_ids2, seed, resolution, 1);
-
-    if (!((int)samples1.size() > 0 && (int)samples2.size() > 0))
+    ExtractPointSet(cvx1, cvx2, scratch.first.points, scratch.first.faces, seed, resolution);
+    cvxCH.ExtractPointSet(scratch.second.points, scratch.second.faces, seed, resolution, 1);
+    if (!((int)scratch.first.points.size() > 0 && (int)scratch.second.points.size() > 0))
       return INF;
-
-    double h = face_hausdorff_distance(cvx, samples1, sample_tri_ids1, cvxCH, samples2, sample_tri_ids2);
-
-    return h;
+    return face_hausdorff_distance(cvx, cvxCH, scratch);
   }
 
-  double ComputeHCost(Model &tmesh1, Model &tmesh2, double k, unsigned int resolution, unsigned int seed, double epsilon, bool flag)
+  double ComputeHCost(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, double k, unsigned int resolution, unsigned int seed, double epsilon, bool)
   {
     double h1 = ComputeRv(tmesh1, tmesh2, k, epsilon);
-    double h2 = ComputeHb(tmesh1, tmesh2, resolution, seed, flag);
+    double h2 = ComputeHb(tmesh1, tmesh2, scratch, resolution, seed);
 
     return max(h1, h2);
   }
@@ -81,12 +75,11 @@ namespace coacd
     return max(h1, h2);
   }
 
-  double MeshDist(Model &ch1, Model &ch2)
+  double MeshDist(const Model &ch1, const Model &ch2, PointCloud<double> &cloudB)
   {
     const auto &XA = ch1.points;
     int nA = XA.size();
 
-    PointCloud<double> cloudB;
     vec2PointCloud(cloudB, ch2.points);
 
     typedef KDTreeSingleIndexAdaptor<

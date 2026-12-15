@@ -237,7 +237,8 @@ namespace coacd
         merge.ComputeAPX(ch, params.apx_mode, true);
     }
 
-    double MergeConvexHulls(vector<Model> &partMeshs, vector<Model> &cvxs, Params &params, double epsilon, double threshold, OutputRange *output)
+    double MergeConvexHulls(vector<Model> &partMeshs, vector<Model> &cvxs, Params &params,
+                            ScoreScratch &score_scratch, double epsilon, double threshold, OutputRange *output)
     {
         logger::info(" - Merge Convex Hulls");
         size_t nConvexHulls = (size_t)cvxs.size();
@@ -258,7 +259,7 @@ namespace coacd
             vector<double> costMatrix;
             costMatrix.resize(bound); // only keeps the top half of the matrix
 
-            auto process_index = [&](int idx) {
+            auto process_index = [&](int idx, ScoreScratch &scratch) {
                 // Sampling inside ComputeHCost draws from the thread-local
                 // engine; reseed per pair so the cost does not depend on what
                 // this worker thread happened to process before.
@@ -268,14 +269,14 @@ namespace coacd
                 size_t local_p2 = idx - sum;                        // modular arithmetic from triangle number
                 local_p1++;
 
-                double dist = MeshDist(cvxs[local_p1], cvxs[local_p2]);
+                double dist = MeshDist(cvxs[local_p1], cvxs[local_p2], scratch.second.cloud);
                 if (dist < threshold)
                 {
                     Model combinedCH, combinedMesh;
                     MergeCH(cvxs[local_p1], cvxs[local_p2], combinedCH, params);
                     MergeMesh(partMeshs[local_p1], partMeshs[local_p2], combinedMesh);
 
-                    costMatrix[idx] = ComputeHCost(combinedMesh, combinedCH, params.rv_k, params.resolution, params.seed);
+                    costMatrix[idx] = ComputeHCost(combinedMesh, combinedCH, scratch, params.rv_k, params.resolution, params.seed);
                 }
                 else
                 {
@@ -284,11 +285,12 @@ namespace coacd
             };
 
 #if defined(_OPENMP)
-            // Use high-performance OpenMP parallel loop (variables are shared explicitly to support legacy GCC compilers).
-            #pragma omp parallel for default(none) shared(bound, process_index, costMatrix, cvxs, params, threshold, partMeshs)
-            for (int idx = 0; idx < bound; ++idx)
+            #pragma omp parallel default(none) shared(bound, process_index)
             {
-            	process_index(idx);
+                ScoreScratch scratch{};
+                #pragma omp for
+                for (int idx = 0; idx < bound; ++idx)
+                    process_index(idx, scratch);
             }
 #elif defined(WITH_STD_THREADS)
             // Fallback to standard library multi-threading when explicitly requested.
@@ -305,11 +307,12 @@ namespace coacd
             {
             	threads.emplace_back([t, chunk_size, bound, &process_index, &exceptions]() {
                     try {
+                        ScoreScratch scratch{};
                         int start_idx = t * chunk_size;
                         int end_idx = std::min(start_idx + chunk_size, bound);
                         for (int idx = start_idx; idx < end_idx; ++idx)
                         {
-                            process_index(idx);
+                            process_index(idx, scratch);
                         }
                     } catch (...) {
                         exceptions[t] = std::current_exception();
@@ -336,7 +339,7 @@ namespace coacd
             // Fallback to sequential execution when OpenMP and standard threads are disabled.
             for (int idx = 0; idx < bound; ++idx)
             {
-                process_index(idx);
+                process_index(idx, score_scratch);
             }
 #endif
 
@@ -414,14 +417,14 @@ namespace coacd
                 size_t rowIdx = ((p2 - 1) * p2) >> 1;
                 for (size_t i = 0; (i < p2); ++i)
                 {
-                    double dist = MeshDist(cvxs[p2], cvxs[i]);
+                    double dist = MeshDist(cvxs[p2], cvxs[i], score_scratch.second.cloud);
                     if (dist < threshold)
                     {
                         Model combinedCH, combinedMesh;
                         MergeCH(cvxs[p2], cvxs[i], combinedCH, params);
                         MergeMesh(partMeshs[p2], partMeshs[i], combinedMesh);
                         random_engine.seed(params.seed); // per-pair, matching process_index
-                        costMatrix[rowIdx++] = ComputeHCost(combinedMesh, combinedCH, params.rv_k, params.resolution, params.seed);
+                        costMatrix[rowIdx++] = ComputeHCost(combinedMesh, combinedCH, score_scratch, params.rv_k, params.resolution, params.seed);
                     }
                     else
                         costMatrix[rowIdx++] = INF;
@@ -430,14 +433,14 @@ namespace coacd
                 rowIdx += p2;
                 for (size_t i = p2 + 1; (i < costSize); ++i)
                 {
-                    double dist = MeshDist(cvxs[p2], cvxs[i]);
+                    double dist = MeshDist(cvxs[p2], cvxs[i], score_scratch.second.cloud);
                     if (dist < threshold)
                     {
                         Model combinedCH, combinedMesh;
                         MergeCH(cvxs[p2], cvxs[i], combinedCH, params);
                         MergeMesh(partMeshs[p2], partMeshs[i], combinedMesh);
                         random_engine.seed(params.seed); // per-pair, matching process_index
-                        costMatrix[rowIdx] = ComputeHCost(combinedMesh, combinedCH, params.rv_k, params.resolution, params.seed);
+                        costMatrix[rowIdx] = ComputeHCost(combinedMesh, combinedCH, score_scratch, params.rv_k, params.resolution, params.seed);
                     }
                     else
                         costMatrix[rowIdx] = INF;
@@ -500,7 +503,7 @@ namespace coacd
         ch = tmp;
     }
 
-    void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, double eps)
+    void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, PointCloud<double> &cloud, double eps)
     {
         logger::info(" - Extrude Convex Hulls");
         for (int i = 0; i < (int)cvxs.size(); i++)
@@ -511,7 +514,7 @@ namespace coacd
                 Model convex1 = cvxs[i], convex2 = cvxs[j];
                 Plane overlap_plane;
 
-                double dist = MeshDist(convex1, convex2);
+                double dist = MeshDist(convex1, convex2, cloud);
                 bool flag = ComputeOverlapFace(convex1, convex2, overlap_plane);
 
                 // only extrude the convex hulls along the normal of overlap plane
@@ -559,10 +562,9 @@ namespace coacd
         {
             ClipScratch clip;
             MctsWorkspace mcts;
+            ScoreScratch scoring;
         };
-#if !defined(_OPENMP) && !defined(WITH_STD_THREADS)
         PartitionWorkspace partition_workspace{};
-#endif
         struct PartitionResult
         {
             Model pos, neg; // Completed parts store their hull in pos.
@@ -599,7 +601,7 @@ namespace coacd
                 else
                 {
                     pmesh.ComputeAPX(pCH, params.apx_mode, true);
-                    h = ComputeHCost(pmesh, pCH, params.rv_k, params.resolution, params.seed, 0.0001, false);
+                    h = ComputeHCost(pmesh, pCH, workspace.scoring, params.rv_k, params.resolution, params.seed, 0.0001, false);
                     if (cut && std::isfinite(h))
                     {
                         cut->state = CachedCut::Scored;
@@ -635,7 +637,7 @@ namespace coacd
                         {
                             // An unvisited cut must begin with the same RNG state as a cold search.
                             pmesh.ComputeAPX(pCH, params.apx_mode, true);
-                            ComputeHCost(pmesh, pCH, params.rv_k, params.resolution, params.seed, 0.0001, false);
+                            ComputeHCost(pmesh, pCH, workspace.scoring, params.rv_k, params.resolution, params.seed, 0.0001, false);
                             known_score = false;
                         }
                         split = FindMctsCut(pmesh, params, bestplane, scratch, workspace.mcts);
@@ -765,7 +767,7 @@ namespace coacd
         }
         const auto finalize_start = std::chrono::steady_clock::now();
         if (params.merge)
-            MergeConvexHulls(pmeshs, parts, params, 0.02, 0.01, cuts ? &cuts->output : nullptr);
+            MergeConvexHulls(pmeshs, parts, params, partition_workspace.scoring, 0.02, 0.01, cuts ? &cuts->output : nullptr);
 
         if (params.decimate)
         {
@@ -786,7 +788,7 @@ namespace coacd
         }
 
         if (params.extrude)
-            ExtrudeConvexHulls(parts, params);
+            ExtrudeConvexHulls(parts, params, partition_workspace.scoring.second.cloud);
         if (cuts)
         {
             using std::chrono::duration_cast;

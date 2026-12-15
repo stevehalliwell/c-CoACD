@@ -15,6 +15,7 @@
 #include <map>
 #include <unordered_map>
 
+#include "cost.h"
 #include "nanoflann.hpp"
 #include "shape.h"
 using namespace std;
@@ -146,13 +147,14 @@ namespace coacd
         }
     }
 
-    double face_hausdorff_distance(Model &meshA, vector<vec3d> &XA, vector<int> &idA, Model &meshB, vector<vec3d> &XB, vector<int> &idB, bool flag = false)
+    double face_hausdorff_distance(const Model &meshA, const Model &meshB, ScoreScratch &scratch)
     {
+        auto &[XA, idA, cloudA] = scratch.first;
+        auto &[XB, idB, cloudB] = scratch.second;
         int nA = XA.size();
         int nB = XB.size();
         double cmax = 0;
 
-        PointCloud<double> cloudA, cloudB;
         vec2PointCloud(cloudA, XA);
         vec2PointCloud(cloudB, XB);
 
