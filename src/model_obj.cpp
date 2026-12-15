@@ -2,7 +2,7 @@
 #include "model_obj.h"
 #include "sobol_2d.h"
 #include "process.h"
-#include "quickhull/QuickHull.hpp"
+#include "hull_workspace.h"
 #include "btConvexHull/btConvexHullComputer.h"
 #include "nanoflann.hpp"
 
@@ -20,7 +20,10 @@ namespace coacd
         if (apx_mode == "box")
             ComputeBOX(convex);
         else if (apx_mode == "ch" and !if_vch)
-            ComputeCH(convex);
+        {
+            QuickHullWorkspace workspace{};
+            ComputeCH(convex, workspace);
+        }
         else
             ComputeVCH(convex);
     }
@@ -59,35 +62,33 @@ namespace coacd
         convex.triangles.push_back({3, 7, 4});
     }
 
-    void Model::ComputeCH(Model &convex, bool if_vch)
+    void Model::ComputeCH(Model &convex, QuickHullWorkspace &workspace)
     {
-        /* fast convex hull algorithm */
-        bool flag = true;
-        quickhull::QuickHull<float> qh; // Could be double as well
-        vector<quickhull::Vector3<float>> pointCloud;
-        // Add points to point cloud
-        for (int i = 0; i < (int)points.size(); i++)
-        {
-            pointCloud.push_back(quickhull::Vector3<float>(points[i][0], points[i][1], points[i][2]));
-        }
+        convex.Clear();
+        workspace.points.clear();
+        workspace.points.reserve(points.size());
+        for (const auto &point : points)
+            workspace.points.emplace_back(point[0], point[1], point[2]);
 
-        auto hull = qh.getConvexHull(pointCloud, true, false, flag);
-        if (!flag)
-        {
-            // backup convex hull algorithm, stable but slow
-            ComputeVCH(convex);
-            return;
-        }
-        const auto &indexBuffer = hull.getIndexBuffer();
-        const auto &vertexBuffer = hull.getVertexBuffer();
-        for (int i = 0; i < (int)vertexBuffer.size(); i++)
-        {
-            convex.points.push_back({vertexBuffer[i].x, vertexBuffer[i].y, vertexBuffer[i].z});
-        }
-        for (int i = 0; i < (int)indexBuffer.size(); i += 3)
-        {
-            convex.triangles.push_back({(int)indexBuffer[i + 2], (int)indexBuffer[i + 1], (int)indexBuffer[i]});
-        }
+        // A zero entry means unseen. Number vertices by first face encounter.
+        workspace.remap.assign(points.size(), 0);
+        const bool ok = workspace.hull.emitHullFaces(workspace.points, workspace.face_seen,
+                                                     workspace.face_stack, [&](auto face) {
+            for (auto &index : face)
+            {
+                auto &mapped = workspace.remap[index];
+                if (!mapped)
+                {
+                    const auto &point = workspace.points[index];
+                    convex.points.push_back({point.x, point.y, point.z});
+                    mapped = convex.points.size();
+                }
+                index = mapped - 1;
+            }
+            // Match the previous CCW hull buffer followed by Model's winding reversal.
+            convex.triangles.push_back({int(face[1]), int(face[2]), int(face[0])});
+        });
+        if (!ok) ComputeVCH(convex);
     }
 
     void Model::ComputeVCH(Model &convex)

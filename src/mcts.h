@@ -1,6 +1,7 @@
 #pragma once
 
 #include "clip.h"
+#include "hull_workspace.h"
 #include <limits>
 
 namespace coacd
@@ -52,6 +53,7 @@ namespace coacd
         SearchState rollout;
         vector<Plane> planes, path, best_path, backtrack;
         Model trial_pos, trial_neg, hull_pos, hull_neg;
+        QuickHullWorkspace hull;
     };
 
     bool FindMctsCut(Model &mesh, Params &params, Plane &cut, ClipScratch &clip, MctsWorkspace &workspace);

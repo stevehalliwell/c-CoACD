@@ -117,6 +117,16 @@ namespace quickhull {
 		// The public getConvexHull functions will setup a VertexDataSource object and call this
 		ConvexHull<FloatType> getConvexHull(const VertexDataSource<FloatType>& pointCloud, bool CCW, bool useOriginalIndices, bool& flag, FloatType eps);
 	public:
+		// Emit ordered source indices without constructing an owning ConvexHull.
+		template <typename Emit>
+		bool emitHullFaces(const std::vector<vec3>& points, std::vector<bool>& seen,
+		                   std::vector<size_t>& stack, Emit&& emit) {
+			const bool ok = buildMesh(VertexDataSource<FloatType>(points), true, false, defaultEps<FloatType>());
+			if (ok) visitHullFaces(m_mesh, seen, stack, emit);
+			m_vertexData = {};
+			return ok;
+		}
+
 		// Computes convex hull for a given point cloud.
 		// Params:
 		//   pointCloud: a vector of of 3D points

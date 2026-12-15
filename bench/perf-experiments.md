@@ -209,6 +209,23 @@ No repeated stable-part clip proposals in the lid, body, Voron, or Menger rollou
 
 The first-side score bound would skip `124`, `838`, `213`, and `2,325` negative-side hull builds on those four fixtures, respectively. Raw local reports: `build/bench/perf/rollout-repeat-profile/`.
 
+## 31 — Combined rollout, output, and Hausdorff checkpoint
+
+Verify `00fdfd0` against `4007770`. All 12 frozen fixtures matched ordered hull bytes. Static/shared C99 and Sobol tests passed (`12/12` build steps).
+
+Unchanged/candidate/replay medians in ms: body cold `3,893 / 3,141 / 3,879`, body warm `1,217 / 763 / 1,211`, lid cold `1,249 / 1,059 / 1,241`, lid warm `317 / 193 / 311`. This comparison excludes the later QuickHull experiment. Raw local reports: `build/bench/perf/rollout-output-checkpoint/`.
+
+## 32 — Inline CDT flip stack (deferred)
+
+Try 32 inline triangle IDs per vertex insertion, with vector overflow. Fill the stack through caller references. Preserve LIFO order and triangulation. Both public repaired fixtures matched cold ordered hull bytes. ABBA, two samples per variant: Menger `31,419 → 30,989 ms`, Voron `3,103 → 3,099 ms`. Ranges overlap. Do not carry the CDT patch for this result. Raw local reports: `build/bench/perf/cdt-flip-stack/`.
+
+## 33 — Reuse QuickHull scratch and emit into caller storage
+
+One QuickHull workspace per search worker. Reuse float input conversion, face traversal, index remap, and point-list backing. Emit directly into the caller's `Model`. Keep face visitation, first-encounter vertex numbering, winding, and Bullet fallback. Keep output geometry separate from scratch.
+
+Isolated from `cbd8061`. Cold medians in ms, unchanged/candidate/replay: body `3,045 / 2,720 / 3,209`, lid `976 / 889 / 1,056`. Both candidate ranges disjoint from the two unchanged brackets. No warm claim. Exact on tuning, Spot, and Voron in the isolated run. Combined checkpoint matched all 12 frozen fixtures, with C99, Sobol, and 2,000 QuickHull reuse differential cases passing (`14/14` build steps). Raw local reports: `build/bench/perf/quickhull-caller-storage/` and `build/bench/perf/quickhull-current/`.
+
 ## Next allocation checks
 
-- Benchmark caller-owned QuickHull emission and buffer reuse. Check CDT vertex-insertion flip stack with inline entries and spill past capacity. Keep third-party patch local until measurements justify carrying it.
+- Count QuickHull allocation requests before and after reuse. Do not use instrumented timings as speed evidence.
+- Test canonical clip edge lookup and skip repeated adjacent triangle tests in Hausdorff.

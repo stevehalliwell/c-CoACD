@@ -47,6 +47,34 @@
 
 namespace quickhull {
 
+	// Keep output face and first-encounter vertex order for all emitters.
+	template <typename T, typename Emit>
+	void visitHullFaces(const MeshBuilder<T>& mesh, std::vector<bool>& seen,
+	                    std::vector<size_t>& stack, Emit&& emit) {
+		seen.assign(mesh.m_faces.size(), false);
+		stack.clear();
+		for (size_t i = 0; i < mesh.m_faces.size(); ++i) {
+			if (!mesh.m_faces[i].isDisabled()) {
+				stack.push_back(i);
+				break;
+			}
+		}
+		while (!stack.empty()) {
+			const size_t top = stack.back();
+			stack.pop_back();
+			assert(!mesh.m_faces[top].isDisabled());
+			if (seen[top]) continue;
+			seen[top] = true;
+			const auto halfEdges = mesh.getHalfEdgeIndicesOfFace(mesh.m_faces[top]);
+			for (size_t edge : halfEdges) {
+				const size_t adjacent = mesh.m_halfEdges[mesh.m_halfEdges[edge].m_opp].m_face;
+				if (!seen[adjacent] && !mesh.m_faces[adjacent].isDisabled())
+					stack.push_back(adjacent);
+			}
+			emit(mesh.getVertexIndicesOfFace(mesh.m_faces[top]));
+		}
+	}
+
 	template<typename T>
 	class ConvexHull {
 		std::unique_ptr<std::vector<Vector3<T>>> m_optimizedVertexBuffer;
@@ -116,59 +144,26 @@ namespace quickhull {
 				m_optimizedVertexBuffer.reset(new std::vector<Vector3<T>>());
 			}
 			
-			std::vector<bool> faceProcessed(mesh.m_faces.size(),false);
+			std::vector<bool> faceProcessed;
 			std::vector<size_t> faceStack;
-			std::unordered_map<size_t,size_t> vertexIndexMapping; // Map vertex indices from original point cloud to the new mesh vertex indices
-			for (size_t i = 0;i<mesh.m_faces.size();i++) {
-				if (!mesh.m_faces[i].isDisabled()) {
-					faceStack.push_back(i);
-					break;
-				}
-			}
-			if (faceStack.size()==0) {
-				return;
-			}
-
+			std::unordered_map<size_t,size_t> vertexIndexMapping;
 			const size_t iCCW = CCW ? 1 : 0;
 			const size_t finalMeshFaceCount = mesh.m_faces.size() - mesh.m_disabledFaces.size();
 			m_indices.reserve(finalMeshFaceCount*3);
 
-			while (faceStack.size()) {
-				auto it = faceStack.end()-1;
-				size_t top = *it;
-				assert(!mesh.m_faces[top].isDisabled());
-				faceStack.erase(it);
-				if (faceProcessed[top]) {
-					continue;
-				}
-				else {
-					faceProcessed[top]=true;
-					auto halfEdges = mesh.getHalfEdgeIndicesOfFace(mesh.m_faces[top]);
-					size_t adjacent[] = {mesh.m_halfEdges[mesh.m_halfEdges[halfEdges[0]].m_opp].m_face,mesh.m_halfEdges[mesh.m_halfEdges[halfEdges[1]].m_opp].m_face,mesh.m_halfEdges[mesh.m_halfEdges[halfEdges[2]].m_opp].m_face};
-					for (auto a : adjacent) {
-						if (!faceProcessed[a] && !mesh.m_faces[a].isDisabled()) {
-							faceStack.push_back(a);
-						}
+			visitHullFaces(mesh, faceProcessed, faceStack, [&](auto vertices) {
+				if (!useOriginalIndices) {
+					for (auto& v : vertices) {
+						const auto [it, inserted] = vertexIndexMapping.try_emplace(v, m_optimizedVertexBuffer->size());
+						if (inserted) m_optimizedVertexBuffer->push_back(pointCloud[v]);
+						v = it->second;
 					}
-					auto vertices = mesh.getVertexIndicesOfFace(mesh.m_faces[top]);
-					if (!useOriginalIndices) {
-						for (auto& v : vertices) {
-							auto itV = vertexIndexMapping.find(v);
-							if (itV == vertexIndexMapping.end()) {
-								m_optimizedVertexBuffer->push_back(pointCloud[v]);
-								vertexIndexMapping[v] = m_optimizedVertexBuffer->size()-1;
-								v = m_optimizedVertexBuffer->size()-1;
-							}
-							else {
-								v = itV->second;
-							}
-						}
-					}
-					m_indices.push_back(vertices[0]);
-					m_indices.push_back(vertices[1 + iCCW]);
-					m_indices.push_back(vertices[2 - iCCW]);
 				}
-			}
+				m_indices.push_back(vertices[0]);
+				m_indices.push_back(vertices[1 + iCCW]);
+				m_indices.push_back(vertices[2 - iCCW]);
+			});
+			if (m_indices.empty()) return;
 			
 			if (!useOriginalIndices) {
 				m_vertices = VertexDataSource<T>(*m_optimizedVertexBuffer);

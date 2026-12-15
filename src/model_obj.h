@@ -55,6 +55,8 @@ namespace coacd
         };
     };
 
+    struct QuickHullWorkspace;
+
     class Model
     {
     public:
@@ -81,7 +83,7 @@ namespace coacd
         double *GetBBox() { return bbox; }
         void ComputeAPX(Model &convex, string apx_mode = "ch", bool if_vch = false);
         void ComputeBOX(Model &convex);
-        void ComputeCH(Model &convex, bool if_vch = false);
+        void ComputeCH(Model &convex, QuickHullWorkspace &workspace);
         void ComputeVCH(Model &convex);
     };
 

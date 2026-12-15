@@ -5,7 +5,8 @@
 
 namespace coacd
 {
-    static bool clip_by_path(Model &m, double &final_cost, Params &params, Plane &first_plane, vector<Plane> &best_path, ClipScratch &scratch)
+    static bool clip_by_path(Model &m, double &final_cost, Params &params, Plane &first_plane,
+                             vector<Plane> &best_path, ClipScratch &scratch, QuickHullWorkspace &hull)
     {
         int worst_idx = 0;
         vector<double> scores;
@@ -21,8 +22,8 @@ namespace coacd
             final_cost = INF;
             return false;
         }
-        pos.ComputeAPX(posCH);
-        neg.ComputeAPX(negCH);
+        pos.ComputeCH(posCH, hull);
+        neg.ComputeCH(negCH, hull);
         double pos_cost = ComputeRv(pos, posCH, params.rv_k);
         double neg_cost = ComputeRv(neg, negCH, params.rv_k);
         scores.push_back(pos_cost);
@@ -46,8 +47,8 @@ namespace coacd
                 final_cost = INF;
                 return false;
             }
-            _pos.ComputeAPX(_posCH);
-            _neg.ComputeAPX(_negCH);
+            _pos.ComputeCH(_posCH, hull);
+            _neg.ComputeCH(_negCH, hull);
             double _pos_cost = ComputeRv(_pos, _posCH, params.rv_k);
             double _neg_cost = ComputeRv(_neg, _negCH, params.rv_k);
 
@@ -88,7 +89,7 @@ namespace coacd
     }
 
     static bool TernaryMCTS(Model &m, Params &params, Plane &bestplane, vector<Plane> &best_path, double best_cost,
-                     ClipScratch &scratch, bool mode = true, double epsilon = 0.0001)
+                     ClipScratch &scratch, QuickHullWorkspace &hull, bool mode = true, double epsilon = 0.0001)
     {
         double *bbox = m.GetBBox();
         double interval;
@@ -126,10 +127,10 @@ namespace coacd
                 Plane p1 = Plane(1.0, 0.0, 0.0, -m1), p2 = Plane(1.0, 0.0, 0.0, -m2);
 
                 double E1;
-                flag = clip_by_path(m, E1, params, p1, best_path, scratch);
+                flag = clip_by_path(m, E1, params, p1, best_path, scratch, hull);
 
                 double E2;
-                flag = clip_by_path(m, E2, params, p2, best_path, scratch);
+                flag = clip_by_path(m, E2, params, p2, best_path, scratch, hull);
 
                 if (E1 < E2)
                 {
@@ -144,7 +145,7 @@ namespace coacd
             }
             Plane tp;
             tp = Plane(1.0, 0.0, 0.0, -res);
-            flag = clip_by_path(m, Hmin, params, tp, best_path, scratch);
+            flag = clip_by_path(m, Hmin, params, tp, best_path, scratch, hull);
 
             if (Hmin < best_cost)
                 bestplane = tp;
@@ -184,10 +185,10 @@ namespace coacd
                 Plane p1 = Plane(0.0, 1.0, 0.0, -m1), p2 = Plane(0.0, 1.0, 0.0, -m2);
 
                 double E1;
-                flag = clip_by_path(m, E1, params, p1, best_path, scratch);
+                flag = clip_by_path(m, E1, params, p1, best_path, scratch, hull);
 
                 double E2;
-                flag = clip_by_path(m, E2, params, p2, best_path, scratch);
+                flag = clip_by_path(m, E2, params, p2, best_path, scratch, hull);
                 if (E1 < E2)
                 {
                     right = m2;
@@ -201,7 +202,7 @@ namespace coacd
             }
             Plane tp;
             tp = Plane(0.0, 1.0, 0.0, -res);
-            flag = clip_by_path(m, Hmin, params, tp, best_path, scratch);
+            flag = clip_by_path(m, Hmin, params, tp, best_path, scratch, hull);
 
             if (Hmin < best_cost)
                 bestplane = tp;
@@ -241,10 +242,10 @@ namespace coacd
                 Plane p1 = Plane(0.0, 0.0, 1.0, -m1), p2 = Plane(0.0, 0.0, 1.0, -m2);
 
                 double E1;
-                flag = clip_by_path(m, E1, params, p1, best_path, scratch);
+                flag = clip_by_path(m, E1, params, p1, best_path, scratch, hull);
 
                 double E2;
-                flag = clip_by_path(m, E2, params, p2, best_path, scratch);
+                flag = clip_by_path(m, E2, params, p2, best_path, scratch, hull);
                 if (E1 < E2)
                 {
                     right = m2;
@@ -258,7 +259,7 @@ namespace coacd
             }
             Plane tp;
             tp = Plane(0.0, 0.0, 1.0, -res);
-            flag = clip_by_path(m, Hmin, params, tp, best_path, scratch);
+            flag = clip_by_path(m, Hmin, params, tp, best_path, scratch, hull);
 
             if (Hmin < best_cost)
                 bestplane = tp;
@@ -371,8 +372,8 @@ namespace coacd
     static void ScorePair(Model &pos, Model &neg, const Params &params, MctsWorkspace &workspace,
                           double &cost_pos, double &cost_neg)
     {
-        pos.ComputeAPX(workspace.hull_pos);
-        neg.ComputeAPX(workspace.hull_neg);
+        pos.ComputeCH(workspace.hull_pos, workspace.hull);
+        neg.ComputeCH(workspace.hull_neg, workspace.hull);
         cost_pos = ComputeRv(pos, workspace.hull_pos, params.rv_k);
         cost_neg = ComputeRv(neg, workspace.hull_neg, params.rv_k);
     }
@@ -461,12 +462,12 @@ namespace coacd
             if (!Clip(mesh, workspace.trial_pos, workspace.trial_neg, plane, cut_area, clip) ||
                 workspace.trial_pos.points.empty() || workspace.trial_neg.points.empty())
                 continue;
-            workspace.trial_pos.ComputeAPX(workspace.hull_pos);
+            workspace.trial_pos.ComputeCH(workspace.hull_pos, workspace.hull);
             const double cost_pos = ComputeRv(workspace.trial_pos, workspace.hull_pos, params.rv_k);
             // The first side alone can rule out a strict improvement.
             if (cost_pos >= best_cost)
                 continue;
-            workspace.trial_neg.ComputeAPX(workspace.hull_neg);
+            workspace.trial_neg.ComputeCH(workspace.hull_neg, workspace.hull);
             const double cost_neg = ComputeRv(workspace.trial_neg, workspace.hull_neg, params.rv_k);
             const double cost = max(cost_pos, cost_neg);
             if (cost < best_cost)
@@ -549,7 +550,7 @@ namespace coacd
         part.mesh = mesh;
         InitPart(part, params);
         workspace.nodes[root].state.parts.push_back({initial, 0, INF});
-        part.mesh.ComputeAPX(workspace.hull_pos);
+        part.mesh.ComputeCH(workspace.hull_pos, workspace.hull);
         const double cost = ComputeRv(part.mesh, workspace.hull_pos, params.rv_k) / params.mcts_max_depth;
         for (int i = 0; i < params.mcts_iteration; ++i)
         {
@@ -562,7 +563,7 @@ namespace coacd
         if (best == NoSearchNode)
             return false;
         cut = workspace.nodes[best].state.plane;
-        TernaryMCTS(mesh, params, cut, workspace.best_path, workspace.nodes[best].quality, clip);
+        TernaryMCTS(mesh, params, cut, workspace.best_path, workspace.nodes[best].quality, clip, workspace.hull);
         return true;
     }
 }

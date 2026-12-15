@@ -338,7 +338,6 @@ namespace quickhull {
 		}
 		
 		// Cleanup
-		m_indexVectorPool.clear();
 		// return true;
 		return flag;
 	}

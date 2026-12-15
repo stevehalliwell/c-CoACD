@@ -52,7 +52,7 @@ pub fn build(b: *std.Build) void {
         b.getInstallStep().dependOn(&b.addInstallHeaderFile(source, b.fmt("CoACD/{s}", .{header})).step);
     }
 
-    const test_step = b.step("test", "Run C99 API and Sobol sequence checks");
+    const test_step = b.step("test", "Run C99 API, Sobol sequence, and QuickHull reuse checks");
     const static_check = addC99Check(b, target, optimize, static, "check_coacd_static");
     static_check.root_module.addCMacro("COACD_STATIC", "1");
     test_step.dependOn(&b.addRunArtifact(static_check).step);
@@ -61,12 +61,13 @@ pub fn build(b: *std.Build) void {
     const shared_run = if (windows) runBesideDll(b, shared_check, shared) else b.addRunArtifact(shared_check);
     test_step.dependOn(&shared_run.step);
 
-    const sobol_check = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
-    sobol_check.addIncludePath(b.path("src"));
-    sobol_check.addCSourceFiles(.{ .files = &.{"tests/check_sobol_2d.cpp"}, .flags = &.{"-std=c++20"} });
-    sobol_check.linkLibrary(static);
-    const sobol_run = b.addRunArtifact(b.addExecutable(.{ .name = "check_sobol_2d", .root_module = sobol_check }));
-    test_step.dependOn(&sobol_run.step);
+    for ([_][]const u8{ "check_sobol_2d", "check_quickhull_reuse" }) |name| {
+        const check = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+        check.addIncludePath(b.path("src"));
+        check.addCSourceFiles(.{ .files = &.{b.fmt("tests/{s}.cpp", .{name})}, .flags = &.{"-std=c++20"} });
+        check.linkLibrary(static);
+        test_step.dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = name, .root_module = check })).step);
+    }
 
     const hash = b.addObject(.{
         .name = "bench-hash",
