@@ -34,7 +34,7 @@ int main()
         auto a = MeshWithTetrahedra(i % 5 == 0 ? 0 : (i % 3 == 0 ? 16 : 1), i * 0.03125, 0.5);
         auto b = MeshWithTetrahedra(i % 7 == 0 ? 0 : (i % 3 == 1 ? 12 : 2), i * 0.0625, 0.625);
         ScoreScratch fresh{};
-        const unsigned resolution = i % 13 == 0 ? 0 : 900 + i * 19;
+        const unsigned resolution = i % 13 == 0 ? 0 : (i == 9 ? 12000 : 900 + i * 19);
         random_engine.seed(i);
         const double reference = ComputeHCost(a, b, fresh, 0.3, resolution, i);
         const auto end_state = random_engine;
@@ -47,8 +47,8 @@ int main()
         }
         if (!a.points.empty() && !b.points.empty())
         {
-            const double reference_dist = MeshDist(a, b, fresh.second.cloud);
-            const double candidate_dist = MeshDist(a, b, reuse.second.cloud);
+            const double reference_dist = MeshDist(a, b, fresh);
+            const double candidate_dist = MeshDist(a, b, reuse);
             if (!Exact(candidate_dist, reference_dist)) return 2;
         }
     }

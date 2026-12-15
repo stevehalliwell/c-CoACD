@@ -269,7 +269,7 @@ namespace coacd
                 size_t local_p2 = idx - sum;                        // modular arithmetic from triangle number
                 local_p1++;
 
-                double dist = MeshDist(cvxs[local_p1], cvxs[local_p2], scratch.second.cloud);
+                double dist = MeshDist(cvxs[local_p1], cvxs[local_p2], scratch);
                 if (dist < threshold)
                 {
                     Model combinedCH, combinedMesh;
@@ -417,7 +417,7 @@ namespace coacd
                 size_t rowIdx = ((p2 - 1) * p2) >> 1;
                 for (size_t i = 0; (i < p2); ++i)
                 {
-                    double dist = MeshDist(cvxs[p2], cvxs[i], score_scratch.second.cloud);
+                    double dist = MeshDist(cvxs[p2], cvxs[i], score_scratch);
                     if (dist < threshold)
                     {
                         Model combinedCH, combinedMesh;
@@ -433,7 +433,7 @@ namespace coacd
                 rowIdx += p2;
                 for (size_t i = p2 + 1; (i < costSize); ++i)
                 {
-                    double dist = MeshDist(cvxs[p2], cvxs[i], score_scratch.second.cloud);
+                    double dist = MeshDist(cvxs[p2], cvxs[i], score_scratch);
                     if (dist < threshold)
                     {
                         Model combinedCH, combinedMesh;
@@ -503,7 +503,7 @@ namespace coacd
         ch = tmp;
     }
 
-    void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, PointCloud<double> &cloud, double eps)
+    void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, ScoreScratch &scratch, double eps)
     {
         logger::info(" - Extrude Convex Hulls");
         for (int i = 0; i < (int)cvxs.size(); i++)
@@ -514,7 +514,7 @@ namespace coacd
                 Model convex1 = cvxs[i], convex2 = cvxs[j];
                 Plane overlap_plane;
 
-                double dist = MeshDist(convex1, convex2, cloud);
+                double dist = MeshDist(convex1, convex2, scratch);
                 bool flag = ComputeOverlapFace(convex1, convex2, overlap_plane);
 
                 // only extrude the convex hulls along the normal of overlap plane
@@ -788,7 +788,7 @@ namespace coacd
         }
 
         if (params.extrude)
-            ExtrudeConvexHulls(parts, params, partition_workspace.scoring.second.cloud);
+            ExtrudeConvexHulls(parts, params, partition_workspace.scoring);
         if (cuts)
         {
             using std::chrono::duration_cast;

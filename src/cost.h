@@ -3,6 +3,10 @@
 #include <string>
 #include <fstream>
 #include <vector>
+#include <bit>
+#include <cstddef>
+#include <memory>
+#include <memory_resource>
 
 #include <math.h>
 #include <limits>
@@ -24,6 +28,28 @@ namespace coacd
             PointCloud<double> cloud;
         };
         Surface first, second;
+        struct NodeBacking
+        {
+            std::unique_ptr<std::byte[]> buffer;
+            std::size_t capacity = 0;
+            std::size_t needed = 0;
+
+            std::pmr::monotonic_buffer_resource begin()
+            {
+                // Grow only between queries. The arena owns overflow until both trees are gone.
+                const auto target = std::max<std::size_t>(64 * 1024, needed);
+                if (target > capacity)
+                {
+                    constexpr auto max_power = std::size_t(1) << (std::numeric_limits<std::size_t>::digits - 1);
+                    const auto next = target <= max_power ? std::bit_ceil(target) : target;
+                    buffer = std::make_unique_for_overwrite<std::byte[]>(next);
+                    capacity = next;
+                }
+                return std::pmr::monotonic_buffer_resource(buffer.get(), capacity, std::pmr::new_delete_resource());
+            }
+
+            void record(std::size_t bytes) { needed = std::max(needed, bytes); }
+        } nodes;
     };
 
     double ComputeRv(Model &tmesh1, Model &tmesh2, double k, double epsilon = 0.0001);
@@ -31,5 +57,5 @@ namespace coacd
     double ComputeHb(Model &cvx1, Model &cvx2, Model &cvxCH, unsigned int resolution, unsigned int seed);
     double ComputeHCost(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, double k, unsigned int resolution, unsigned int seed = 1235, double epsilon = 0.0001, bool flag = false);
     double ComputeHCost(Model &cvx1, Model &cvx2, Model &cvxCH, double k, unsigned int resolution, unsigned int seed = 1235, double epsilon = 0.0001);
-    double MeshDist(const Model &ch1, const Model &ch2, PointCloud<double> &cloud);
+    double MeshDist(const Model &ch1, const Model &ch2, ScoreScratch &scratch);
 }

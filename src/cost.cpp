@@ -75,11 +75,11 @@ namespace coacd
     return max(h1, h2);
   }
 
-  double MeshDist(const Model &ch1, const Model &ch2, PointCloud<double> &cloudB)
+  double MeshDist(const Model &ch1, const Model &ch2, ScoreScratch &scratch)
   {
     const auto &XA = ch1.points;
     int nA = XA.size();
-
+    auto &cloudB = scratch.second.cloud;
     vec2PointCloud(cloudB, ch2.points);
 
     typedef KDTreeSingleIndexAdaptor<
@@ -89,8 +89,11 @@ namespace coacd
         >
         my_kd_tree_t;
 
+    auto node_arena = scratch.nodes.begin();
     my_kd_tree_t indexB(3 /*dim*/, cloudB, KDTreeSingleIndexAdaptorParams(10 /* max leaf */));
+    indexB.pool.borrow_blocks(node_arena);
     indexB.buildIndex();
+    scratch.nodes.record(indexB.pool.allocatedMemory);
 
     double minDist = INF;
     for (int i = 0; i < nA; i++)

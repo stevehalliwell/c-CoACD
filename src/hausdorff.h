@@ -165,10 +165,14 @@ namespace coacd
             >
             my_kd_tree_t;
 
+        auto node_arena = scratch.nodes.begin();
         my_kd_tree_t indexA(3 /*dim*/, cloudA, KDTreeSingleIndexAdaptorParams(10 /* max leaf */));
         my_kd_tree_t indexB(3 /*dim*/, cloudB, KDTreeSingleIndexAdaptorParams(10 /* max leaf */));
+        indexA.pool.borrow_blocks(node_arena);
+        indexB.pool.borrow_blocks(node_arena);
         indexA.buildIndex();
         indexB.buildIndex();
+        scratch.nodes.record(indexA.pool.allocatedMemory + indexB.pool.allocatedMemory);
 
         // Once the minimum cannot raise cmax, further neighbors do not matter.
         // Do not prune above the distance where the nearest-sample fallback applies.

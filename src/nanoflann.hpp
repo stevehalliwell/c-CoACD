@@ -55,6 +55,7 @@
 #include <cstdlib> // for abs()
 #include <functional>
 #include <limits> // std::reference_wrapper
+#include <memory_resource>
 #include <stdexcept>
 #include <vector>
 
@@ -693,6 +694,7 @@ namespace nanoflann
     size_t remaining; /* Number of bytes left in current block of storage. */
     void *base;       /* Pointer to base of current block of storage. */
     void *loc;        /* Current location in block to next allocate memory. */
+    std::pmr::monotonic_buffer_resource *arena = nullptr;
 
     void internal_init()
     {
@@ -700,11 +702,20 @@ namespace nanoflann
       base = NULL;
       usedMemory = 0;
       wastedMemory = 0;
+      allocatedMemory = 0;
     }
 
   public:
     size_t usedMemory;
     size_t wastedMemory;
+    size_t allocatedMemory;
+
+    // Borrow blocks until the caller releases the arena after the last tree.
+    void borrow_blocks(std::pmr::monotonic_buffer_resource &storage)
+    {
+      assert(base == NULL);
+      arena = &storage;
+    }
 
     /**
         Default constructor. Initializes a new pool.
@@ -719,6 +730,11 @@ namespace nanoflann
     /** Frees all allocated memory chunks */
     void free_all()
     {
+      if (arena)
+      {
+        internal_init();
+        return;
+      }
       while (base != NULL)
       {
         void *prev =
@@ -755,8 +771,7 @@ namespace nanoflann
                 ? size + sizeof(void *) + (WORDSIZE - 1)
                 : BLOCKSIZE;
 
-        // use the standard C malloc to allocate memory
-        void *m = ::malloc(blocksize);
+        void *m = arena ? arena->allocate(blocksize, WORDSIZE) : ::malloc(blocksize);
         if (!m)
         {
           fprintf(stderr, "Failed to allocate memory.\n");
@@ -765,7 +780,7 @@ namespace nanoflann
 
         /* Fill first word of new block with pointer to previous block. */
         static_cast<void **>(m)[0] = base;
-        base = m;
+        allocatedMemory += blocksize;
 
         size_t shift = 0;
         // int size_t = (WORDSIZE - ( (((size_t)m) + sizeof(void*)) &

@@ -317,6 +317,18 @@ Cold diagnostic, ordinary allocation requests in sampling, Hausdorff setup, and 
 
 Native warm ABBA from `e01b614`: body `752 → 750 ms` (overlap), lid `187 → 182 ms` (ranges disjoint by `0.8 ms`). Cold ranges overlap. Retain for allocation reduction, not a timing claim. All 12 frozen fixtures exact; Zig tests `16/16`, including 40 fresh-vs-reused score/RNG cases. Standard-thread process source compiled; optional threaded runtime not measured. Raw local reports: `build/bench/perf/score-scratch/` and `build/bench/perf/score-scratch-profile/`.
 
+## 50 — Reuse KD node backing across score queries
+
+Both live Hausdorff trees borrow from one worker-owned node buffer. Start at `64 KiB`; grow only between queries to the observed peak block demand rounded up to a power of two. A query-scoped monotonic resource releases overflow after the last tree. Default nanoflann users still own their blocks. This is growable backing, not virtual address reservation.
+
+Count actual KD node backing and spill requests, not logical blocks. Cold lid `626 → 4`, body `2,975 → 4`, Voron `285 → 3`, Menger `38,479 → 6`. Menger retained `2,097,152 B`, with `1,966,208 B` peak live spill and zero live spill on return. Body retained `524,288 B`. Exact on all 12 frozen fixtures; Zig `16/16`; 48,000 ordered KNN comparisons with forced overflow matched the default pool. Standard-thread process source compiled; threaded runtime not measured.
+
+Initial native bracket showed slower warm lid (`199 → 247 ms`), with timing drift across phases. Focused interleaved replay, four samples per variant, overlapped at `190 → 193 ms`; cold lid also overlapped. Keep for allocation reduction, not a speed claim. Raw local reports: `build/bench/perf/kd-node-backing/`, `build/bench/perf/kd-node-backing-profile/`, and `build/bench/perf/kd-node-backing-lid-replay/`.
+
+## 51 — Round KD backing to 64 KiB increments (deferred)
+
+Exact cold on lid, body, and both public repairs. Menger retained `1,572,864 B` instead of `2,097,152 B`, but grew six times instead of twice. Spills increased `4 → 8`; peak live spill rose `1,966,208 → 3,014,688 B`. Keep power-of-two growth until backing can grow without replacing its allocation. Raw local reports: `build/bench/perf/kd-node-64k/`.
+
 ## Next checks
 
-- Reuse KD node backing, then index arrays. Measure actual backing allocations, overflow, and peak live bytes separately from logical requests.
+- Reuse KD index arrays. Carry forward per-worker lifetimes and measure reservation, demand, and spill separately.
