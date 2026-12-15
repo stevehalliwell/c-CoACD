@@ -80,7 +80,7 @@ namespace coacd
         void AlignToPrincipalAxes();
         void ExtractPointSet(vector<vec3d> &samples, vector<int> &sample_tri_ids, unsigned int seed = 1235, size_t resolution = 2000, double base = 0, bool flag = false, Plane plane = Plane(0, 0, 0, 0));
         double *GetBBox() { return bbox; }
-        void ComputeAPX(Model &convex, string apx_mode = "ch", bool if_vch = false);
+        void ComputeAPX(Model &convex, const string &apx_mode);
         void ComputeBOX(Model &convex);
         void ComputeCH(Model &convex, QuickHullWorkspace &workspace);
         void ComputeVCH(Model &convex);

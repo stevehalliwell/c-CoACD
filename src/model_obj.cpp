@@ -8,7 +8,7 @@
 namespace coacd
 {
 
-    void Model::ComputeAPX(Model &convex, string apx_mode, bool if_vch)
+    void Model::ComputeAPX(Model &convex, const string &apx_mode)
     {
         // clean convex points and triangles
         convex.points.clear();
@@ -16,11 +16,6 @@ namespace coacd
 
         if (apx_mode == "box")
             ComputeBOX(convex);
-        else if (apx_mode == "ch" and !if_vch)
-        {
-            QuickHullWorkspace workspace{};
-            ComputeCH(convex, workspace);
-        }
         else
             ComputeVCH(convex);
     }

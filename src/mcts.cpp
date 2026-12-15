@@ -23,8 +23,7 @@ namespace coacd
             Plane &plane = step == 0 ? first_plane : path[path.size() - 1 - step];
             ScoredPart pos, neg;
             Model pos_hull, neg_hull;
-            double area;
-            if (!Clip(parent, pos.mesh, neg.mesh, plane, area, scratch)) return INF;
+            if (!Clip(parent, pos.mesh, neg.mesh, plane, scratch)) return INF;
             pos.mesh.ComputeCH(pos_hull, hull);
             neg.mesh.ComputeCH(neg_hull, hull);
             pos.score = ComputeRv(pos.mesh, pos_hull, rv_k);
@@ -192,8 +191,7 @@ namespace coacd
         const auto first = ReserveParts(workspace, 2);
         auto &pos = workspace.parts[first];
         auto &neg = workspace.parts[first + 1];
-        double cut_area;
-        if (!Clip(workspace.parts[selected.part].mesh, pos.mesh, neg.mesh, plane, cut_area, clip))
+        if (!Clip(workspace.parts[selected.part].mesh, pos.mesh, neg.mesh, plane, clip))
         {
             workspace.parts_used = first;
             target.parts = source.parts;
@@ -260,10 +258,9 @@ namespace coacd
         double best_cost = INF;
         for (auto &plane : workspace.planes)
         {
-            double cut_area;
             workspace.trial_pos.Clear();
             workspace.trial_neg.Clear();
-            if (!Clip(mesh, workspace.trial_pos, workspace.trial_neg, plane, cut_area, clip) ||
+            if (!Clip(mesh, workspace.trial_pos, workspace.trial_neg, plane, clip) ||
                 workspace.trial_pos.points.empty() || workspace.trial_neg.points.empty())
                 continue;
             workspace.trial_pos.ComputeCH(workspace.hull_pos, workspace.hull);

@@ -12,9 +12,9 @@ namespace coacd
     {
         static constexpr std::size_t Capacity = 2 * 1024 * 1024;
         std::unique_ptr<std::byte[]> buffer;
-        friend bool Clip(const Model &, Model &, Model &, Plane &, double &, ClipScratch &);
+        friend bool Clip(const Model &, Model &, Model &, Plane &, ClipScratch &);
     };
 
-    bool Clip(const Model &mesh, Model &pos, Model &neg, Plane &plane, double &cut_area, ClipScratch &scratch);
+    bool Clip(const Model &mesh, Model &pos, Model &neg, Plane &plane, ClipScratch &scratch);
 
 }

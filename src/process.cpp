@@ -102,50 +102,16 @@ namespace coacd
         return true;
     }
 
-    double pts_norm(vec3d pt, vec3d p)
+    static double EdgeLength(const vec3d &a, const vec3d &b)
     {
-        return sqrt(pow(pt[0] - p[0], 2) + pow(pt[1] - p[1], 2) + pow(pt[2] - p[2], 2));
+        return sqrt(pow(a[0] - b[0], 2) + pow(a[1] - b[1], 2) + pow(a[2] - b[2], 2));
     }
 
-    double compute_edge_cost(Model &ch, std::string apx_mode, int tri_i, int tri_j, vector<int> &rm_pt_idxs)
-    {
-        // Compute the edge length
-        double cost = pts_norm(ch.points[tri_i], ch.points[tri_j]);
-
-        // // Compute the new merged point
-        // vec3d tmp_pt = {0.5 * (ch.points[tri_i][0] + ch.points[tri_j][0]),
-        //                 0.5 * (ch.points[tri_i][1] + ch.points[tri_j][1]),
-        //                 0.5 * (ch.points[tri_i][2] + ch.points[tri_j][2])};
-
-        // Model tmp_pts, tmp_ch;
-
-        // // Use std::copy_if to filter out points instead of manually checking in a loop
-        // std::copy_if(ch.points.begin(), ch.points.end(), std::back_inserter(tmp_pts.points),
-        //             [&](const vec3d &pt) {
-        //                 int idx = &pt - &ch.points[0]; // Get index
-        //                 return idx != tri_i && idx != tri_j &&
-        //                         std::find(rm_pt_idxs.begin(), rm_pt_idxs.end(), idx) == rm_pt_idxs.end();
-        //             });
-
-        // tmp_pts.points.push_back(tmp_pt);
-
-        // // Compute the convex hull
-        // tmp_pts.ComputeAPX(tmp_ch, apx_mode, true);
-
-        // // Compute volume difference
-        // double vol_diff = abs(MeshVolume(tmp_ch) - MeshVolume(ch));
-        // std::cout << "vol_diff: " << vol_diff << std::endl;
-
-        // // cost += vol_diff;
-        return cost;
-    }
-
-    void DecimateCH(Model &ch, int tgt_pts, std::string apx_mode)
+    void DecimateCH(Model &ch, int tgt_pts, const std::string &apx_mode)
     {
         if (tgt_pts >= (int)ch.points.size())
             return;
 
-        vector<vec3d> new_pts;
         vector<int> rm_pt_idxs;
         int n_pts = (int)ch.points.size();
         int tgt_n = min(tgt_pts, (int)ch.points.size());
@@ -157,9 +123,7 @@ namespace coacd
             for (int j = 0; j < 3; j++)
                 if (ch.triangles[i][j] > ch.triangles[i][(j + 1) % 3])
                 {
-                    // double cost = pts_norm(ch.points[ch.triangles[i][j]], ch.points[ch.triangles[i][(j + 1) % 3]]);
-
-                    double cost = compute_edge_cost(ch, apx_mode, ch.triangles[i][j], ch.triangles[i][(j + 1) % 3], rm_pt_idxs);
+                    double cost = EdgeLength(ch.points[ch.triangles[i][j]], ch.points[ch.triangles[i][(j + 1) % 3]]);
 
                     edge_costs.push_back({cost, {ch.triangles[i][j], ch.triangles[i][(j + 1) % 3]}});
                 }
@@ -191,14 +155,12 @@ namespace coacd
                     edge_costs[i].first = INF;
                 else if (edge_costs[i].second.first == edge.first || edge_costs[i].second.first == edge.second)
                 {
-                    // edge_costs[i].first = pts_norm(new_pt, ch.points[edge_costs[i].second.second]);
-                    edge_costs[i].first = compute_edge_cost(ch, apx_mode, new_pt_idx, edge_costs[i].second.second, rm_pt_idxs);
+                    edge_costs[i].first = EdgeLength(ch.points[new_pt_idx], ch.points[edge_costs[i].second.second]);
                     edge_costs[i].second.first = new_pt_idx;
                 }
                 else if (edge_costs[i].second.second == edge.first || edge_costs[i].second.second == edge.second)
                 {
-                    // edge_costs[i].first = pts_norm(new_pt, ch.points[edge_costs[i].second.first]);
-                    edge_costs[i].first = compute_edge_cost(ch, apx_mode, edge_costs[i].second.first, new_pt_idx, rm_pt_idxs);
+                    edge_costs[i].first = EdgeLength(ch.points[edge_costs[i].second.first], ch.points[new_pt_idx]);
                     edge_costs[i].second.second = edge_costs[i].second.first;
                     edge_costs[i].second.first = new_pt_idx; // larger idx should be the first!
                 }
@@ -213,7 +175,7 @@ namespace coacd
                 new_ch.points.push_back(ch.points[i]);
         }
 
-        new_ch.ComputeAPX(ch, apx_mode, true);
+        new_ch.ComputeAPX(ch, apx_mode);
     }
 
     void DecimateConvexHulls(vector<Model> &cvxs, Params &params)
@@ -232,15 +194,14 @@ namespace coacd
         merge.points.reserve(ch1.points.size() + ch2.points.size());
         merge.points.insert(merge.points.end(), ch1.points.begin(), ch1.points.end());
         merge.points.insert(merge.points.end(), ch2.points.begin(), ch2.points.end());
-        merge.ComputeAPX(ch, params.apx_mode, true);
+        merge.ComputeAPX(ch, params.apx_mode);
     }
 
-    double MergeConvexHulls(vector<Model> &partMeshs, vector<Model> &cvxs, Params &params,
-                            ScoreScratch &score_scratch, double epsilon, double threshold, OutputRange *output)
+    void MergeConvexHulls(vector<Model> &partMeshs, vector<Model> &cvxs, Params &params,
+                         ScoreScratch &score_scratch, double threshold, OutputRange *output)
     {
         logger::info(" - Merge Convex Hulls");
         size_t nConvexHulls = (size_t)cvxs.size();
-        double h = 0;
 
         if (nConvexHulls > 1)
         {
@@ -387,7 +348,6 @@ namespace coacd
                     }
                 }
 
-                h = max(h, bestCost);
                 const size_t addrI = (static_cast<int32_t>(sqrt(1 + (8 * addr))) - 1) >> 1;
                 const size_t p1 = addrI + 1;
                 const size_t p2 = addr - ((addrI * (addrI + 1)) >> 1);
@@ -471,8 +431,6 @@ namespace coacd
                 costMatrix.resize(erase_idx);
             }
         }
-
-        return h;
     }
 
     void ExtrudeCH(Model &ch, Plane overlap_plane, Params &params, double margin)
@@ -497,7 +455,7 @@ namespace coacd
         }
 
         Model tmp;
-        ch.ComputeAPX(tmp, params.apx_mode, true);
+        ch.ComputeAPX(tmp, params.apx_mode);
         ch = tmp;
     }
 
@@ -506,7 +464,6 @@ namespace coacd
         logger::info(" - Extrude Convex Hulls");
         for (int i = 0; i < (int)cvxs.size(); i++)
         {
-            Model cvx = cvxs[i];
             for (int j = 0; j < (int)cvxs.size(); j++)
             {
                 Model convex1 = cvxs[i], convex2 = cvxs[j];
@@ -580,7 +537,6 @@ namespace coacd
             if (results.size() < InputParts.size()) results.resize(InputParts.size());
             auto process_mesh_part = [&](int p, PartitionWorkspace &workspace) {
                 auto &scratch = workspace.clip;
-                double local_cut_area;
                 random_engine.seed(params.seed);
                 if (p % (num_inputs / 10 + 1) == 0)
                     logger::info("Processing [{:.1f}%]", p * 100.0 / num_inputs);
@@ -598,7 +554,7 @@ namespace coacd
                     h = cut->score;
                 else
                 {
-                    pmesh.ComputeAPX(pCH, params.apx_mode, true);
+                    pmesh.ComputeAPX(pCH, params.apx_mode);
                     h = ComputeHCost(pmesh, pCH, workspace.scoring, params.rv_k, params.resolution, params.seed, 0.0001, false);
                     if (cut && std::isfinite(h))
                     {
@@ -634,7 +590,7 @@ namespace coacd
                         if (known_score)
                         {
                             // An unvisited cut must begin with the same RNG state as a cold search.
-                            pmesh.ComputeAPX(pCH, params.apx_mode, true);
+                            pmesh.ComputeAPX(pCH, params.apx_mode);
                             ComputeHCost(pmesh, pCH, workspace.scoring, params.rv_k, params.resolution, params.seed, 0.0001, false);
                             known_score = false;
                         }
@@ -655,12 +611,12 @@ namespace coacd
                 }
                 if (!split)
                 {
-                    if (known_score) pmesh.ComputeAPX(pCH, params.apx_mode, true);
+                    if (known_score) pmesh.ComputeAPX(pCH, params.apx_mode);
                     slot.done = true;
                     return;
                 }
                 slot.pos.Clear();
-                if (!Clip(pmesh, slot.pos, slot.neg, bestplane, local_cut_area, scratch))
+                if (!Clip(pmesh, slot.pos, slot.neg, bestplane, scratch))
                 {
                     logger::error("Wrong clip proposal!");
                     throw runtime_error("Wrong clip proposal!");
@@ -765,7 +721,7 @@ namespace coacd
         }
         const auto finalize_start = std::chrono::steady_clock::now();
         if (params.merge)
-            MergeConvexHulls(pmeshs, parts, params, partition_workspace.scoring, 0.02, 0.01, cuts ? &cuts->output : nullptr);
+            MergeConvexHulls(pmeshs, parts, params, partition_workspace.scoring, 0.01, cuts ? &cuts->output : nullptr);
 
         if (params.decimate)
         {

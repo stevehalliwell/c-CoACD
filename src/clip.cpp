@@ -355,7 +355,7 @@ namespace coacd
         return entry->second = index;
     }
 
-    bool Clip(const Model &mesh, Model &pos, Model &neg, Plane &plane, double &cut_area, ClipScratch &scratch)
+    bool Clip(const Model &mesh, Model &pos, Model &neg, Plane &plane, ClipScratch &scratch)
     {
         if (!scratch.buffer)
             scratch.buffer = std::make_unique_for_overwrite<std::byte[]>(ClipScratch::Capacity);
@@ -720,13 +720,10 @@ namespace coacd
                 final_border = border; // remember to fill final_border with border!
             else
                 return false; // clip failed
-
-            cut_area = 0;
         }
         else
         {
             final_border = border; // remember to fill final_border with border!
-            cut_area = -10;
         }
 
         // original points in two parts
@@ -839,7 +836,6 @@ namespace coacd
 
         for (int i = 0; i < (int)final_triangles.size(); i++)
         {
-            cut_area += Area(final_border[final_triangles[i][0] - 1], final_border[final_triangles[i][1] - 1], final_border[final_triangles[i][2] - 1]);
             pos.triangles.push_back({pos_N + border_map[final_triangles[i][0]] - 1,
                                      pos_N + border_map[final_triangles[i][1]] - 1,
                                      pos_N + border_map[final_triangles[i][2]] - 1});

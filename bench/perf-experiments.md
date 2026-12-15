@@ -532,6 +532,14 @@ The second hull delta is two point-vector allocations per nonempty merge (127 ca
 
 **Shipping and correctness:** Windows static archive `1,286,572 → 900,986 B`; DLL `983,040 → 820,224 B`. Installed headers identical and all 14 DLL export names unchanged. Unsupported internal static symbols intentionally removed. All 12 frozen fixtures and all 12 timed case outputs exact. Native install `12/12`, tests `18/18`; CLI tetrahedron smoke produced four OBJ faces and a VRML file. Local artifacts: `build/bench/perf/dependency-strip-68/`. These results do not cover optional third-party preprocessing or other platforms.
 
+## 71 — Remove unread clip, merge and decimation work
+
+Baseline `37ff909`. All four `Clip` callers use success, side meshes and the updated plane; none reads cap area. Removed the area output, its sentinel and one `Area` call per emitted cap triangle. Kept triangle order, bounds and the three-point plane used by cached cuts. All six `ComputeAPX` calls requested box or Bullet output; removed the unreachable QuickHull dispatch there. MCTS still calls QuickHull directly.
+
+The sole `MergeConvexHulls` caller ignored maximum accepted cost. Removed that reduction and unused epsilon, not the cost matrix or threshold checks. Decimation scores edges by length only: removed inactive volume-cost code, unused inputs and an empty vector. Extrusion no longer copies an unread hull before its inner loop; kept both working copies, including for `i == j`.
+
+Windows native install `12/12`, Debug and fast tests `18/18` each. All 12 frozen fixtures exact, installed headers identical, 14 DLL export names unchanged. CLI cube with decimation to six vertices and extrusion enabled: baseline and candidate OBJ bytes matched in hull and box modes (six and eight output vertices respectively). Reindexed 29 TUs: 1,036 symbols, 910 distinct direct-call edges. Net 56 fewer physical lines in `src/`. No third-party change or latency measurement.
+
 ## Next checks
 
 - See [remaining experiments](perf-backlog.md). Reserve-and-commit prototype is detached and unvalidated; reconsider latency priorities before continuing it.
