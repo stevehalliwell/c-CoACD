@@ -1,6 +1,48 @@
-#include "cost.h"
 #include "deps_buffers.h"
+#include "deps_nanoflann_cloud.h"
 #include "nanoflann.hpp"
+#include "shape.h"
+
+#include <bit>
+#include <memory>
+#include <memory_resource>
+
+struct deps_score_workspace
+{
+    coacd::PointCloud<double> first, second;
+    std::unique_ptr<std::byte[]> buffer;
+    std::size_t capacity = 0;
+    std::size_t needed = 0;
+
+    std::pmr::monotonic_buffer_resource begin()
+    {
+        // Grow only between queries. The arena owns overflow until both trees are gone.
+        const auto target = std::max<std::size_t>(64 * 1024, needed);
+        if (target > capacity)
+        {
+            constexpr auto max_power = std::size_t(1) << (std::numeric_limits<std::size_t>::digits - 1);
+            const auto next = target <= max_power ? std::bit_ceil(target) : target;
+            buffer = std::make_unique_for_overwrite<std::byte[]>(next);
+            capacity = next;
+        }
+        return std::pmr::monotonic_buffer_resource(buffer.get(), capacity, std::pmr::new_delete_resource());
+    }
+
+    void record(std::size_t bytes) { needed = std::max(needed, bytes); }
+};
+
+extern "C" deps_status deps_score_workspace_create(deps_score_workspace **out)
+{
+    return coacd::deps_detail::status([&] {
+        *out = new deps_score_workspace{};
+        return DEPS_OK;
+    });
+}
+
+extern "C" void deps_score_workspace_destroy(deps_score_workspace *workspace)
+{
+    delete workspace;
+}
 
 namespace coacd
 {

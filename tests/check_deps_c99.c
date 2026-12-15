@@ -36,18 +36,32 @@ int main(void)
     CHECK(deps_cdt_cap(NULL, 0, NULL, 0, &no_space) == DEPS_NO_RESULT);
 
     {
+        int seed = -1;
+        float point[2];
+        CHECK(deps_sobol_next(&seed, point) == DEPS_OK && seed == 1 && point[0] == 0 && point[1] == 0);
+        CHECK(deps_sobol_next(&seed, point) == DEPS_OK && seed == 2 && point[0] == 0.5f && point[1] == 0.5f);
+        seed = 1 << 29;
+        CHECK(deps_sobol_next(&seed, point) == DEPS_OK && point[0] == 0x1.8p-29f && point[1] == 0x1.111112p-2f);
+    }
+
+    {
         const double xyz[4][4] = {{0, 0, 0, 9}, {1, 0, 0, 9}, {0, 1, 0, 9}, {0, 0, 1, 9}};
         const deps_rows cloud = {xyz, 4, sizeof(xyz[0])};
         double vertices[4][3];
         deps_output points = {vertices, 0, 4, NULL, NULL};
         deps_output faces = {triangles, 0, 16, NULL, NULL};
+        deps_quickhull_workspace *workspace = NULL;
+        CHECK(deps_quickhull_workspace_create(&workspace) == DEPS_OK && workspace != NULL);
         CHECK(deps_bullet_hull(cloud, &points, &faces) == DEPS_OK);
         CHECK(points.size == 4 && faces.size == 4 && valid_triangles((const int (*)[3])triangles, 4, 0, 3));
         points.size = faces.size = 0;
-        CHECK(deps_quickhull(cloud, NULL, &points, &faces) == DEPS_OK);
+        CHECK(deps_quickhull(cloud, workspace, &no_space, &no_space) == DEPS_OUT_OF_MEMORY);
+        CHECK(deps_quickhull(cloud, workspace, &points, &faces) == DEPS_OK);
         CHECK(points.size == 4 && faces.size == 4 && valid_triangles((const int (*)[3])triangles, 4, 0, 3));
-        CHECK(deps_quickhull(empty, NULL, &no_space, &no_space) == DEPS_OK);
+        CHECK(deps_quickhull(empty, workspace, &no_space, &no_space) == DEPS_OK);
         CHECK(deps_bullet_hull(empty, &no_space, &no_space) == DEPS_OK);
+        deps_quickhull_workspace_destroy(workspace);
+        deps_quickhull_workspace_destroy(NULL);
     }
 
     {
@@ -60,12 +74,16 @@ int main(void)
         const deps_sample_view samples_a = {mesh_a.points, sample_faces};
         const deps_sample_view samples_b = {mesh_b.points, sample_faces};
         const deps_sample_view no_samples = {empty, NULL};
+        deps_score_workspace *workspace = NULL;
         double d = -1;
-        CHECK(deps_min_point_distance(mesh_a.points, mesh_b.points, NULL, &d) == DEPS_OK && d == 2);
-        CHECK(deps_min_point_distance(empty, mesh_b.points, NULL, &d) == DEPS_OK && d == DBL_MAX);
-        CHECK(deps_min_point_distance(mesh_a.points, empty, NULL, &d) == DEPS_OK && d == sqrt(DBL_MAX));
-        CHECK(deps_sampled_face_distance(mesh_a, samples_a, mesh_b, samples_b, NULL, &d) == DEPS_OK && d == 2);
+        CHECK(deps_score_workspace_create(&workspace) == DEPS_OK && workspace != NULL);
+        CHECK(deps_min_point_distance(mesh_a.points, mesh_b.points, workspace, &d) == DEPS_OK && d == 2);
+        CHECK(deps_min_point_distance(empty, mesh_b.points, workspace, &d) == DEPS_OK && d == DBL_MAX);
+        CHECK(deps_min_point_distance(mesh_a.points, empty, workspace, &d) == DEPS_OK && d == sqrt(DBL_MAX));
+        CHECK(deps_sampled_face_distance(mesh_a, samples_a, mesh_b, samples_b, workspace, &d) == DEPS_OK && d == 2);
         CHECK(deps_sampled_face_distance(mesh_a, samples_a, mesh_b, no_samples, NULL, &d) == DEPS_OK && d == DBL_MAX);
+        deps_score_workspace_destroy(workspace);
+        deps_score_workspace_destroy(NULL);
     }
     return 0;
 }

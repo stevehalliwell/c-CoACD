@@ -3,10 +3,7 @@
 #include <string>
 #include <fstream>
 #include <vector>
-#include <bit>
-#include <cstddef>
 #include <memory>
-#include <memory_resource>
 
 #include <math.h>
 #include <limits>
@@ -14,32 +11,8 @@
 #include <algorithm>
 #include <assert.h>
 
+#include "deps.h"
 #include "model_obj.h"
-
-// Keep the existing scoring-worker lifetime and backing until the type cleanup.
-struct deps_score_workspace
-{
-    coacd::PointCloud<double> first, second;
-    std::unique_ptr<std::byte[]> buffer;
-    std::size_t capacity = 0;
-    std::size_t needed = 0;
-
-    std::pmr::monotonic_buffer_resource begin()
-    {
-        // Grow only between queries. The arena owns overflow until both trees are gone.
-        const auto target = std::max<std::size_t>(64 * 1024, needed);
-        if (target > capacity)
-        {
-            constexpr auto max_power = std::size_t(1) << (std::numeric_limits<std::size_t>::digits - 1);
-            const auto next = target <= max_power ? std::bit_ceil(target) : target;
-            buffer = std::make_unique_for_overwrite<std::byte[]>(next);
-            capacity = next;
-        }
-        return std::pmr::monotonic_buffer_resource(buffer.get(), capacity, std::pmr::new_delete_resource());
-    }
-
-    void record(std::size_t bytes) { needed = std::max(needed, bytes); }
-};
 
 namespace coacd
 {
@@ -52,7 +25,14 @@ namespace coacd
             vector<int> faces;
         };
         Surface first, second;
-        deps_score_workspace index;
+        deps_score_workspace *get_or_create_index();
+
+    private:
+        struct DestroyIndex
+        {
+            void operator()(deps_score_workspace *p) const { deps_score_workspace_destroy(p); }
+        };
+        std::unique_ptr<deps_score_workspace, DestroyIndex> index;
     };
 
     double ComputeRv(Model &tmesh1, Model &tmesh2, double k);

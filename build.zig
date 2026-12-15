@@ -10,6 +10,7 @@ const core_sources: []const []const u8 = &.{
     "src/deps_cdt.cpp",
     "src/deps_nanoflann.cpp",
     "src/deps_quickhull.cpp",
+    "src/deps_sobol.cpp",
     "src/io.cpp",
     "src/logger.cpp",
     "src/mcts.cpp",

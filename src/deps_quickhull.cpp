@@ -1,5 +1,26 @@
 #include "deps_buffers.h"
-#include "hull_workspace.h"
+#include "quickhull/QuickHull.hpp"
+
+struct deps_quickhull_workspace
+{
+    quickhull::QuickHull<float> hull;
+    std::vector<quickhull::Vector3<float>> points;
+    std::vector<std::size_t> remap, face_stack;
+    std::vector<bool> face_seen;
+};
+
+extern "C" deps_status deps_quickhull_workspace_create(deps_quickhull_workspace **out)
+{
+    return coacd::deps_detail::status([&] {
+        *out = new deps_quickhull_workspace{};
+        return DEPS_OK;
+    });
+}
+
+extern "C" void deps_quickhull_workspace_destroy(deps_quickhull_workspace *workspace)
+{
+    delete workspace;
+}
 
 extern "C" deps_status deps_quickhull(deps_rows xyz, deps_quickhull_workspace *workspace,
                                        deps_output *points, deps_output *triangles)

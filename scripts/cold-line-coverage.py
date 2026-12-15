@@ -19,7 +19,7 @@ def group(path):
                           (CDT.as_posix() + '/', 'CDT'), ('public/', 'Public API')]:
         if name.startswith(prefix):
             return label
-    return {'src/nanoflann.hpp': 'nanoflann', 'src/sobol_2d.h': 'Sobol 2D'}.get(name, 'Solver')
+    return {'src/nanoflann.hpp': 'nanoflann', 'src/sobol_2d.h': 'Sobol 2D', 'src/deps_sobol.cpp': 'Sobol 2D'}.get(name, 'Solver')
 
 
 def main():

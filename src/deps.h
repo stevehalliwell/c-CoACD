@@ -58,6 +58,13 @@ typedef struct deps_output {
 typedef struct deps_quickhull_workspace deps_quickhull_workspace;
 typedef struct deps_score_workspace deps_score_workspace;
 
+/* Own one workspace per worker; reuse it for sequential calls. Create writes
+   a new handle only on success. Destroy accepts NULL. */
+deps_status deps_quickhull_workspace_create(deps_quickhull_workspace **out);
+void deps_quickhull_workspace_destroy(deps_quickhull_workspace *workspace);
+deps_status deps_score_workspace_create(deps_score_workspace **out);
+void deps_score_workspace_destroy(deps_score_workspace *workspace);
+
 /* Ordered XY and one-based edges in; one-based int triples out. Triples can
    reference vertices inserted by CDT beyond the input point count. */
 deps_status deps_cdt_cap(const deps_xy *xy, size_t point_count,
@@ -78,6 +85,30 @@ deps_status deps_min_point_distance(deps_rows a, deps_rows b, deps_score_workspa
 deps_status deps_sampled_face_distance(deps_mesh_view a, deps_sample_view samples_a,
                                      deps_mesh_view b, deps_sample_view samples_b,
                                      deps_score_workspace *workspace, double *distance);
+
+/* Inline the common Sobol lookup. Only indices outside the table call the
+   direct evaluator. These two symbols are private to this inline function. */
+typedef struct deps_sobol_table {
+    float points[1024][2];
+} deps_sobol_table;
+extern const deps_sobol_table deps_sobol_prefix;
+deps_status deps_sobol_tail(unsigned index, float point[2]);
+
+/* Clamp negative seeds to zero. On success, write two floats and advance
+   the seed. At the end of the sequence, leave both arguments unchanged. */
+static inline deps_status deps_sobol_next(int *seed, float point[2])
+{
+    const unsigned index = *seed < 0 ? 0u : (unsigned)*seed;
+    if (index < sizeof(deps_sobol_prefix.points) / sizeof(deps_sobol_prefix.points[0])) {
+        point[0] = deps_sobol_prefix.points[index][0];
+        point[1] = deps_sobol_prefix.points[index][1];
+    } else {
+        const deps_status result = deps_sobol_tail(index, point);
+        if (result != DEPS_OK) return result;
+    }
+    *seed = (int)(index + 1);
+    return DEPS_OK;
+}
 
 #ifdef __cplusplus
 }

@@ -3,6 +3,7 @@
 #pragma once
 #include <bit>
 #include <stdexcept>
+#include "../../src/deps_nanoflann_cloud.h"
 #include "../../src/nanoflann.hpp"
 #include "../../src/shape.h"
 #if defined(COACD_LEAF_AVX)

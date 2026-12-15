@@ -1,6 +1,7 @@
 // Experiment 59. Test membership near the certificate boundary against the actual
 // KD traversal and an independent exhaustive rank (including ties). No solver link.
 #include "merge_knn_witness.h"
+#include "../../src/deps_nanoflann_cloud.h"
 #include "../../src/nanoflann.hpp"
 #include <random>
 

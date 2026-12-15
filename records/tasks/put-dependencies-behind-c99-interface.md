@@ -4,7 +4,7 @@
 "created_at": "2026-12-15T18:06:41.100Z"
 "desc": "Route production dependency calls through one private C99 interface"
 "tags": []
-"status": "review"
+"status": "done"
 "priority": 0
 ---
 ## Outcome

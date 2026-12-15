@@ -6,6 +6,17 @@ namespace coacd
 
   constexpr double Pi = 3.14159265;
 
+  deps_score_workspace *ScoreScratch::get_or_create_index()
+  {
+    if (!index)
+    {
+      deps_score_workspace *workspace;
+      deps_detail::require(deps_score_workspace_create(&workspace));
+      index.reset(workspace);
+    }
+    return index.get();
+  }
+
   double ComputeRv(Model &tmesh1, Model &tmesh2, double k)
   {
     double v1, v2;
@@ -28,12 +39,13 @@ namespace coacd
     second.faces.clear();
     tmesh1.ExtractPointSet(first.points, first.faces, resolution);
     tmesh2.ExtractPointSet(second.points, second.faces, resolution);
+    if (first.points.empty() || second.points.empty()) return INF;
     using deps_detail::borrow;
     double score;
     deps_detail::require(deps_sampled_face_distance(
         {borrow(tmesh1.points), borrow(tmesh1.triangles)}, {borrow(first.points), first.faces.data()},
         {borrow(tmesh2.points), borrow(tmesh2.triangles)}, {borrow(second.points), second.faces.data()},
-        &scratch.index, &score));
+        scratch.get_or_create_index(), &score));
     return score;
   }
   double ComputeHCost(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, double k, unsigned int resolution)
@@ -48,7 +60,7 @@ namespace coacd
   {
     double distance;
     deps_detail::require(deps_min_point_distance(deps_detail::borrow(ch1.points), deps_detail::borrow(ch2.points),
-                                                 &scratch.index, &distance));
+                                                 scratch.get_or_create_index(), &distance));
     return distance;
   }
 }

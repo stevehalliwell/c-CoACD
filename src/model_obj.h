@@ -24,8 +24,6 @@
 
 using std::map;
 
-struct deps_quickhull_workspace;
-
 namespace coacd
 {
 
@@ -56,7 +54,7 @@ namespace coacd
         };
     };
 
-    using QuickHullWorkspace = deps_quickhull_workspace;
+    class QuickHullWorkspace;
 
     class Model
     {

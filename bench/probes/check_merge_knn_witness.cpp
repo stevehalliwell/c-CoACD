@@ -1,5 +1,6 @@
 // Standalone differential check for experiment 57; no solver library needed.
 #include "merge_knn_witness.h"
+#include "../../src/deps_nanoflann_cloud.h"
 #include "../../src/nanoflann.hpp"
 #include <random>
 

@@ -1,8 +1,8 @@
 #include <stdint.h>
 #include "model_obj.h"
-#include "sobol_2d.h"
 #include "process.h"
 #include "deps_buffers.h"
+#include "hull_workspace.h"
 
 namespace coacd
 {
@@ -53,12 +53,23 @@ namespace coacd
         convex.triangles.push_back({3, 7, 4});
     }
 
+    deps_quickhull_workspace *QuickHullWorkspace::get_or_create()
+    {
+        if (!handle)
+        {
+            deps_quickhull_workspace *workspace;
+            deps_detail::require(deps_quickhull_workspace_create(&workspace));
+            handle.reset(workspace);
+        }
+        return handle.get();
+    }
+
     void Model::ComputeCH(Model &convex, QuickHullWorkspace &workspace)
     {
         convex.Clear();
         auto output_points = deps_detail::output(convex.points);
         auto output_faces = deps_detail::output(convex.triangles);
-        const auto result = deps_quickhull(deps_detail::borrow(points), &workspace, &output_points, &output_faces);
+        const auto result = deps_quickhull(deps_detail::borrow(points), workspace.get_or_create(), &output_points, &output_faces);
         if (result == DEPS_NO_RESULT)
         {
             ComputeVCH(convex);
@@ -201,7 +212,8 @@ namespace coacd
                 }
                 else
                 {
-                    NextSobol2D(seed, r);
+                    if (deps_sobol_next(&seed, r) != DEPS_OK)
+                        throw std::runtime_error("SEED too large");
                     a = r[0];
                     b = r[1];
                 }
