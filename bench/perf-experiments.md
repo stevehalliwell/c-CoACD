@@ -109,7 +109,13 @@ Reserve and reuse node storage per solve. Use indices for child links so growth 
 
 Use initialized scalars for single-neighbor queries instead of two size-one vectors per point. Borrow the merge cost matrix when scanning for its first minimum. Keep the query order and tie rule. Exact on tuning fixtures, Spot, and repaired Voron. Body cold medians in ms, baseline / candidate / replay: `4,134 / 4,117 / 4,157`; warm `1,217 / 1,212 / 1,225`. Sample ranges overlap. Keep the direct storage changes; no wall-time claim. Raw local reports: `build/bench/perf/merge-query-storage/`.
 
+## 15 — Raise clip backing to 2 MiB
+
+Same arena and lazy allocation; keep heap fallback beyond the cap. Diagnostic cold solves reused one backing each and stayed exact. Voron spills `4 → 0`, backing high-water `1,098,144 B`; Menger spills `2,265 → 0`, backing high-water `1,469,672 B`. The diagnostic request counts were unchanged.
+
+Native ABBA, two cold samples per variant. Both repaired outputs exact. Medians in ms, `1 MiB → 2 MiB`: Menger `38,301 → 37,439`, Voron `3,479 → 3,541`. Both sample ranges overlap. Keep `2 MiB` for the measured spill reduction, not a wall-time claim. Raw local reports: `build/bench/perf/clip-arena-2m/`.
+
 ## Next allocation checks
 
-- Compare `1 MiB` with `2 MiB` clip backing. Keep the spill path; measure backing high-water, spill count, and native wall time separately.
 - Test dense border-index remapping independently. Preserve border insertion order. Measure CDT and hull workspace separately.
+- Preparation: reuse one query AABB across each BVH traversal. Separately test one flat edge table instead of a growable list plus per-edge tree nodes.
