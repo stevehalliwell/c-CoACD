@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <compare>
 #include <iostream>
+#include <stdexcept>
 #include <vector>
 
 #if defined(WITH_STD_THREADS)
@@ -24,56 +26,47 @@ namespace coacd
         logger::info(" - Manifold Check");
         clock_t start, end;
         start = clock();
-        // Check all edges are shared by exactly two triangles (watertight manifold)
-        vector<pair<int, int>> edges;
-        map<pair<int, int>, int> edge_num;
-        for (int i = 0; i < (int)input.triangles.size(); i++)
+        // Sort scratch edges, not input geometry. Check duplicates before missing reverses.
         {
-            int idx0 = input.triangles[i][0];
-            int idx1 = input.triangles[i][1];
-            int idx2 = input.triangles[i][2];
-            edges.push_back({idx0, idx1});
-            edges.push_back({idx1, idx2});
-            edges.push_back({idx2, idx0});
-
-            if (!edge_num.contains({idx0, idx1}))
-                edge_num[{idx0, idx1}] = 1;
-            else
+            struct Edge
+            {
+                int low, high;
+                bool reversed;
+                auto operator<=>(const Edge &) const = default;
+            };
+            vector<Edge> edges;
+            if (input.triangles.size() > edges.max_size() / 3)
+                throw std::length_error("Too many edges for manifold check");
+            edges.reserve(3 * input.triangles.size());
+            for (const vec3i &tri : input.triangles)
+            {
+                for (int j = 0; j < 3; ++j)
+                {
+                    const int from = tri[j], to = tri[(j + 1) % 3];
+                    edges.push_back({min(from, to), max(from, to), from > to});
+                }
+            }
+            std::sort(edges.begin(), edges.end());
+            if (std::adjacent_find(edges.begin(), edges.end()) != edges.end())
             {
                 logger::info("\tWrong triangle orientation");
                 end = clock();
                 logger::info("Manifold Check Time: {}s", double(end - start) / CLOCKS_PER_SEC);
                 return false;
             }
-            if (!edge_num.contains({idx1, idx2}))
-                edge_num[{idx1, idx2}] = 1;
-            else
+            for (size_t i = 0; i < edges.size();)
             {
-                logger::info("\tWrong triangle orientation");
-                end = clock();
-                logger::info("Manifold Check Time: {}s", double(end - start) / CLOCKS_PER_SEC);
-                return false;
-            }
-            if (!edge_num.contains({idx2, idx0}))
-                edge_num[{idx2, idx0}] = 1;
-            else
-            {
-                logger::info("\tWrong triangle orientation");
-                end = clock();
-                logger::info("Manifold Check Time: {}s", double(end - start) / CLOCKS_PER_SEC);
-                return false;
-            }
-        }
-
-        for (int i = 0; i < (int)edges.size(); i++)
-        {
-            pair<int, int> oppo_edge = {edges[i].second, edges[i].first};
-            if (!edge_num.contains(oppo_edge))
-            {
-                logger::info("\tUnclosed mesh");
-                end = clock();
-                logger::info("Manifold Check Time: {}s", double(end - start) / CLOCKS_PER_SEC);
-                return false;
+                const Edge &edge = edges[i++];
+                if (edge.low == edge.high) // A self-edge is its own reverse.
+                    continue;
+                if (i == edges.size() || edges[i].low != edge.low || edges[i].high != edge.high)
+                {
+                    logger::info("\tUnclosed mesh");
+                    end = clock();
+                    logger::info("Manifold Check Time: {}s", double(end - start) / CLOCKS_PER_SEC);
+                    return false;
+                }
+                ++i;
             }
         }
         logger::info("[1/3] Edge check finish");

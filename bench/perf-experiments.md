@@ -129,7 +129,13 @@ Compute the triangle's AABB once before traversal. Keep node visit order, leaf t
 
 Preparation-only ABBA, 10 samples per variant, mesh load excluded. Medians in ms: teapot body `20.3 → 17.9` (11.6% lower), Menger `200.8 → 173.8` (13.5% lower). All candidate samples beat all baseline samples for both. Voron `89.8 → 81.4` with overlapping ranges. Keep; these are preparation gains, not cold solve gains. Raw local reports: `build/bench/perf/prepare-bvh-bounds/`.
 
+## 18 — Flat edge table for manifold validation
+
+Reserve one array for directed edges. Sort scratch records by canonical endpoints and direction; do not reorder the input triangles. Reject duplicate directions before missing reverses, as before. Release edge scratch before building the BVH. The two original public rejects still failed qualification. Both public repaired cold outputs matched ordered hull bytes.
+
+Preparation-only ABBA, 10 samples per variant. Medians in ms: body `21.3 → 15.9` (25.3% lower), Voron `92.7 → 53.5` (42.3% lower), Menger `200.2 → 148.5` (25.8% lower). Every candidate sample beat every baseline sample on all three. Keep; this was isolated from the BVH change. Do not add the isolated percentages. Raw local reports: `build/bench/perf/prepare-edge-table/`.
+
 ## Next allocation checks
 
-- Compare one flat preparation edge table with the growable edge list and per-edge tree nodes.
+- Recheck the combined preparation changes and C99 tests.
 - Measure CDT and hull workspace separately. Count border dedup scans before replacing the ordered first-match search with a spatial index.
