@@ -477,6 +477,10 @@ All 12 frozen fixtures exact. A differential replay of 1,171 clips matched order
 
 An earlier ABBA overlapped a cross-build; Menger medians were 22,690 vs 24,276 ms, body 2,184 vs 2,308 ms, Voron 1,982 vs 2,159 ms. Do not pool those observations. The uncontended bracket favors the cleanup on Menger and body; Voron ranges overlap. Keep for verified work removal. No warm, thread, peak-memory or general speed claim. Local reports: `build/bench/perf/cap-direct-output-63/`.
 
+## 64 — Pair missing releases in the owned KD pool and legacy C result
+
+[Source paths, failure cases and replay](allocation-audit.md#two-broken-release-pairs). These are ownership fixes, not speed optimizations. The ELF pool probe reproduced the missing frees and confirmed reset, destructor and borrowed-arena behavior. The static legacy C export probe reproduced the descriptor leak and verified the fixed release plus three partial-output failure points. Combined checkpoint: all 12 frozen fixtures exact; native Zig tests `18/18` steps. No timing attributed to these fixes.
+
 ## Next checks
 
 - See [remaining experiments](perf-backlog.md). Reserve-and-commit prototype is detached and unvalidated; reconsider latency priorities before continuing it.

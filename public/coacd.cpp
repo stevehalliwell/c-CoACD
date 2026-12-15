@@ -4,6 +4,7 @@
 #include "../src/preprocess.h"
 #endif
 #include "../src/process.h"
+#include <algorithm>
 
 namespace coacd {
 void RecoverParts(vector<Model> &meshes, vector<double> bbox,
@@ -189,14 +190,8 @@ extern "C" {
 void CoACD_freeMeshArray(CoACD_MeshArray arr) {
   for (uint64_t i = 0; i < arr.meshes_count; ++i) {
     delete[] arr.meshes_ptr[i].vertices_ptr;
-    arr.meshes_ptr[i].vertices_ptr = nullptr;
-    arr.meshes_ptr[i].vertices_count = 0;
     delete[] arr.meshes_ptr[i].triangles_ptr;
-    arr.meshes_ptr[i].triangles_ptr = nullptr;
-    arr.meshes_ptr[i].triangles_count = 0;
   }
-  arr.meshes_count = 0;
-  arr.meshes_ptr = nullptr;
   delete[] arr.meshes_ptr;
 }
 
@@ -243,25 +238,23 @@ CoACD_MeshArray CoACD_run(CoACD_Mesh const &input, double threshold,
                              mcts_iteration, mcts_max_depth, pca, merge, decimate, max_ch_vertex,
                              extrude, extrude_margin, apx, seed, real_metric);
 
-  CoACD_MeshArray arr;
-  arr.meshes_ptr = new CoACD_Mesh[meshes.size()];
-  arr.meshes_count = meshes.size();
-
-  for (size_t i = 0; i < meshes.size(); ++i) {
-    arr.meshes_ptr[i].vertices_ptr = new double[meshes[i].vertices.size() * 3];
-    arr.meshes_ptr[i].vertices_count = meshes[i].vertices.size();
-    for (size_t j = 0; j < meshes[i].vertices.size(); ++j) {
-      arr.meshes_ptr[i].vertices_ptr[3 * j] = meshes[i].vertices[j][0];
-      arr.meshes_ptr[i].vertices_ptr[3 * j + 1] = meshes[i].vertices[j][1];
-      arr.meshes_ptr[i].vertices_ptr[3 * j + 2] = meshes[i].vertices[j][2];
+  CoACD_MeshArray arr{new CoACD_Mesh[meshes.size()]{}, meshes.size()};
+  try {
+    for (size_t i = 0; i < meshes.size(); ++i) {
+      auto &out = arr.meshes_ptr[i];
+      const auto &mesh = meshes[i];
+      out.vertices_count = mesh.vertices.size();
+      out.vertices_ptr = new double[out.vertices_count * 3];
+      for (size_t j = 0; j < mesh.vertices.size(); ++j)
+        std::copy_n(mesh.vertices[j].data(), 3, out.vertices_ptr + 3 * j);
+      out.triangles_count = mesh.indices.size();
+      out.triangles_ptr = new int[out.triangles_count * 3];
+      for (size_t j = 0; j < mesh.indices.size(); ++j)
+        std::copy_n(mesh.indices[j].data(), 3, out.triangles_ptr + 3 * j);
     }
-    arr.meshes_ptr[i].triangles_ptr = new int[meshes[i].indices.size() * 3];
-    arr.meshes_ptr[i].triangles_count = meshes[i].indices.size();
-    for (size_t j = 0; j < meshes[i].indices.size(); ++j) {
-      arr.meshes_ptr[i].triangles_ptr[3 * j] = meshes[i].indices[j][0];
-      arr.meshes_ptr[i].triangles_ptr[3 * j + 1] = meshes[i].indices[j][1];
-      arr.meshes_ptr[i].triangles_ptr[3 * j + 2] = meshes[i].indices[j][2];
-    }
+  } catch (...) {
+    CoACD_freeMeshArray(arr);
+    throw;
   }
   return arr;
 }

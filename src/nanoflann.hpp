@@ -780,6 +780,7 @@ namespace nanoflann
 
         /* Fill first word of new block with pointer to previous block. */
         static_cast<void **>(m)[0] = base;
+        base = m;
         allocatedMemory += blocksize;
 
         size_t shift = 0;
