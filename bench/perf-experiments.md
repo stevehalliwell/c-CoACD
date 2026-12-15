@@ -97,6 +97,8 @@ Candidate static and shared C99 checks passed (`10/10` build steps). Timing with
 
 Cold retest (`ABBA BAAB`, four samples per variant) stayed exact. Lid `1,721 → 1,650 ms` (4.1% lower); every candidate sample beat every baseline sample. Body `5,265 → 5,074 ms` and Voron `4,572 → 4,483 ms` have overlapping sample ranges. Keep for the measured reduction in heap traffic and the lid cold gain. Do not attribute a warm gain to the arena.
 
+Combined start-of-series checkpoint (`0525359`): static/shared C99 passed. All 12 frozen fixtures matched ordered hull bytes, including four anonymous derivatives. One cold-only private case needed a retry with its cold reference; the failed reference check did not run the solver.
+
 ## 12 — Move MCTS meshes and borrow child lists
 
 Move split meshes into their owning parts. Keep survivor order when updating rollout parts. Borrow child lists and reuse backup-path capacity. This removes copies but still allocates node and mesh backing. The five tuning fixtures, Spot, and repaired Voron matched exact bytes. Cold medians in ms, baseline / candidate / replay: body `4,494 / 4,249 / 4,228`, lid `1,310 / 1,394 / 1,427`. No repeatable cold gain. Keep separate from the node storage change. Raw local reports: `build/bench/perf/mcts-move-storage/`.
@@ -115,7 +117,13 @@ Same arena and lazy allocation; keep heap fallback beyond the cap. Diagnostic co
 
 Native ABBA, two cold samples per variant. Both repaired outputs exact. Medians in ms, `1 MiB → 2 MiB`: Menger `38,301 → 37,439`, Voron `3,479 → 3,541`. Both sample ranges overlap. Keep `2 MiB` for the measured spill reduction, not a wall-time claim. Raw local reports: `build/bench/perf/clip-arena-2m/`.
 
+## 16 — Dense border remapping
+
+Use one-based arrays for border compaction indices and overlap marks. Do not allocate overlap marks when there are no overlap points. Keep the flood-fill traversal and border insertion order. Exact in the cold brackets, Spot holdout, and both public repaired cases.
+
+Cold `ABBA BAAB`, four samples per variant against the `1 MiB` checkpoint. Medians in ms: lid `1,304 → 1,294`, body `4,067 → 3,957`, Voron `3,816 → 3,374`. Sample ranges overlap on all three. Keep to replace per-entry tree work; no repeatable wall-time claim. Raw local reports: `build/bench/perf/clip-dense-remap/`.
+
 ## Next allocation checks
 
-- Test dense border-index remapping independently. Preserve border insertion order. Measure CDT and hull workspace separately.
 - Preparation: reuse one query AABB across each BVH traversal. Separately test one flat edge table instead of a growable list plus per-edge tree nodes.
+- Measure CDT and hull workspace separately. Profile border dedup scans before replacing the ordered first-match search with a spatial index.

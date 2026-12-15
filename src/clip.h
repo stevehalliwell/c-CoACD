@@ -71,12 +71,4 @@ namespace coacd
         }
     }
 
-    inline bool FaceOverlap(const std::pmr::map<int, bool> &overlap_map, vec3i triangle)
-    {
-        int idx0 = triangle[0], idx1 = triangle[1], idx2 = triangle[2];
-        if (overlap_map.find(idx0) == overlap_map.end() && overlap_map.find(idx1) == overlap_map.end() &&
-            overlap_map.find(idx2) == overlap_map.end())
-            return false;
-        return true;
-    }
 }

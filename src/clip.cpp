@@ -220,19 +220,27 @@ namespace coacd
         return 0;
     }
 
+    static bool FaceOverlap(const std::pmr::vector<char> &overlap_map, vec3i triangle)
+    {
+        // Callers only pass triangles validated against the one-based border indices.
+        return !overlap_map.empty() && (overlap_map[triangle[0]] || overlap_map[triangle[1]] || overlap_map[triangle[2]]);
+    }
+
     static void RemoveOutlierTriangles(const std::pmr::vector<vec3d> &border, const std::pmr::vector<vec3d> &overlap,
                                        const std::pmr::vector<pair<int, int>> &border_edges, const std::pmr::vector<vec3i> &border_triangles,
-                                       int oriN, std::pmr::map<int, int> &vertex_map, std::pmr::vector<vec3d> &final_border,
+                                       int oriN, std::pmr::vector<int> &vertex_map, std::pmr::vector<vec3d> &final_border,
                                        std::pmr::vector<vec3i> &final_triangles, ClipArena &arena)
     {
         std::pmr::deque<pair<int, int>> BFS_edges(border_edges.begin(), border_edges.end(), &arena);
         std::pmr::map<pair<int, int>, pair<int, int>> edge_map(&arena);
         std::pmr::map<pair<int, int>, bool> border_map(&arena);
         std::pmr::map<pair<int, int>, bool> same_edge_map(&arena);
-        std::pmr::map<int, bool> overlap_map(&arena);
+        std::pmr::vector<char> overlap_map(&arena);
         std::pmr::vector<char> add_vertex(border.size(), 0, &arena);
         std::pmr::vector<char> remove_map(border_triangles.size(), 0, &arena);
 
+        if (!overlap.empty())
+            overlap_map.resize(border.size() + 1);
         for (int i = 0; i < (int)overlap.size(); i++)
             for (int j = 0; j < (int)border.size(); j++)
                 if (SamePointDetect(overlap[i], border[j]))
@@ -424,6 +432,8 @@ namespace coacd
             i++;
         }
 
+        // Border indices are dense and one-based; keep zero for removed points.
+        vertex_map.resize(border.size() + 1);
         int index = 0;
         for (int i = 0; i < (int)border.size(); i++)
         {
@@ -443,7 +453,7 @@ namespace coacd
         std::pmr::vector<vec3d> border(&arena), overlap(&arena), final_border(&arena);
         std::pmr::vector<vec3i> border_triangles(&arena), final_triangles(&arena);
         std::pmr::vector<pair<int, int>> border_edges(&arena);
-        std::pmr::map<int, int> border_map(&arena);
+        std::pmr::vector<int> border_map(&arena);
 
         const int N = (int)mesh.points.size();
         int idx = 0;
