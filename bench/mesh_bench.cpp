@@ -18,6 +18,11 @@
 #include <string_view>
 #include <utility>
 
+#ifdef COACD_GCOV_COLD
+extern "C" void __gcov_reset();
+extern "C" void __gcov_dump();
+#endif
+
 extern "C" void bench_sha256(const uint8_t *bytes, size_t len, uint8_t *out);
 
 namespace {
@@ -363,7 +368,13 @@ bool run_case(const Input &input, const Options &o, const Record *ref) {
             else std::cout << "\t-\t-\t-\t-";
             std::cout << '\n';
         };
+#ifdef COACD_GCOV_COLD
+        __gcov_reset();  // Discard fixture qualification and calls outside the solve.
+#endif
         auto [cold,cold_ms] = timed([&] { return generate(input.mesh,target); });
+#ifdef COACD_GCOV_COLD
+        __gcov_dump();   // Accumulate this solve before the next reset.
+#endif
         sample("cold",cold_ms);
         if (repeat == 0) { cold_bytes = ordered_bytes(cold); reference_hulls = std::move(cold); }
         else if (ordered_bytes(cold) != cold_bytes) fail("ordered cold hulls differed between repeats");

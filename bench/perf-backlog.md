@@ -18,6 +18,8 @@ Inventory allocation and release sites across the solver, public entry points, a
 
 ## 1. Establish the budget
 
+- **Deferred: explain the fixed-edge result.** [Experiment 66](perf-experiments.md#66--triangle-side-bits-for-fixed-edges-prototype) replaced hash-set membership with side bits but barely changed full-solve latency. Determine whether the benchmark can resolve that change and reconcile measured time in the original set operations with side-bit maintenance and the rest of the solve. Line coverage alone does not answer this. Keep the side mask parked.
+
 - **Direct fork comparison (done for `26d5b41`).** Native ABBA vs the [original Zig/C99 fork](perf-experiments.md#54--direct-comparison-with-the-original-zigc99-fork) measured `2.26×–2.65×` cold on torus, teapot parts, and public repaired meshes. Keep `876b779` as the historical performance-branch baseline. Re-run the direct comparison at meaningful checkpoints. Never add isolated gains.
 - **Separate end-to-end costs.** Measure C ABI cold, preparation, prepared, cut-fill, cut-warm, and packing. Check CLI and C geometry parity at explicit matching settings before drawing conclusions across them. Run an identical-build bracket when timing ranges drift.
 - **Refresh the work budget.** Count candidate cuts, clip/hull work, KD queries and visited nodes, merge pairs, and bytes per stage. Rank costs by fixture and mode, not one global average. Time uninstrumented binaries for speed claims. Convert each baseline into a 100× time budget. If an unavoidable stage already exceeds it, name the constraint instead of multiplying unrelated speedups.

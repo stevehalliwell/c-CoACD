@@ -72,6 +72,10 @@ Fixed seed `0`. Threshold `0.12`; hull cap `8`; vertex cap `32` per hull; sampli
 - `range` tests one different setting inside the reported range against a fresh cold run. It is a check, not an exhaustive range proof. No finalized-output lookup is timed as decomposition.
 - `build` gives Zig version, optimize mode, and effective CPU model. `error` rows and non-passing `case` rows are not evidence of speedups. Do not use timings from a case that aborts before grading.
 
+## Cold line coverage
+
+[Measured lines by dependency, per-file output and replay command](cold-line-coverage.md). Coverage counts distinct source lines hit by cold solves, not time spent.
+
 ## Cold timeline
 
 [View the cold-solve timeline](cold-timeline.svg) for teapot body, repaired Voron, and repaired Menger. Phase bands use elapsed wall time from C++ `RunDecomposition` entry to exit. Each column under a band shows the work mix in that time window, not a sequence sorted by cost. The innermost timed scope owns each interval: `clip` excludes `triangulate` and cap `filter`; `other` includes all uninstrumented work. Each fixture has its own seconds axis.
