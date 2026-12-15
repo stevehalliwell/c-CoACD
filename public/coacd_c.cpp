@@ -1,6 +1,6 @@
 #include "coacd_c.h"
 #include "../src/decompose.h"
-#include "../src/config.h"
+#include "../src/model_obj.h"
 
 #include <cmath>
 #include <limits>
@@ -104,8 +104,7 @@ const char *validate_output(const coacd_c_result *result) {
     return nullptr;
 }
 
-void decompose(coacd_c_context &context, const coacd_c_run_params &run, std::vector<coacd::Mesh> &parts) {
-    const auto &search = context.search;
+coacd::Params make_params(const coacd_c_search_config &search, const coacd_c_run_params &run) {
     coacd::Params p;
     p.threshold = run.threshold;
     p.real_metric = (run.flags & COACD_C_RUN_REAL_METRIC) != 0;
@@ -124,10 +123,10 @@ void decompose(coacd_c_context &context, const coacd_c_run_params &run, std::vec
     p.cut_axes = search.cut_axes;
     p.seed = search.seed;
     p.pca = search.pca != 0;
-    coacd::RunDecomposition({}, p, &context.prepared, &context.cuts, parts);
+    return p;
 }
 
-const char *copy_hulls(const std::vector<coacd::Mesh> &parts, coacd_c_result &result,
+const char *copy_hulls(const std::vector<coacd::Model> &parts, coacd_c_result &result,
                        size_t hull_limit = SIZE_MAX, size_t vertex_limit = SIZE_MAX) {
     if (parts.empty() || parts.size() > hull_limit)
         return "CoACD returned no hulls or exceeded the hull limit.";
@@ -137,13 +136,13 @@ const char *copy_hulls(const std::vector<coacd::Mesh> &parts, coacd_c_result &re
     // Validate all output before writing into caller storage.
     size_t total = 0;
     for (const auto &part : parts) {
-        const size_t count = part.vertices.size();
+        const size_t count = part.points.size();
         if (count < 4 || count > vertex_limit)
             return "CoACD returned an invalid hull vertex count.";
         if (count > result.point_capacity - total)
             return "Insufficient point capacity.";
         total += count;
-        for (const auto &point : part.vertices)
+        for (const auto &point : part.points)
             for (double v : point)
                 if (!(v >= -float_limit && v <= float_limit))
                     return "CoACD returned an invalid hull point.";
@@ -151,7 +150,7 @@ const char *copy_hulls(const std::vector<coacd::Mesh> &parts, coacd_c_result &re
 
     size_t offset = 0;
     for (size_t i = 0; i < parts.size(); ++i) {
-        const auto &vertices = parts[i].vertices;
+        const auto &vertices = parts[i].points;
         result.hulls[i] = {offset, vertices.size()};
         for (const auto &point : vertices) {
             for (size_t axis = 0; axis < 3; ++axis)
@@ -180,9 +179,18 @@ const char *coacd_c_generate(const coacd_c_settings *settings, const float *xyz,
         coacd::Mesh mesh;
         if (const char *issue = build_mesh(mesh, xyz, point_count, indices, index_count)) return issue;
         const auto &s = *settings;
-        const auto parts = coacd::CoACD(mesh, s.threshold, s.max_hulls, preprocess_modes[s.preprocess],
-                                       s.prep_resolution, 2000, 20, 150, 3, false, true, true,
-                                       s.max_vertices, false, 0.01, "ch", s.seed, false, s.cut_axes);
+        auto search = coacd_c_config_defaults().search;
+        search.seed = s.seed;
+        search.cut_axes = s.cut_axes;
+        auto run = coacd_c_run_defaults();
+        run.threshold = s.threshold;
+        run.max_hulls = s.max_hulls;
+        run.max_vertices = s.max_vertices;
+        auto p = make_params(search, run);
+        p.preprocess_mode = preprocess_modes[s.preprocess];
+        p.prep_resolution = s.prep_resolution;
+        std::vector<coacd::Model> parts;
+        coacd::DecomposeModels(mesh, p, nullptr, nullptr, parts);
         return copy_hulls(parts, *result, size_t(s.max_hulls), size_t(s.max_vertices));
     } catch (const std::bad_alloc &) {
         return "CoACD exhausted memory.";
@@ -241,8 +249,9 @@ const char *coacd_c_context_run(coacd_c_context *context, const coacd_c_run_para
     if (const char *issue = validate_output(result)) return issue;
 
     try {
-        std::vector<coacd::Mesh> parts;
-        decompose(*context, *params, parts);
+        auto p = make_params(context->search, *params);
+        std::vector<coacd::Model> parts;
+        coacd::DecomposeModels({}, p, &context->prepared, &context->cuts, parts);
         if (const char *issue = copy_hulls(parts, *result)) return issue;
         if (stats) {
             const auto &cuts = context->cuts;

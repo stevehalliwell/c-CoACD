@@ -117,8 +117,8 @@ std::vector<Mesh> CoACD(Mesh const &input, double threshold,
   return result;
 }
 
-void RunDecomposition(const Mesh &input, Params &params, const PreparedMesh *prepared,
-                      CutCache *cuts, std::vector<Mesh> &result) {
+void DecomposeModels(const Mesh &input, Params &params, const PreparedMesh *prepared,
+                     CutCache *cuts, std::vector<Model> &parts) {
   Model m;
   vector<double> bbox;
   if (prepared) {
@@ -152,10 +152,14 @@ void RunDecomposition(const Mesh &input, Params &params, const PreparedMesh *pre
     rot = m.PCA();
   }
 
-  vector<Model> parts;
   Compute(std::move(m), params, cuts, parts);
   RecoverParts(parts, bbox, rot);
+}
 
+void RunDecomposition(const Mesh &input, Params &params, const PreparedMesh *prepared,
+                      CutCache *cuts, std::vector<Mesh> &result) {
+  std::vector<Model> parts;
+  DecomposeModels(input, params, prepared, cuts, parts);
   result.clear();
   result.reserve(parts.size());
   for (auto &p : parts)
