@@ -56,10 +56,9 @@ namespace coacd
     double minDist = INF;
     for (int i = 0; i < nA; i++)
     {
-      double query_pt[3] = {XA[i][0], XA[i][1], XA[i][2]};
       size_t ret_index = 0;
       double out_dist_sqr = 0;
-      indexB.knnSearch(query_pt, 1, &ret_index, &out_dist_sqr);
+      indexB.knnSearch(XA[i].data(), 1, &ret_index, &out_dist_sqr);
       double dist = sqrt(out_dist_sqr);
       minDist = min(minDist, dist);
     }

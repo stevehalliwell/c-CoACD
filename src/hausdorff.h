@@ -26,12 +26,12 @@ using namespace nanoflann;
 namespace coacd
 {
 
-    double dist_point2point(vec3d pt, vec3d p)
+    static double dist_point2point(const vec3d &pt, const vec3d &p)
     {
         return sqrt(pow(pt[0] - p[0], 2) + pow(pt[1] - p[1], 2) + pow(pt[2] - p[2], 2));
     }
 
-    double dist_point2segment(vec3d pt, vec3d s0, vec3d s1, bool flag = false)
+    static double dist_point2segment(const vec3d &pt, const vec3d &s0, const vec3d &s1)
     {
         // first we build a 3d triangle the compute the height, pt as the top point
         vec3d BA, BC;
@@ -44,15 +44,6 @@ namespace coacd
 
         // we calculate the projected vector along the segment
         double proj_dist = (BA[0] * BC[0] + BA[1] * BC[1] + BA[2] * BC[2]) / (sqrt(pow(BC[0], 2) + pow(BC[1], 2) + pow(BC[2], 2)));
-        if (flag)
-        {
-            vec3d proj_pt;
-            double len_BC = sqrt(pow(BC[0], 2) + pow(BC[1], 2) + pow(BC[2], 2));
-            proj_pt[0] = s1[0] + proj_dist / len_BC * BC[0];
-            proj_pt[1] = s1[1] + proj_dist / len_BC * BC[1];
-            proj_pt[2] = s1[2] + proj_dist / len_BC * BC[2];
-            cout << "v " << proj_pt[0] << ' ' << proj_pt[1] << ' ' << proj_pt[2] << endl;
-        }
 
         // we should make sure the projected point is within the segment, otherwise not consider it
         // if projected distance is negative or bigger than BC, it is out
@@ -63,7 +54,7 @@ namespace coacd
         return sqrt(pow(valAB, 2) - pow(proj_dist, 2));
     }
 
-    double dist_point2triangle(vec3d pt, vec3d tri_pt0, vec3d tri_pt1, vec3d tri_pt2, bool flag = false)
+    static double dist_point2triangle(const vec3d &pt, const vec3d &tri_pt0, const vec3d &tri_pt1, const vec3d &tri_pt2)
     {
         // calculate the funciton of the plane, n = (a, b, c)
         double _a = (tri_pt1[1] - tri_pt0[1]) * (tri_pt2[2] - tri_pt0[2]) - (tri_pt1[2] - tri_pt0[2]) * (tri_pt2[1] - tri_pt0[1]);
@@ -131,16 +122,12 @@ namespace coacd
         }
         else // if not within the triangle, we calculate the distance to 3 edges and 3 points and use the min
         {
-            double dist_pt2AB = dist_point2segment(pt, tri_pt0, tri_pt1, flag);
-            double dist_pt2BC = dist_point2segment(pt, tri_pt1, tri_pt2, flag);
-            double dist_pt2CA = dist_point2segment(pt, tri_pt2, tri_pt0, flag);
+            double dist_pt2AB = dist_point2segment(pt, tri_pt0, tri_pt1);
+            double dist_pt2BC = dist_point2segment(pt, tri_pt1, tri_pt2);
+            double dist_pt2CA = dist_point2segment(pt, tri_pt2, tri_pt0);
             double dist_pt2A = dist_point2point(pt, tri_pt0);
             double dist_pt2B = dist_point2point(pt, tri_pt1);
             double dist_pt2C = dist_point2point(pt, tri_pt2);
-
-            if (flag)
-                cout << dist_pt2AB << ' ' << dist_pt2BC << ' ' << dist_pt2CA << ' '
-                     << dist_pt2A << ' ' << dist_pt2B << ' ' << dist_pt2C << endl;
 
             return min(min(min(dist_pt2AB, dist_pt2BC), dist_pt2CA),
                        min(min(dist_pt2A, dist_pt2B), dist_pt2C));
@@ -184,11 +171,10 @@ namespace coacd
         constexpr size_t neighbor_count = 10;
         for (int i = 0; i < nB; i++)
         {
-            double query_pt[3] = {XB[i][0], XB[i][1], XB[i][2]};
             size_t ret_index[neighbor_count]{};
             double out_dist_sqr[neighbor_count]{};
 
-            const size_t num_results = indexA.knnSearch(query_pt, neighbor_count, ret_index, out_dist_sqr);
+            const size_t num_results = indexA.knnSearch(XB[i].data(), neighbor_count, ret_index, out_dist_sqr);
             const double prune_at = min(cmax, sample_fallback);
             double cmin = INF;
             for (int j = 0; j < (int)num_results; j++)
@@ -210,11 +196,10 @@ namespace coacd
 
         for (int i = 0; i < nA; i++)
         {
-            double query_pt[3] = {XA[i][0], XA[i][1], XA[i][2]};
             size_t ret_index[neighbor_count]{};
             double out_dist_sqr[neighbor_count]{};
 
-            const size_t num_results = indexB.knnSearch(query_pt, neighbor_count, ret_index, out_dist_sqr);
+            const size_t num_results = indexB.knnSearch(XA[i].data(), neighbor_count, ret_index, out_dist_sqr);
             const double prune_at = min(cmax, sample_fallback);
             double cmin = INF;
             for (int j = 0; j < (int)num_results; j++)
