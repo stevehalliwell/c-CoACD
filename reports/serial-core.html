@@ -117,7 +117,8 @@
       <nav aria-labelledby="contents-heading">
         <h2 id="contents-heading">Contents</h2>
         <ol class="toc-list" id="report-toc">
-          <li><a href="#summary">Result</a></li>
+          <li><a href="#fork">Since the fork</a></li>
+          <li><a href="#summary">Recent cleanup result</a></li>
           <li><a href="#core">What CoACD does</a></li>
           <li><a href="#changes">What changed</a></li>
           <li><a href="#resources">Memory and runtime</a></li>
@@ -138,12 +139,51 @@
     <main id="report">
       <header class="report-header">
         <p class="eyebrow">CoACD · Single-threaded native solver</p>
-        <h1>Less allocation traffic. No demonstrated cold speedup.</h1>
-        <p class="lead">Keep hull output exact, expose the solver’s data flow, and measure what still costs time.</p>
-        <p class="metadata">Branch <code>perf/serial-core</code> · Worktree <code>D:/Repos/CoACD-serial-core</code> · Base <code>c246d6f</code> · Implementation head <code>5569c4f</code></p>
+        <h1>Since the fork: half the source, about twice as fast</h1>
+        <p class="lead">The accumulated reduction is measurable. The latest cleanup reduced allocation traffic without a demonstrated cold speedup on its own.</p>
+        <p class="metadata">Branch <code>perf/serial-core</code> · Worktree <code>D:/Repos/CoACD-serial-core</code> · Original Zig/C99 fork <code>d4b340e</code> · Implementation head <code>5569c4f</code></p>
       </header>
+      <section data-report-section id="fork" aria-labelledby="fork-heading">
+        <h2 id="fork-heading">Since the fork</h2>
+        <p>The counted native library source shrank from <strong>36,405 to 17,538 physical lines</strong> (−18,867, −51.8%) since the original Zig/C99 fork. At the common upstream ancestor <code>1401ce2</code> (v1.0.14), the same scope was 50,884 lines (−65.5% to today). Runtime comparisons below use <code>d4b340e</code>, not upstream’s different build.</p>
+        <div class="table-wrap" role="region" aria-label="Native code by component" tabindex="0"><table>
+          <caption>Physical lines at the original Zig/C99 fork and now; mapped and hit lines in today’s eight cold solves</caption>
+          <thead><tr><th scope="col">Component</th><th scope="col">Fork</th><th scope="col">Now</th><th scope="col">Net</th><th scope="col">Mapped</th><th scope="col">Hit</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Partition/merge/config</th><td>972</td><td>896</td><td>−76</td><td>350</td><td>249</td></tr>
+            <tr><th scope="row">MCTS</th><td>990</td><td>430</td><td>−560</td><td>228</td><td>220</td></tr>
+            <tr><th scope="row">Clipping</th><td>1,037</td><td>869</td><td>−168</td><td>419</td><td>409</td></tr>
+            <tr><th scope="row">Scoring</th><td>391</td><td>350</td><td>−41</td><td>139</td><td>137</td></tr>
+            <tr><th scope="row">Mesh and geometry</th><td>1,192</td><td>950</td><td>−242</td><td>429</td><td>201</td></tr>
+            <tr><th scope="row">Manifold checks and optional repair</th><td>2,136</td><td>1,513</td><td>−623</td><td>416</td><td>328</td></tr>
+            <tr><th scope="row">File IO, logging, dispatch declaration</th><td>327</td><td>319</td><td>−8</td><td>124</td><td>6</td></tr>
+            <tr><th scope="row">Sobol sampler</th><td>13,843</td><td>62</td><td>−13,781</td><td>17</td><td>16</td></tr>
+            <tr><th scope="row">Public C/C++</th><td>576</td><td>806</td><td>+230</td><td>294</td><td>69</td></tr>
+            <tr><th scope="row">CDT headers</th><td>6,152</td><td>6,152</td><td>0</td><td>1,061</td><td>800</td></tr>
+            <tr><th scope="row">Bullet hull</th><td>4,598</td><td>2,525</td><td>−2,073</td><td>675</td><td>658</td></tr>
+            <tr><th scope="row">QuickHull</th><td>1,936</td><td>1,569</td><td>−367</td><td>419</td><td>383</td></tr>
+            <tr><th scope="row">nanoflann</th><td>2,255</td><td>1,097</td><td>−1,158</td><td>240</td><td>231</td></tr>
+            <tr><th scope="row">Total</th><td>36,405</td><td>17,538</td><td>−18,867</td><td>4,811</td><td>3,707</td></tr>
+          </tbody>
+        </table></div>
+        <p>Counted: tracked C++ source and headers under <code>src/</code>, <code>public/</code>, and CDT’s 11 <code>CDT/include</code> headers. Physical lines include comments, blank lines and disabled code. Four dependencies now total 11,343 lines (−3,598, −24.1%); first-party solver and public API total 6,195. About 73% of the net reduction is the old Sobol implementation, not evidence of a runtime gain. The 468-line test reference is not shipped in the library.</p>
+        <p>Outside the library count: CLI 248 lines; tests 920; benchmark and diagnostic source 1,458; tools 956; build/demo scripts 150. Together with the library: 21,270 tracked source/script lines, down from 36,869 at the Zig fork. Excludes assets, documentation, saved patches, reports, and CDT extras. Optional external libraries and system headers are not counted. GCC/gcov 11.5 coverage matches all eight earlier Linux ordered hashes; coverage is not proof of dead code or Windows parity.</p>
+        <div class="table-wrap" role="region" aria-label="Original fork and current performance" tabindex="0"><table>
+          <caption>Original fork → current, medians of two clean runs per build, per fixture</caption>
+          <thead><tr><th scope="col">Fixture</th><th scope="col">Cold wall (s)</th><th scope="col">Process CPU (s)</th><th scope="col">Peak working set (MiB)</th><th scope="col">Peak private commit (MiB)</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Menger</th><td>93.88 → 42.12 (2.23×)</td><td>68.40 → 30.66</td><td>321.83 → 182.36</td><td>319.83 → 238.22</td></tr>
+            <tr><th scope="row">Voron</th><td>6.82 → 3.82 (1.78×)</td><td>5.92 → 3.07</td><td>119.05 → 77.27</td><td>116.78 → 93.60</td></tr>
+            <tr><th scope="row">Teapot body</th><td>7.55 → 4.11 (1.83×)</td><td>6.16 → 2.92</td><td>35.33 → 26.45</td><td>31.85 → 29.99</td></tr>
+            <tr><th scope="row">Teapot lid</th><td>2.42 → 1.36 (1.78×)</td><td>2.17 → 1.09</td><td>19.52 → 16.24</td><td>15.77 → 16.03</td></tr>
+          </tbody>
+        </table></div>
+        <p>Serial Windows Zig 0.17.0 fast, <code>znver4</code>, Ryzen 5 7600. ABBA, four fresh processes per fixture. The original overlay adds only the benchmark and log muting, not solver changes. All 16 timed ordered outputs matched frozen references. Cold wall ranges did not overlap: Menger 90.08–97.67 vs 41.34–42.90 s; Voron 4.70–8.94 vs 3.81–3.84; body 5.09–10.00 vs 4.10–4.12; lid 1.70–3.13 vs 1.26–1.45. A is variable; do not extrapolate exact ratios. CPU and peaks cover entire benchmark processes, not cold-solve intervals.</p>
+        <p>Separate diagnostic, one solve per build per fixture: Menger ordinary requests <strong>124,105,305 → 15,455,178</strong> (−87.5%); requested payload <strong>81.86 → 23.50 GB</strong> (−71.3%). Across all four fixtures: 85–91% fewer requests and 71–74% fewer cumulative payload bytes. This is not live memory. Excludes direct/aligned allocation families and logical arena suballocations. All diagnostic outputs were exact.</p>
+        <p>Local evidence: <code>build/bench/serial-core/fork-comparison/</code> (clean and original allocation runs), <code>diagnostics/</code> (current allocation runs), <code>coverage-current/</code> (per-file counts and case records). Count revisions with <code>git ls-tree</code> and <code>git cat-file</code>. Compile the current coverage profile with <code>scripts/cold-line-coverage.py</code> and the inputs specified in <code>bench/cold-line-coverage.md</code>.</p>
+      </section>
       <section data-report-section id="summary" aria-labelledby="summary-heading">
-        <h2 id="summary-heading">Result</h2>
+        <h2 id="summary-heading">Recent cleanup result</h2>
         <p>Removed dead work and reused worker-local geometry. All 12 frozen ordered hull outputs matched. Static and shared C99 tests pass in fast and Debug builds. A C99 caller can configure the solver, pass triangles and receive ordered hull point ranges. The C++ result adapter no longer sits on that path.</p>
         <p>Menger issued 17,060 fewer ordinary allocations and requested 295,232,496 fewer cumulative bytes. These bytes are not resident memory. Clean binaries showed no consistent reduction in cold wall time, process CPU time or peak memory across the three measured inputs.</p>
         <div class="callout warning"><strong>No single hot kernel identified.</strong><p>Partition dominates Voron; merge is substantial on Menger. These totals locate phases to sample next, not expensive operations within those phases.</p></div>
