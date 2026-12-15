@@ -135,7 +135,18 @@ Reserve one array for directed edges. Sort scratch records by canonical endpoint
 
 Preparation-only ABBA, 10 samples per variant. Medians in ms: body `21.3 → 15.9` (25.3% lower), Voron `92.7 → 53.5` (42.3% lower), Menger `200.2 → 148.5` (25.8% lower). Every candidate sample beat every baseline sample on all three. Keep; this was isolated from the BVH change. Do not add the isolated percentages. Raw local reports: `build/bench/perf/prepare-edge-table/`.
 
+## 19 — Combined preparation checkpoint
+
+Compare `4007770` with the unchanged pre-BVH build. Preparation-only ABBA, 10 samples per variant. Medians in ms: body `25.38 → 13.19` (48.0% lower), Voron `115.44 → 52.44` (54.6% lower), Menger `244.04 → 152.04` (37.7% lower). All sample ranges disjoint. No cold solve claim. Both original public rejects still failed qualification. Both repaired public and four anonymous cold outputs matched frozen references. The anonymous replay used matching full/cold-only reference scopes.
+
+Static/shared C99 passed at `d85634b` and `4007770` (`10/10` build steps each). The separate instrumented 2 MiB clip arena build matched all four anonymous cold outputs: one backing per solve, zero clip-arena spills, maximum high-water `1,286,136 B`. These are clip-arena counts, not whole-process allocation counts.
+
+## 20 — Ordered border lookup grid (deferred)
+
+Cold diagnostics at `07214b9`: Menger visited `674,854,728` candidate entries, Voron `117,262,824`, body `30,439,778`. With at least 64 border points, the scans accounted for 93%, 97%, and 72% of those visits, respectively. Counts alone did not predict solver gains.
+
+Tested a clip-arena grid on two projected axes. Kept linear lookup below 64 points or outside the indexed range. Checked the original strict three-axis tolerance and selected the first matching insertion index. Differential lookup checks passed; cold fixtures and Spot matched ordered hull bytes. Two cold samples per variant (`ABBA`), medians in ms: Menger `36,856 → 36,547`, Voron `3,361 → 3,340`, body `4,062 → 3,955`. Only body had disjoint ranges. Defer the index: small body gain, no clear gain on the two larger scan workloads. Raw local reports: `build/bench/perf/clip-border-index/`.
+
 ## Next allocation checks
 
-- Recheck the combined preparation changes and C99 tests.
-- Measure CDT and hull workspace separately. Count border dedup scans before replacing the ordered first-match search with a spatial index.
+- Measure CDT and hull workspace separately. Keep cached state and returned hulls outside reusable scratch.
