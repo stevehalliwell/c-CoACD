@@ -201,7 +201,14 @@ Isolated from `cbd8061`. Cold ABBA, two samples per variant: body `3,244 → 3,1
 
 Borrow the point vector through both Bullet hull entry points. Construct pool slots as needed instead of writing free-list links across every slab. Keep the recycled-slot LIFO order. Exact on lid, body, Voron, and Spot. Two cold samples per variant (ABBA): body `3,118 → 3,128 ms`, Voron `3,029 → 2,975 ms`, lid `1,039 → 1,036 ms`. Ranges overlap. Defer; Bullet is a small share of current cold time. Raw local reports: `build/bench/perf/bullet-hull-storage/`.
 
+## 30 — Count repeat rollout proposals before caching
+
+Instrument `cbd8061` without caching or skipping work. Count repeated visits to the same stable tree part within each search. Order and RNG unchanged; all instrumented cold results matched references.
+
+No repeated stable-part clip proposals in the lid, body, Voron, or Menger rollouts (`810`, `2,781`, `783`, and `11,340` proposals). Do not cache these splits. Retaining the first split for every eligible part would have held up to `51,012,864 B` of point and triangle payload on Menger alone, excluding vector overhead and spare capacity. This does not count equivalent geometry under different part indices.
+
+The first-side score bound would skip `124`, `838`, `213`, and `2,325` negative-side hull builds on those four fixtures, respectively. Raw local reports: `build/bench/perf/rollout-repeat-profile/`.
+
 ## Next allocation checks
 
 - Benchmark caller-owned QuickHull emission and buffer reuse. Check CDT vertex-insertion flip stack with inline entries and spill past capacity. Keep third-party patch local until measurements justify carrying it.
-- Count repeated rollout clip proposals on stable parts before retaining more split geometry.
