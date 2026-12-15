@@ -21,11 +21,14 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const windows = target.result.os.tag == .windows;
+    const cold_allocations = b.option(bool, "count-cold-new", "Count ordinary new requests in cold benchmark solves") orelse false;
+    const phase_timing = b.option(bool, "profile-phases", "Print coarse static solver phase timings for diagnostics") orelse false;
 
     const static = b.addLibrary(.{
         .name = "coacd",
         .root_module = libraryModule(b, target, optimize, "COACD_STATIC"),
     });
+    if (phase_timing) static.root_module.addCMacro("COACD_PROFILE_PHASES", "1");
     b.installArtifact(static);
 
     const cli = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
@@ -84,6 +87,7 @@ pub fn build(b: *std.Build) void {
     bench.addObject(hash);
     configureCore(bench);
     bench.addCMacro("COACD_STATIC", "1");
+    if (cold_allocations) bench.addCMacro("COACD_COUNT_COLD_NEW", "1");
     bench.addCMacro("BENCH_ZIG", b.fmt("\"{s}\"", .{@import("builtin").zig_version_string}));
     bench.addCMacro("BENCH_OPTIMIZE", b.fmt("\"{s}\"", .{@tagName(optimize)}));
     bench.addCMacro("BENCH_CPU", b.fmt("\"{s}\"", .{target.result.cpu.model.name}));

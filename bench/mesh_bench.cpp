@@ -1,5 +1,10 @@
 #include "quality.h"
 
+#ifdef COACD_COUNT_COLD_NEW
+#define COACD_DEFINE_NEW_PROBE
+#include "probes/allocation_scope.h"
+#endif
+
 #include <algorithm>
 #include <bit>
 #include <charconv>
@@ -371,7 +376,12 @@ bool run_case(const Input &input, const Options &o, const Record *ref) {
 #ifdef COACD_GCOV_COLD
         __gcov_reset();  // Discard fixture qualification and calls outside the solve.
 #endif
-        auto [cold,cold_ms] = timed([&] { return generate(input.mesh,target); });
+        auto [cold,cold_ms] = timed([&] {
+#ifdef COACD_COUNT_COLD_NEW
+            allocation_probe::Run allocation_counts;
+#endif
+            return generate(input.mesh,target);
+        });
 #ifdef COACD_GCOV_COLD
         __gcov_dump();   // Accumulate this solve before the next reset.
 #endif

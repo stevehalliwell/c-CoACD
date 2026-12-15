@@ -706,6 +706,9 @@ namespace coacd
         const auto finalize_start = std::chrono::steady_clock::now();
         if (params.merge)
             MergeConvexHulls(pmeshs, parts, params, partition_workspace.scoring, 0.01, cuts ? &cuts->output : nullptr);
+#ifdef COACD_PROFILE_PHASES
+        const auto after_merge = std::chrono::steady_clock::now();
+#endif
 
         if (params.decimate)
         {
@@ -727,6 +730,14 @@ namespace coacd
 
         if (params.extrude)
             ExtrudeConvexHulls(parts, params, partition_workspace.scoring);
+#ifdef COACD_PROFILE_PHASES
+        const auto phase_end = std::chrono::steady_clock::now();
+        using Milliseconds = std::chrono::duration<double, std::milli>;
+        std::fprintf(stderr, "phase_ms\tpartition\t%.3f\tmerge\t%.3f\tpost\t%.3f\n",
+            Milliseconds(finalize_start - partition_start).count(),
+            Milliseconds(after_merge - finalize_start).count(),
+            Milliseconds(phase_end - after_merge).count());
+#endif
         if (cuts)
         {
             using std::chrono::duration_cast;
