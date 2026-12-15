@@ -36,7 +36,7 @@ namespace coacd
       vector<Model> Compute(Model &mesh, Params &params, CutCache *cuts);
   bool IsManifold(Model &input);
 
-  inline int32_t FindMinimumElement(const vector<double> d, double *const m, const int32_t begin, const int32_t end)
+  inline int32_t FindMinimumElement(const vector<double> &d, double *const m, const int32_t begin, const int32_t end)
   {
     int32_t idx = -1;
     double min = (std::numeric_limits<double>::max)();

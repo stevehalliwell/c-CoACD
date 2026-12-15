@@ -101,8 +101,15 @@ Cold retest (`ABBA BAAB`, four samples per variant) stayed exact. Lid `1,721 →
 
 Move split meshes into their owning parts. Keep survivor order when updating rollout parts. Borrow child lists and reuse backup-path capacity. This removes copies but still allocates node and mesh backing. The five tuning fixtures, Spot, and repaired Voron matched exact bytes. Cold medians in ms, baseline / candidate / replay: body `4,494 / 4,249 / 4,228`, lid `1,310 / 1,394 / 1,427`. No repeatable cold gain. Keep separate from the node storage change. Raw local reports: `build/bench/perf/mcts-move-storage/`.
 
+## 13 — Contiguous MCTS node pool
+
+Reserve and reuse node storage per solve. Use indices for child links so growth does not invalidate them. Keep child insertion order. Mesh payloads remain separately allocated. Exact on tuning fixtures, Spot, and repaired Voron. Cold medians in ms, baseline / candidate / replay: lid `1,480 / 1,292 / 1,309`, body `4,628 / 4,269 / 4,125`. The unchanged replay was faster than the candidate body median. Defer the wider tree change; no repeatable speedup established. Raw local reports: `build/bench/perf/mcts-node-pool/`.
+
+## 14 — Remove merge query and matrix allocations
+
+Use initialized scalars for single-neighbor queries instead of two size-one vectors per point. Borrow the merge cost matrix when scanning for its first minimum. Keep the query order and tie rule. Exact on tuning fixtures, Spot, and repaired Voron. Body cold medians in ms, baseline / candidate / replay: `4,134 / 4,117 / 4,157`; warm `1,217 / 1,212 / 1,225`. Sample ranges overlap. Keep the direct storage changes; no wall-time claim. Raw local reports: `build/bench/perf/merge-query-storage/`.
+
 ## Next allocation checks
 
-- Test contiguous MCTS node storage reset after each search. Keep child order and growth-safe links. Mesh payloads still own their backing.
-- Remove single-neighbor heap query buffers and the cost-matrix copy in finalization. Keep query order and the first-minimum rule.
-- If the clip arena cuts heap traffic without a wall-time gain, test dense vertex-index arrays and a flat edge map. Preserve border insertion order; map iteration must not decide geometry order. Measure CDT and hull workspace separately.
+- Compare `1 MiB` with `2 MiB` clip backing. Keep the spill path; measure backing high-water, spill count, and native wall time separately.
+- Test dense border-index remapping independently. Preserve border insertion order. Measure CDT and hull workspace separately.

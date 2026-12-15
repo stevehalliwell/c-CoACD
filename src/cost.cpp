@@ -103,15 +103,11 @@ namespace coacd
     double minDist = INF;
     for (int i = 0; i < nA; i++)
     {
-      size_t num_results = 1;
-
       double query_pt[3] = {XA[i][0], XA[i][1], XA[i][2]};
-
-      std::vector<size_t> ret_index(num_results);
-      std::vector<double> out_dist_sqr(num_results);
-
-      num_results = indexB.knnSearch(&query_pt[0], num_results, &ret_index[0], &out_dist_sqr[0]);
-      double dist = sqrt(out_dist_sqr[0]);
+      size_t ret_index = 0;
+      double out_dist_sqr = 0;
+      indexB.knnSearch(query_pt, 1, &ret_index, &out_dist_sqr);
+      double dist = sqrt(out_dist_sqr);
       minDist = min(minDist, dist);
     }
 
