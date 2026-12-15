@@ -21,11 +21,11 @@ HOOKS = {
         ('logger::info(" - Simplify Convex Hulls");', 'cold_trace::mark(\'P\', "simplify");'),
     ],
     'src/clip.cpp': [
-        ('double &cut_area, ClipScratch &scratch)\n    {', 'cold_trace::Work trace("clip");'),
+        ('Plane &plane, ClipScratch &scratch)\n    {', 'cold_trace::Work trace("clip");'),
         ('double R[3][3];', 'cold_trace::Work trace("triangulate");'),
         ('int oriN, std::pmr::vector<int> &vertex_map, std::pmr::vector<vec3d> &final_border,\n                                       std::pmr::vector<vec3i> &final_triangles, ClipArena &arena)\n    {', 'cold_trace::Work trace("filter");'),
     ],
-    'src/hausdorff.h': [('double face_hausdorff_distance(const Model &meshA, const Model &meshB, ScoreScratch &scratch)\n    {', 'cold_trace::Work trace("hausdorff");')],
+    'src/deps_nanoflann.cpp': [('deps_score_workspace *workspace, double *distance)\n{', 'cold_trace::Work trace("hausdorff");')],
     'src/model_obj.cpp': [('void Model::ComputeCH(Model &convex, QuickHullWorkspace &workspace)\n    {', 'cold_trace::Work trace("hull");')],
 }
 

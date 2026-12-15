@@ -18,18 +18,12 @@ subject to the following restrictions:
 // CoACD adaptation of Bullet's hull computer; not the general Bullet API.
 #include "btAlignedObjectArray.h"
 #include "btVector3.h"
-#include <vector>
-#include <array>
-
-using namespace std;
+struct deps_rows;
 
 /// Convex hull implementation based on Preparata and Hong
 /// See http://code.google.com/p/bullet/issues/detail?id=275
 /// Ole Kniemeyer, MAXON Computer GmbH
 class btConvexHullComputer {
-// private:
-//     btScalar compute(vector<array<double, 3>> points);
-
 public:
     class Edge {
     private:
@@ -71,7 +65,7 @@ public:
     btAlignedObjectArray<int32_t> faces;
 
     // CoACD uses the unshrunk hull. Borrow points; replace vertices, edges and faces.
-    void compute(const vector<array<double, 3>>& points);
+    void compute(deps_rows points);
 };
 
 #endif //BT_CONVEX_HULL_COMPUTER_H

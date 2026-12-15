@@ -1,8 +1,10 @@
 # c-CoACD — Approximate Convex Decomposition
 
-This is a fork of [SarahWeiii/CoACD](https://github.com/SarahWeiii/CoACD) for interactive convex decomposition in the Workbench. It provides a C99 interface, optional cut-axis restrictions, reusable mesh preparation, and exact reuse of scored cuts. It also tracks threshold, hull limit, and vertex limit ranges that preserve identical ordered hull output as users adjust sliders. C callers can reuse preparation and scored cuts through an opaque cache handle.
+c-CoACD turns a triangle mesh into convex hulls for collision detection. Use the C99 interface to integrate it into a C application, or the CLI to decompose an OBJ file.
 
-CoACD approximates a triangle mesh with convex hulls for uses such as collision detection. See the upstream [project](https://colin97.github.io/CoACD/), [paper](https://arxiv.org/pdf/2205.02961.pdf), [video](https://www.youtube.com/watch?v=r12O0z0723s), and [Unity package](https://github.com/SarahWeiii/CoACD/tree/unity).
+This fork of [SarahWeiii/CoACD](https://github.com/SarahWeiii/CoACD) supports interactive tuning in Workbench. Reuse mesh preparation and scored cuts while changing run settings. The solver tracks ranges of threshold, hull limit, and vertex limit that preserve identical ordered hull output. Optional cut-axis restrictions control which cut-plane normals the solver considers.
+
+See the upstream [project](https://colin97.github.io/CoACD/), [paper](https://arxiv.org/pdf/2205.02961.pdf), [video](https://www.youtube.com/watch?v=r12O0z0723s), and [Unity package](https://github.com/SarahWeiii/CoACD/tree/unity).
 
 ![CoACD decomposition examples](assets/teaser.png)
 

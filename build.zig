@@ -6,6 +6,10 @@ const core_sources: []const []const u8 = &.{
     "src/bvh.cpp",
     "src/clip.cpp",
     "src/cost.cpp",
+    "src/deps_bullet.cpp",
+    "src/deps_cdt.cpp",
+    "src/deps_nanoflann.cpp",
+    "src/deps_quickhull.cpp",
     "src/io.cpp",
     "src/logger.cpp",
     "src/mcts.cpp",
@@ -62,6 +66,12 @@ pub fn build(b: *std.Build) void {
     const shared_check = addC99Check(b, target, optimize, shared, "check_coacd_shared");
     const shared_run = if (windows) runBesideDll(b, shared_check, shared) else b.addRunArtifact(shared_check);
     test_step.dependOn(&shared_run.step);
+
+    const deps_check = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    deps_check.addIncludePath(b.path("src"));
+    deps_check.addCSourceFiles(.{ .files = &.{"tests/check_deps_c99.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+    deps_check.linkLibrary(static);
+    test_step.dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = "check_deps_c99", .root_module = deps_check })).step);
 
     for ([_][]const u8{ "check_sobol_2d", "check_quickhull_reuse", "check_score_scratch", "check_legacy_mesh_release" }) |name| {
         const check = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });

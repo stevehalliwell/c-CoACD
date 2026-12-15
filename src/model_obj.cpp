@@ -2,8 +2,7 @@
 #include "model_obj.h"
 #include "sobol_2d.h"
 #include "process.h"
-#include "hull_workspace.h"
-#include "btConvexHull/btConvexHullComputer.h"
+#include "deps_buffers.h"
 
 namespace coacd
 {
@@ -57,56 +56,26 @@ namespace coacd
     void Model::ComputeCH(Model &convex, QuickHullWorkspace &workspace)
     {
         convex.Clear();
-        workspace.points.clear();
-        workspace.points.reserve(points.size());
-        for (const auto &point : points)
-            workspace.points.emplace_back(point[0], point[1], point[2]);
-
-        // A zero entry means unseen. Number vertices by first face encounter.
-        workspace.remap.assign(points.size(), 0);
-        const bool ok = workspace.hull.emitHullFaces(workspace.points, workspace.face_seen,
-                                                     workspace.face_stack, [&](auto face) {
-            for (auto &index : face)
-            {
-                auto &mapped = workspace.remap[index];
-                if (!mapped)
-                {
-                    const auto &point = workspace.points[index];
-                    convex.points.push_back({point.x, point.y, point.z});
-                    mapped = convex.points.size();
-                }
-                index = mapped - 1;
-            }
-            // Match the previous CCW hull buffer followed by Model's winding reversal.
-            convex.triangles.push_back({int(face[1]), int(face[2]), int(face[0])});
-        });
-        if (!ok) ComputeVCH(convex);
+        auto output_points = deps_detail::output(convex.points);
+        auto output_faces = deps_detail::output(convex.triangles);
+        const auto result = deps_quickhull(deps_detail::borrow(points), &workspace, &output_points, &output_faces);
+        if (result == DEPS_NO_RESULT)
+        {
+            ComputeVCH(convex);
+            return;
+        }
+        deps_detail::require(result);
+        convex.points.resize(output_points.size);
+        convex.triangles.resize(output_faces.size);
     }
 
     void Model::ComputeVCH(Model &convex)
     {
-        btConvexHullComputer ch;
-        ch.compute(points);
-        for (int32_t v = 0; v < ch.vertices.size(); v++)
-        {
-            convex.points.push_back({ch.vertices[v].getX(), ch.vertices[v].getY(), ch.vertices[v].getZ()});
-        }
-        const int32_t nt = ch.faces.size();
-        for (int32_t t = 0; t < nt; ++t)
-        {
-            const btConvexHullComputer::Edge *sourceEdge = &(ch.edges[ch.faces[t]]);
-            int32_t a = sourceEdge->getSourceVertex();
-            int32_t b = sourceEdge->getTargetVertex();
-            const btConvexHullComputer::Edge *edge = sourceEdge->getNextEdgeOfFace();
-            int32_t c = edge->getTargetVertex();
-            while (c != a)
-            {
-                convex.triangles.push_back({(int)a, (int)b, (int)c});
-                edge = edge->getNextEdgeOfFace();
-                b = c;
-                c = edge->getTargetVertex();
-            }
-        }
+        auto output_points = deps_detail::output(convex.points);
+        auto output_faces = deps_detail::output(convex.triangles);
+        deps_detail::require(deps_bullet_hull(deps_detail::borrow(points), &output_points, &output_faces));
+        convex.points.resize(output_points.size);
+        convex.triangles.resize(output_faces.size);
     }
 
     void Model::AlignToPrincipalAxes()

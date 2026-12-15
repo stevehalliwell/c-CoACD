@@ -76,6 +76,8 @@ Fixed seed `0`. Threshold `0.12`; hull cap `8`; vertex cap `32` per hull; sampli
 
 [Native symbol audit](native-symbol-usage.md): call graph, type-use locations, unresolved references, removal decisions and replay command.
 
+[Dependency surfaces](dependency-surfaces.md): production call sites, cold call counts, buffer ownership, and candidate C boundaries.
+
 ## Cold line coverage
 
 [Measured lines by dependency, per-file output and replay command](cold-line-coverage.md). Coverage counts distinct source lines hit by cold solves, not time spent.

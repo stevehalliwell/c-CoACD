@@ -1,5 +1,5 @@
 #include "cost.h"
-#include "hausdorff.h"
+#include "deps_buffers.h"
 
 namespace coacd
 {
@@ -28,9 +28,13 @@ namespace coacd
     second.faces.clear();
     tmesh1.ExtractPointSet(first.points, first.faces, resolution);
     tmesh2.ExtractPointSet(second.points, second.faces, resolution);
-    if (!((int)first.points.size() > 0 && (int)second.points.size() > 0))
-      return INF;
-    return face_hausdorff_distance(tmesh1, tmesh2, scratch);
+    using deps_detail::borrow;
+    double score;
+    deps_detail::require(deps_sampled_face_distance(
+        {borrow(tmesh1.points), borrow(tmesh1.triangles)}, {borrow(first.points), first.faces.data()},
+        {borrow(tmesh2.points), borrow(tmesh2.triangles)}, {borrow(second.points), second.faces.data()},
+        &scratch.index, &score));
+    return score;
   }
   double ComputeHCost(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, double k, unsigned int resolution)
   {
@@ -42,27 +46,9 @@ namespace coacd
 
   double MeshDist(const Model &ch1, const Model &ch2, ScoreScratch &scratch)
   {
-    const auto &XA = ch1.points;
-    int nA = XA.size();
-    auto &cloudB = scratch.second.cloud;
-    vec2PointCloud(cloudB, ch2.points);
-
-    auto arena = scratch.indices.begin();
-    ScoreTree indexB(3, cloudB, KDTreeSingleIndexAdaptorParams(10), &arena);
-    indexB.pool.borrow_blocks(arena);
-    indexB.buildIndex();
-    scratch.indices.record(TreeBackingBytes(indexB));
-
-    double minDist = INF;
-    for (int i = 0; i < nA; i++)
-    {
-      size_t ret_index = 0;
-      double out_dist_sqr = 0;
-      indexB.knnSearch(XA[i].data(), 1, &ret_index, &out_dist_sqr);
-      double dist = sqrt(out_dist_sqr);
-      minDist = min(minDist, dist);
-    }
-
-    return minDist;
+    double distance;
+    deps_detail::require(deps_min_point_distance(deps_detail::borrow(ch1.points), deps_detail::borrow(ch2.points),
+                                                 &scratch.index, &distance));
+    return distance;
   }
 }

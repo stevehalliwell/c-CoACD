@@ -17,6 +17,7 @@ subject to the following restrictions:
 
 #include "btAlignedObjectArray.h"
 #include "btConvexHullComputer.h"
+#include "../deps_buffers.h"
 #include "btMinMax.h"
 #include "btVector3.h"
 
@@ -506,7 +507,7 @@ private:
 public:
     Vertex* vertexList;
 
-    void compute(const vector<array<double, 3>>& points);
+    void compute(deps_rows points);
 
     btVector3 getCoordinates(const Vertex* v);
 
@@ -1368,12 +1369,13 @@ static bool pointCmp(const btConvexHullInternal::Point32& p, const btConvexHullI
     return (p.y < q.y) || ((p.y == q.y) && ((p.x < q.x) || ((p.x == q.x) && (p.z < q.z))));
 }
 
-void btConvexHullInternal::compute(const vector<array<double, 3>>& vertices)
+void btConvexHullInternal::compute(deps_rows vertices)
 {
     btVector3 min(btScalar(1e30), btScalar(1e30), btScalar(1e30)), max(btScalar(-1e30), btScalar(-1e30), btScalar(-1e30));
-    size_t count = vertices.size();
+    size_t count = vertices.count;
     for (size_t i = 0; i < count; i++) {
-        btVector3 p((btScalar)vertices[i][0], (btScalar)vertices[i][1], (btScalar)vertices[i][2]);
+        const double *xyz = coacd::deps_detail::row<double>(vertices, i);
+        btVector3 p((btScalar)xyz[0], (btScalar)xyz[1], (btScalar)xyz[2]);
         min.setMin(p);
         max.setMax(p);
     }
@@ -1407,7 +1409,8 @@ void btConvexHullInternal::compute(const vector<array<double, 3>>& vertices)
     btAlignedObjectArray<Point32> points;
     points.resize(count);
     for (size_t i = 0; i < count; i++) {
-        btVector3 p((btScalar)vertices[i][0], (btScalar)vertices[i][1], (btScalar)vertices[i][2]);
+        const double *xyz = coacd::deps_detail::row<double>(vertices, i);
+        btVector3 p((btScalar)xyz[0], (btScalar)xyz[1], (btScalar)xyz[2]);
         p = (p - center) * s;
         points[i].x = (int32_t)p[medAxis];
         points[i].y = (int32_t)p[maxAxis];
@@ -1468,9 +1471,9 @@ static int32_t getVertexCopy(btConvexHullInternal::Vertex* vertex, btAlignedObje
     return index;
 }
 
-void btConvexHullComputer::compute(const vector<array<double, 3>>& points)
+void btConvexHullComputer::compute(deps_rows points)
 {
-    if (points.empty()) {
+    if (points.count == 0) {
         vertices.clear();
         edges.clear();
         faces.clear();

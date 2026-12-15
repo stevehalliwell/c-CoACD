@@ -1,6 +1,6 @@
 #include "clip.h"
 #include "process.h"
-#include "Triangulation.h"
+#include "deps_buffers.h"
 #include <cstdint>
 #include <unordered_map>
 
@@ -133,7 +133,7 @@ namespace coacd
         return true;
     }
 
-    static short Triangulation(const std::pmr::vector<vec3d> &border, const std::pmr::vector<pair<int, int>> &border_edges,
+    static short Triangulation(const std::pmr::vector<vec3d> &border, const std::pmr::vector<deps_edge> &border_edges,
                                std::pmr::vector<vec3i> &border_triangles, Plane &plane, ClipArena &arena)
     {
         double R[3][3];
@@ -143,7 +143,7 @@ namespace coacd
         if (!flag)
             return 1;
 
-        std::pmr::vector<array<double, 2>> points(&arena);
+        std::pmr::vector<deps_xy> points(&arena);
 
         for (int i = 0; i < (int)border.size(); i++)
         {
@@ -158,49 +158,11 @@ namespace coacd
             points.push_back({px, py});
         }
 
-        // In rare cases with vertices very close together, CDT may raise
-        // errors from topological inconsistencies if minDistToConstraintEdge
-        // is too low. Using 5e-17 is 10x higher than a threshold seen to
-        // prevent this error on 1 problematic polygon made by CoACD: 
-        // https://gist.github.com/cstegel/d8dbadadb45567d61fcfa4bfa78c9150
-        CDT::Triangulation<double> cdt(
-            CDT::detail::defaults::vertexInsertionOrder,
-            CDT::IntersectingConstraintEdges::TryResolve,
-            /*minDistToConstraintEdge=*/5e-17);
-        
-        try
-        {
-            cdt.insertVertices(
-                points.begin(),
-                points.end(),
-                [](const std::array<double, 2> &p)
-                { return p[0]; },
-                [](const std::array<double, 2> &p)
-                { return p[1]; });
-            cdt.insertEdges(
-                border_edges.begin(),
-                border_edges.end(),
-                [](const std::pair<int, int> &p)
-                { return (int)p.first - 1; },
-                [](const std::pair<int, int> &p)
-                { return (int)p.second - 1; });
-        }
-        catch (const std::runtime_error &e)
-        {
-            return 2;
-        }
-
-        // Clip needs ordered vertex triples, not finalized neighbors or constraint maps.
-        // Match eraseSuperTriangle's stable filter; convert CDT indices to one-based border IDs.
-        for (const auto &triangle : cdt.triangles)
-        {
-            if (CDT::touchesSuperTriangle(triangle))
-                continue;
-            const auto &v = triangle.vertices;
-            border_triangles.push_back({int(v[0] - CDT::nSuperTriangleVertices) + 1,
-                                        int(v[1] - CDT::nSuperTriangleVertices) + 1,
-                                        int(v[2] - CDT::nSuperTriangleVertices) + 1});
-        }
+        auto triangles = deps_detail::output(border_triangles);
+        const auto result = deps_cdt_cap(points.data(), points.size(), border_edges.data(), border_edges.size(), &triangles);
+        if (result == DEPS_NO_RESULT) return 2;
+        deps_detail::require(result);
+        border_triangles.resize(triangles.size);
 
         return 0;
     }
@@ -228,13 +190,13 @@ namespace coacd
     };
 
     static void RemoveOutlierTriangles(const std::pmr::vector<vec3d> &border, const std::pmr::vector<vec3d> &overlap,
-                                       const std::pmr::vector<pair<int, int>> &border_edges, const std::pmr::vector<vec3i> &border_triangles,
+                                       const std::pmr::vector<deps_edge> &border_edges, const std::pmr::vector<vec3i> &border_triangles,
                                        int oriN, std::pmr::vector<int> &vertex_map, std::pmr::vector<vec3d> &final_border,
                                        std::pmr::vector<vec3i> &final_triangles, ClipArena &arena)
     {
         // Lookup only. Keep the original directed face records and BFS order.
         std::pmr::unordered_map<std::uint64_t, CapEdge> edges(&arena);
-        auto is_frontier = [&](const pair<int, int> &edge) {
+        auto is_frontier = [&](const deps_edge &edge) {
             const auto entry = edges.find(ClipEdgeKey(edge.first, edge.second));
             return entry != edges.end() && (entry->second.boundary == 1 || entry->second.boundary == 2);
         };
@@ -362,7 +324,7 @@ namespace coacd
         ClipArena arena(scratch.buffer.get(), ClipScratch::Capacity);
         std::pmr::vector<vec3d> border(&arena), overlap(&arena), final_border(&arena);
         std::pmr::vector<vec3i> border_triangles(&arena), final_triangles(&arena);
-        std::pmr::vector<pair<int, int>> border_edges(&arena);
+        std::pmr::vector<deps_edge> border_edges(&arena);
         std::pmr::vector<int> border_map(&arena);
 
         const int N = (int)mesh.points.size();
@@ -472,7 +434,7 @@ namespace coacd
                     {
                         if (f1_idx != f0_idx)
                         {
-                            border_edges.push_back(std::pair<int, int>(f1_idx + 1, f0_idx + 1)); // border
+                            border_edges.emplace_back(f1_idx + 1, f0_idx + 1); // border
                             pos_map[id1] = true;
                             neg_map[id0] = true;
                             neg_map[id2] = true;
@@ -491,7 +453,7 @@ namespace coacd
                     {
                         if (f0_idx != f1_idx)
                         {
-                            border_edges.push_back(std::pair<int, int>(f0_idx + 1, f1_idx + 1)); // border
+                            border_edges.emplace_back(f0_idx + 1, f1_idx + 1); // border
                             neg_map[id1] = true;
                             pos_map[id0] = true;
                             pos_map[id2] = true;
@@ -515,7 +477,7 @@ namespace coacd
                     {
                         if (f2_idx != f1_idx)
                         {
-                            border_edges.push_back(std::pair<int, int>(f2_idx + 1, f1_idx + 1));
+                            border_edges.emplace_back(f2_idx + 1, f1_idx + 1);
                             pos_map[id2] = true;
                             neg_map[id0] = true;
                             neg_map[id1] = true;
@@ -534,7 +496,7 @@ namespace coacd
                     {
                         if (f1_idx != f2_idx)
                         {
-                            border_edges.push_back(std::pair<int, int>(f1_idx + 1, f2_idx + 1));
+                            border_edges.emplace_back(f1_idx + 1, f2_idx + 1);
                             neg_map[id2] = true;
                             pos_map[id0] = true;
                             pos_map[id1] = true;
@@ -558,7 +520,7 @@ namespace coacd
                     {
                         if (f0_idx != f2_idx)
                         {
-                            border_edges.push_back(std::pair<int, int>(f0_idx + 1, f2_idx + 1));
+                            border_edges.emplace_back(f0_idx + 1, f2_idx + 1);
                             pos_map[id0] = true;
                             neg_map[id1] = true;
                             neg_map[id2] = true;
@@ -577,7 +539,7 @@ namespace coacd
                     {
                         if (f2_idx != f0_idx)
                         {
-                            border_edges.push_back(std::pair<int, int>(f2_idx + 1, f0_idx + 1));
+                            border_edges.emplace_back(f2_idx + 1, f0_idx + 1);
                             neg_map[id0] = true;
                             pos_map[id1] = true;
                             pos_map[id2] = true;
@@ -627,7 +589,7 @@ namespace coacd
                         {
                             if (f1_idx != f0_idx)
                             {
-                                border_edges.push_back(std::pair<int, int>(f1_idx + 1, f0_idx + 1));
+                                border_edges.emplace_back(f1_idx + 1, f0_idx + 1);
                                 pos_map[id1] = true;
                                 neg_map[id2] = true;
                                 pos.triangles.push_back({id1, -1 * f1_idx - 1, -1 * f0_idx - 1});
@@ -638,7 +600,7 @@ namespace coacd
                         {
                             if (f0_idx != f1_idx)
                             {
-                                border_edges.push_back(std::pair<int, int>(f0_idx + 1, f1_idx + 1));
+                                border_edges.emplace_back(f0_idx + 1, f1_idx + 1);
                                 neg_map[id1] = true;
                                 pos_map[id2] = true;
                                 neg.triangles.push_back({id1, -1 * f1_idx - 1, -1 * f0_idx - 1});
@@ -657,7 +619,7 @@ namespace coacd
                         {
                             if (f1_idx != f2_idx)
                             {
-                                border_edges.push_back(std::pair<int, int>(f1_idx + 1, f2_idx + 1));
+                                border_edges.emplace_back(f1_idx + 1, f2_idx + 1);
                                 pos_map[id0] = true;
                                 neg_map[id2] = true;
                                 pos.triangles.push_back({id0, -1 * f1_idx - 1, -1 * f2_idx - 1});
@@ -668,7 +630,7 @@ namespace coacd
                         {
                             if (f2_idx != f1_idx)
                             {
-                                border_edges.push_back(std::pair<int, int>(f2_idx + 1, f1_idx + 1));
+                                border_edges.emplace_back(f2_idx + 1, f1_idx + 1);
                                 neg_map[id0] = true;
                                 pos_map[id2] = true;
                                 neg.triangles.push_back({id0, -1 * f1_idx - 1, -1 * f2_idx - 1});
@@ -687,7 +649,7 @@ namespace coacd
                         {
                             if (f0_idx != f1_idx)
                             {
-                                border_edges.push_back(std::pair<int, int>(f0_idx + 1, f1_idx + 1));
+                                border_edges.emplace_back(f0_idx + 1, f1_idx + 1);
                                 pos_map[id0] = true;
                                 neg_map[id1] = true;
                                 pos.triangles.push_back({id0, -1 * f0_idx - 1, -1 * f1_idx - 1});
@@ -698,7 +660,7 @@ namespace coacd
                         {
                             if (f1_idx != f0_idx)
                             {
-                                border_edges.push_back(std::pair<int, int>(f1_idx + 1, f0_idx + 1));
+                                border_edges.emplace_back(f1_idx + 1, f0_idx + 1);
                                 neg_map[id0] = true;
                                 pos_map[id1] = true;
                                 neg.triangles.push_back({id0, -1 * f0_idx - 1, -1 * f1_idx - 1});
