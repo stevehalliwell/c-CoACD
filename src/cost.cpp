@@ -83,12 +83,11 @@ namespace coacd
 
   double MeshDist(Model &ch1, Model &ch2)
   {
-    vector<vec3d> XA = ch1.points, XB = ch2.points;
-
+    const auto &XA = ch1.points;
     int nA = XA.size();
 
     PointCloud<double> cloudB;
-    vec2PointCloud(cloudB, XB);
+    vec2PointCloud(cloudB, ch2.points);
 
     typedef KDTreeSingleIndexAdaptor<
         L2_Simple_Adaptor<double, PointCloud<double>>,

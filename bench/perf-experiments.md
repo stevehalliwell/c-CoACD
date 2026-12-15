@@ -299,7 +299,11 @@ Scoped diagnostic on `cd8c15f`, exact on lid, body, Voron, and Menger. Exclusive
 
 CDT still made `3,148,088` counted requests on body and `28,090,404` on Menger. Hausdorff is now the largest measured scope on both. Raw local reports: `build/bench/perf/cap-current-work-profile/`.
 
+## 47 — Borrow source vectors during KD-tree setup
+
+Remove two vector copies per nonempty Hausdorff call and three per nonempty pair-distance call. Keep the same cloud layout, tree build, and neighbor order. Warm ABBA, two samples per variant: body `738 → 739 ms`, lid `186 → 184 ms`; ranges overlap. Retain for allocation removal, not a speed claim. All 12 frozen fixtures exact; Zig tests `14/14`. Raw local reports: `build/bench/perf/kdtree-cloud-copy/`.
+
 ## Next checks
 
-- Isolate copying at KD-tree setup from the indexing layout. Compare borrowed source vectors while keeping the same cloud data, tree build, and KNN order.
-- Split Hausdorff setup, neighbor traversal, and triangle tests in the next profile.
+- Split Hausdorff setup, neighbor traversal, and triangle tests. Measure allocations separately from native timing.
+- Reuse caller-owned score buffers across queries. Keep exact changes that reduce measured allocation traffic even if timing overlaps. Record retained backing and reset points on the path toward reserve-and-commit storage.

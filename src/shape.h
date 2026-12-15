@@ -173,7 +173,7 @@ namespace coacd
     };
 
     template <typename T>
-    void vec2PointCloud(PointCloud<T> &point, vector<vec3d> V)
+    void vec2PointCloud(PointCloud<T> &point, const vector<vec3d> &V)
     {
         point.pts.resize(V.size());
         for (size_t i = 0; i < V.size(); i++)
