@@ -104,7 +104,7 @@ const char *validate_output(const coacd_c_result *result) {
     return nullptr;
 }
 
-std::vector<coacd::Mesh> decompose(coacd_c_context &context, const coacd_c_run_params &run) {
+void decompose(coacd_c_context &context, const coacd_c_run_params &run, std::vector<coacd::Mesh> &parts) {
     const auto &search = context.search;
     coacd::Params p;
     p.threshold = run.threshold;
@@ -124,7 +124,7 @@ std::vector<coacd::Mesh> decompose(coacd_c_context &context, const coacd_c_run_p
     p.cut_axes = search.cut_axes;
     p.seed = search.seed;
     p.pca = search.pca != 0;
-    return coacd::RunDecomposition({}, p, &context.prepared, &context.cuts);
+    coacd::RunDecomposition({}, p, &context.prepared, &context.cuts, parts);
 }
 
 const char *copy_hulls(const std::vector<coacd::Mesh> &parts, coacd_c_result &result,
@@ -241,7 +241,9 @@ const char *coacd_c_context_run(coacd_c_context *context, const coacd_c_run_para
     if (const char *issue = validate_output(result)) return issue;
 
     try {
-        if (const char *issue = copy_hulls(decompose(*context, *params), *result)) return issue;
+        std::vector<coacd::Mesh> parts;
+        decompose(*context, *params, parts);
+        if (const char *issue = copy_hulls(parts, *result)) return issue;
         if (stats) {
             const auto &cuts = context->cuts;
             *stats = {cuts.searched, cuts.reused, cuts.partition_ms, cuts.finalize_ms};

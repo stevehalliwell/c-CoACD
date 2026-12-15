@@ -185,6 +185,13 @@ Instrument `cbd8061`. Count ordinary C++ `new`/`new[]` and Bullet aligned alloca
 
 Raw local reports: `build/bench/perf/peak-work-profile/`.
 
+## 27 — Caller-owned decomposition output
+
+`Compute` consumes the input mesh buffers and fills a caller-provided vector. Reuse worker result slots and swap frontier vectors. Move completed meshes and hulls in index order; do not copy them to compact the frontier, enter finalization, or construct public meshes. Internal `RunDecomposition` writes through an output reference. Preserve the public C and C++ signatures.
+
+Exact on all 12 frozen fixtures at the combined checkpoint with the Hausdorff early-out. Static/shared C99 and Sobol tests passed (`12/12` build steps). Body cold medians `3,711 / 3,661 / 3,289 ms`, body warm `848 / 832 / 774 ms` (unchanged/candidate/replay). Unchanged replay was faster; keep the ownership and copy reduction, not a wall-time claim. Raw local reports: `build/bench/perf/output-current/`.
+
 ## Next allocation checks
 
 - Benchmark caller-owned QuickHull emission and buffer reuse. Check CDT vertex-insertion flip stack with inline entries and spill past capacity. Keep third-party patch local until measurements justify carrying it.
+- Count repeated rollout clip proposals on stable parts before retaining more split geometry.

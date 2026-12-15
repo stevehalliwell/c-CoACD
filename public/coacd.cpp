@@ -111,11 +111,13 @@ std::vector<Mesh> CoACD(Mesh const &input, double threshold,
   params.apx_mode = apx_mode;
   params.seed = seed;
   params.real_metric = real_metric;
-  return RunDecomposition(input, params, prepared, cuts);
+  std::vector<Mesh> result;
+  RunDecomposition(input, params, prepared, cuts, result);
+  return result;
 }
 
-std::vector<Mesh> RunDecomposition(const Mesh &input, Params &params,
-                                   const PreparedMesh *prepared, CutCache *cuts) {
+void RunDecomposition(const Mesh &input, Params &params, const PreparedMesh *prepared,
+                      CutCache *cuts, std::vector<Mesh> &result) {
   Model m;
   vector<double> bbox;
   if (prepared) {
@@ -149,14 +151,14 @@ std::vector<Mesh> RunDecomposition(const Mesh &input, Params &params,
     rot = m.PCA();
   }
 
-  vector<Model> parts = Compute(m, params, cuts);
+  vector<Model> parts;
+  Compute(std::move(m), params, cuts, parts);
   RecoverParts(parts, bbox, rot);
 
-  std::vector<Mesh> result;
-  for (auto &p : parts) {
-    result.push_back(Mesh{.vertices = p.points, .indices = p.triangles});
-  }
-  return result;
+  result.clear();
+  result.reserve(parts.size());
+  for (auto &p : parts)
+    result.push_back(Mesh{.vertices = std::move(p.points), .indices = std::move(p.triangles)});
 }
 
 void set_log_level(std::string_view level) {

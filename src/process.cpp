@@ -237,7 +237,7 @@ namespace coacd
         merge.ComputeAPX(ch, params.apx_mode, true);
     }
 
-    double MergeConvexHulls(Model &m, vector<Model> &meshs, vector<Model> &cvxs, Params &params, double epsilon, double threshold, OutputRange *output)
+    double MergeConvexHulls(vector<Model> &partMeshs, vector<Model> &cvxs, Params &params, double epsilon, double threshold, OutputRange *output)
     {
         logger::info(" - Merge Convex Hulls");
         size_t nConvexHulls = (size_t)cvxs.size();
@@ -254,8 +254,6 @@ namespace coacd
             // accumulate silently over successive merges.
             // partMeshs mirrors cvxs: every index change applied to cvxs below
             // must be applied to it as well.
-            vector<Model> partMeshs = meshs;
-
             // Populate the cost matrix
             vector<double> costMatrix;
             costMatrix.resize(bound); // only keeps the top half of the matrix
@@ -528,11 +526,12 @@ namespace coacd
         }
     }
 
-    vector<Model> Compute(Model &mesh, Params &params, CutCache *cuts)
+    void Compute(Model &&mesh, Params &params, CutCache *cuts, vector<Model> &parts)
     {
-        vector<Model> InputParts = {mesh};
-        vector<Model> parts, pmeshs;
-        vector<int> input_ids;
+        parts.clear();
+        vector<Model> InputParts, next_parts, pmeshs;
+        InputParts.push_back(std::move(mesh));
+        vector<int> input_ids, next_ids;
         if (cuts)
         {
             if (cuts->nodes.empty()) cuts->nodes.emplace_back();
@@ -552,8 +551,8 @@ namespace coacd
         start = clock();
 #endif
 
-        logger::info("# Points: {}", mesh.points.size());
-        logger::info("# Triangles: {}", mesh.triangles.size());
+        logger::info("# Points: {}", InputParts.front().points.size());
+        logger::info("# Triangles: {}", InputParts.front().triangles.size());
         logger::info(" - Decomposition (MCTS)");
 
         struct PartitionWorkspace
@@ -564,21 +563,21 @@ namespace coacd
 #if !defined(_OPENMP) && !defined(WITH_STD_THREADS)
         PartitionWorkspace partition_workspace{};
 #endif
-        size_t iter = 0;
-        while ((int)InputParts.size() > 0)
+        struct PartitionResult
         {
-            vector<Model> tmp;
+            Model pos, neg; // Completed parts store their hull in pos.
+            double score = 0;
+            bool done = false, searched = false, reused = false;
+        };
+        vector<PartitionResult> results;
+        size_t iter = 0;
+        while (!InputParts.empty())
+        {
             logger::info("iter {} ---- waiting pool: {}", iter, InputParts.size());
 
-            int num_inputs = (int)InputParts.size();
-            // Each part writes its results into its own slots; they are
-            // compacted in index order after the parallel loop, so pool order
-            // and final part order do not depend on thread completion order.
-            vector<Model> pos_slots(num_inputs), neg_slots(num_inputs);
-            vector<Model> done_ch(num_inputs), done_mesh(num_inputs);
-            vector<char> has_pos(num_inputs, 0), has_neg(num_inputs, 0), done(num_inputs, 0);
-            vector<char> searched(cuts ? num_inputs : 0), reused(cuts ? num_inputs : 0);
-            vector<double> scores(cuts ? num_inputs : 0);
+            const int num_inputs = (int)InputParts.size();
+            // Workers write to separate slots. Compact by input index, not completion order.
+            if (results.size() < InputParts.size()) results.resize(InputParts.size());
             auto process_mesh_part = [&](int p, PartitionWorkspace &workspace) {
                 auto &scratch = workspace.clip;
                 double local_cut_area;
@@ -586,7 +585,12 @@ namespace coacd
                 if (p % (num_inputs / 10 + 1) == 0)
                     logger::info("Processing [{:.1f}%]", p * 100.0 / num_inputs);
 
-                Model pmesh = InputParts[p], pCH;
+                auto &slot = results[p];
+                slot.pos.Clear();
+                slot.neg.Clear();
+                slot.done = slot.searched = slot.reused = false;
+                Model &pmesh = InputParts[p];
+                Model &pCH = slot.pos;
                 auto *cut = cuts && input_ids[p] >= 0 ? &cuts->nodes[input_ids[p]] : nullptr;
                 bool known_score = cut && cut->state != CachedCut::Unscored;
                 double h;
@@ -603,14 +607,14 @@ namespace coacd
                     }
                 }
 
-                if (cuts) scores[p] = h;
+                slot.score = h;
                 Plane bestplane;
                 bool split = false;
                 if (h > params.threshold)
                 {
                     if (cut && cut->state >= CachedCut::NoCut)
                     {
-                        reused[p] = 1;
+                        slot.reused = true;
                         split = cut->state == CachedCut::Split;
                         if (split)
                         {
@@ -626,7 +630,7 @@ namespace coacd
                     }
                     else
                     {
-                        if (cuts) searched[p] = 1;
+                        slot.searched = true;
                         if (known_score)
                         {
                             // An unvisited cut must begin with the same RNG state as a cold search.
@@ -652,26 +656,14 @@ namespace coacd
                 if (!split)
                 {
                     if (known_score) pmesh.ComputeAPX(pCH, params.apx_mode, true);
-                    done_ch[p] = pCH;
-                    done_mesh[p] = pmesh;
-                    done[p] = 1;
+                    slot.done = true;
                     return;
                 }
-                Model pos, neg;
-                if (!Clip(pmesh, pos, neg, bestplane, local_cut_area, scratch))
+                slot.pos.Clear();
+                if (!Clip(pmesh, slot.pos, slot.neg, bestplane, local_cut_area, scratch))
                 {
                     logger::error("Wrong clip proposal!");
                     throw runtime_error("Wrong clip proposal!");
-                }
-                if (!pos.triangles.empty())
-                {
-                    pos_slots[p] = pos;
-                    has_pos[p] = 1;
-                }
-                if (!neg.triangles.empty())
-                {
-                    neg_slots[p] = neg;
-                    has_neg[p] = 1;
                 }
             };
 
@@ -722,7 +714,8 @@ namespace coacd
             for (int p = 0; p < num_inputs; p++)
                 process_mesh_part(p, partition_workspace);
 #endif
-            vector<int> next_ids;
+            next_parts.clear();
+            next_ids.clear();
             auto child_id = [&](int p, int side) -> int {
                 int id = input_ids[p];
                 if (id < 0 || cuts->nodes[id].state != CachedCut::Split) return -1;
@@ -737,41 +730,42 @@ namespace coacd
             };
             for (int p = 0; p < num_inputs; p++)
             {
+                auto &slot = results[p];
                 if (cuts)
                 {
-                    cuts->searched += searched[p] != 0;
-                    cuts->reused += reused[p] != 0;
-                    if (scores[p] > params.threshold)
-                        cuts->output.threshold_end = std::min(cuts->output.threshold_end, scores[p]);
-                    else if (scores[p] > cuts->output.threshold_begin)
-                        cuts->output.threshold_begin = scores[p];
+                    cuts->searched += slot.searched;
+                    cuts->reused += slot.reused;
+                    if (slot.score > params.threshold)
+                        cuts->output.threshold_end = std::min(cuts->output.threshold_end, slot.score);
+                    else if (slot.score > cuts->output.threshold_begin)
+                        cuts->output.threshold_begin = slot.score;
                 }
-                if (done[p])
+                if (slot.done)
                 {
-                    parts.push_back(done_ch[p]);
-                    pmeshs.push_back(done_mesh[p]);
+                    parts.push_back(std::move(slot.pos));
+                    if (params.merge) pmeshs.push_back(std::move(InputParts[p]));
+                    continue;
                 }
-                if (has_pos[p])
+                if (!slot.pos.triangles.empty())
                 {
-                    tmp.push_back(pos_slots[p]);
+                    next_parts.push_back(std::move(slot.pos));
                     if (cuts) next_ids.push_back(child_id(p, 0));
                 }
-                if (has_neg[p])
+                if (!slot.neg.triangles.empty())
                 {
-                    tmp.push_back(neg_slots[p]);
+                    next_parts.push_back(std::move(slot.neg));
                     if (cuts) next_ids.push_back(child_id(p, 1));
                 }
             }
             logger::info("Processing [100.0%]");
             InputParts.clear();
-            InputParts = tmp;
-            tmp.clear();
-            input_ids = std::move(next_ids);
+            InputParts.swap(next_parts);
+            input_ids.swap(next_ids);
             iter++;
         }
         const auto finalize_start = std::chrono::steady_clock::now();
         if (params.merge)
-            MergeConvexHulls(mesh, pmeshs, parts, params, 0.02, 0.01, cuts ? &cuts->output : nullptr);
+            MergeConvexHulls(pmeshs, parts, params, 0.02, 0.01, cuts ? &cuts->output : nullptr);
 
         if (params.decimate)
         {
@@ -813,7 +807,5 @@ namespace coacd
         logger::info("Compute Time: {}s", double(end - start) / CLOCKS_PER_SEC);
 #endif
         logger::info("# Convex Hulls: {}", (int)parts.size());
-
-        return parts;
     }
 }
