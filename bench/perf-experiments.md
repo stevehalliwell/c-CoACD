@@ -481,6 +481,16 @@ An earlier ABBA overlapped a cross-build; Menger medians were 22,690 vs 24,276 m
 
 [Source paths, failure cases and replay](allocation-audit.md#two-broken-release-pairs). These are ownership fixes, not speed optimizations. The ELF pool probe reproduced the missing frees and confirmed reset, destructor and borrowed-arena behavior. The static legacy C export probe reproduced the descriptor leak and verified the fixed release plus three partial-output failure points. Combined checkpoint: all 12 frozen fixtures exact; native Zig tests `18/18` steps. No timing attributed to these fixes.
 
+## 65 — Flatten cut-path refinement
+
+Baseline `4218762`. Replace parallel score/mesh lists and per-step survivor copies with one vector of `{mesh, score}` per ternary search. Reserve at most `path.size() + 1` descriptors once; one-step paths need no list. Erase the split parent in order and move child buffers. This is not experiment 38's shared search-part pool: no added worker backing or borrowed mesh slots. Collapse three axis-specific loops into one. Preserve first-split ties, the later **last score above the prior total** rule, reversed path indexing, and first/second probe order.
+
+Cold diagnostic, ordinary `new`/`new[]` removed per solve: **47,638 requests / 965,725,416 B** on Menger, **11,715 / 69,054,024 B** on body, **3,463 / 143,876,952 B** on Voron. Only the refinement counter changed. Counts include successful requests; bytes are cumulative, not peak. [Constraint and residual attribution](allocation-audit.md#constraint-insertion-and-refinement).
+
+Uninstrumented serial cold ABBA, two solves per build. Median ms (range), original vs candidate: Menger `19,799 (19,724–19,874)` vs `19,785 (19,721–19,849)`; body `1,931 (1,923–1,939)` vs `1,919 (1,916–1,922)`; Voron `1,734 (1,727–1,740)` vs `1,739 (1,739–1,740)`. No general latency win. Keep for fewer allocations, less copying and a simpler search loop.
+
+All 12 frozen fixtures exact. The [private-helper differential](probes/check_refinement.cpp) matched all 189 records at depths 0–6 on three axes, including tangent and missed cuts: score bits, first plane, path planes, refined plane and next RNG draw. Compile with the same native flags and solver library twice: make baseline `mcts.cpp` first on the include path and define `COACD_BASELINE_REFINEMENT`; use current `src` without the define for the candidate. Compare stdout. Zig tests `18/18` steps. Local reports: `build/bench/perf/refinement-frontier-65/`.
+
 ## Next checks
 
 - See [remaining experiments](perf-backlog.md). Reserve-and-commit prototype is detached and unvalidated; reconsider latency priorities before continuing it.

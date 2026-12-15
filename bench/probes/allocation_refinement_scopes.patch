@@ -1,0 +1,29 @@
+--- a/src/mcts.cpp
++++ b/src/mcts.cpp
+@@ -1,2 +1,3 @@
++#include "../bench/probes/allocation_scope.h"
+ #include <stdint.h>
+ #include <utility>
+@@ -368,4 +369,5 @@
+             return false;
+         cut = workspace.nodes[best].state.plane;
++        allocation_probe::Scope refine(allocation_probe::refinement);
+         TernaryMCTS(mesh, params, cut, workspace.best_path, workspace.nodes[best].quality, clip, workspace.hull);
+         return true;
+--- a/3rd/cdt/CDT/include/Triangulation.hpp
++++ b/3rd/cdt/CDT/include/Triangulation.hpp
+@@ -313,6 +313,8 @@
+ void Triangulation<T, TNearPointLocator>::fixEdge(const Edge& edge)
+ {
++    allocation_probe::Scope site(allocation_probe::fixed_insert);
+     if(!fixedEdges.insert(edge).second)
+     {
++        allocation_probe::Scope overlap(allocation_probe::overlap_insert);
+         ++overlapCount[edge]; // if edge is already fixed increment the counter
+     }
+@@ -496,4 +498,5 @@
+     Triangle t = triangles[iT];
+     std::vector<TriInd> intersected(1, iT);
++    allocation_probe::Scope cavity(allocation_probe::cavity);
+     std::vector<VertInd> polyL, polyR;
+     polyL.reserve(2);

@@ -5,281 +5,85 @@
 
 namespace coacd
 {
-    static bool clip_by_path(Model &m, double &final_cost, Params &params, Plane &first_plane,
-                             vector<Plane> &best_path, ClipScratch &scratch, QuickHullWorkspace &hull)
+    struct ScoredPart
     {
-        int worst_idx = 0;
-        vector<double> scores;
-        vector<Model> parts;
-        bool flag;
-        double tmp;
-        double max_cost;
+        Model mesh;
+        double score;
+    };
 
-        Model pos, neg, posCH, negCH;
-        flag = Clip(m, pos, neg, first_plane, tmp, scratch);
-        if (!flag)
+    static double PathCost(const Model &root, double rv_k, Plane &first_plane, vector<Plane> &path,
+                           vector<ScoredPart> &parts, ClipScratch &scratch, QuickHullWorkspace &hull)
+    {
+        parts.clear();
+        size_t worst = 0, step = 0;
+        double total = 0;
+        do
         {
-            final_cost = INF;
-            return false;
-        }
-        pos.ComputeCH(posCH, hull);
-        neg.ComputeCH(negCH, hull);
-        double pos_cost = ComputeRv(pos, posCH, params.rv_k);
-        double neg_cost = ComputeRv(neg, negCH, params.rv_k);
-        scores.push_back(pos_cost);
-        scores.push_back(neg_cost);
-        parts.push_back(pos);
-        parts.push_back(neg);
+            const Model &parent = step == 0 ? root : parts[worst].mesh;
+            Plane &plane = step == 0 ? first_plane : path[path.size() - 1 - step];
+            ScoredPart pos, neg;
+            Model pos_hull, neg_hull;
+            double area;
+            if (!Clip(parent, pos.mesh, neg.mesh, plane, area, scratch)) return INF;
+            pos.mesh.ComputeCH(pos_hull, hull);
+            neg.mesh.ComputeCH(neg_hull, hull);
+            pos.score = ComputeRv(pos.mesh, pos_hull, rv_k);
+            neg.score = ComputeRv(neg.mesh, neg_hull, rv_k);
 
-        if (pos_cost > neg_cost)
-            worst_idx = 0;
-        else
-            worst_idx = 1;
-
-        final_cost = max(pos_cost, neg_cost);
-        int N = (int)best_path.size();
-        for (int i = 1; i < N; i++)
-        {
-            Model _pos, _neg, _posCH, _negCH;
-            flag = Clip(parts[worst_idx], _pos, _neg, best_path[N - 1 - i], tmp, scratch);
-            if (!flag)
+            if (step == 0)
             {
-                final_cost = INF;
-                return false;
+                total = max(pos.score, neg.score);
+                if (path.size() <= 1) break;
+                worst = pos.score > neg.score ? 0 : 1;
             }
-            _pos.ComputeCH(_posCH, hull);
-            _neg.ComputeCH(_negCH, hull);
-            double _pos_cost = ComputeRv(_pos, _posCH, params.rv_k);
-            double _neg_cost = ComputeRv(_neg, _negCH, params.rv_k);
+            else
+                parts.erase(parts.begin() + worst);
 
-            vector<double> _scores;
-            vector<Model> _parts;
-            for (int j = 0; j < (int)parts.size(); j++)
+            parts.push_back(std::move(pos));
+            parts.push_back(std::move(neg));
+            if (step != 0)
             {
-                if (j != worst_idx)
-                {
-                    _scores.push_back(scores[j]);
-                    _parts.push_back(parts[j]);
-                }
+                // The last score above the prior total wins, not the maximum.
+                worst = 0;
+                for (size_t i = 1; i < parts.size(); ++i)
+                    if (parts[i].score > total) worst = i;
+                total += parts[worst].score;
             }
-            scores = _scores;
-            parts = _parts;
-            _scores.clear();
-            _parts.clear();
-
-            scores.push_back(_pos_cost);
-            scores.push_back(_neg_cost);
-            parts.push_back(_pos);
-            parts.push_back(_neg);
-
-            max_cost = scores[0];
-            worst_idx = 0;
-            for (int j = 1; j < (int)scores.size(); j++)
-                if (scores[j] > final_cost)
-                {
-                    worst_idx = j;
-                    max_cost = scores[j];
-                }
-
-            final_cost += max_cost;
-        }
-        final_cost /= N;
-
-        return true;
+        } while (++step < path.size());
+        return total / path.size();
     }
 
-    static bool TernaryMCTS(Model &m, Params &params, Plane &bestplane, vector<Plane> &best_path, double best_cost,
-                     ClipScratch &scratch, QuickHullWorkspace &hull, bool mode = true, double epsilon = 0.0001)
+    static void TernaryMCTS(Model &mesh, const Params &params, Plane &best, vector<Plane> &path,
+                            double best_cost, ClipScratch &scratch, QuickHullWorkspace &hull)
     {
-        double *bbox = m.GetBBox();
-        double interval;
-        double minItv = 0.01;
-        size_t thres = 10;
-        double best_within_three = INF;
-        Plane best_plane_within_three;
-        double Hmin;
-        bool flag;
-
-        if (fabs(bestplane.a - 1.0) < 1e-4 || !mode)
+        vector<ScoredPart> parts;
+        if (path.size() > 1) parts.reserve(path.size() + 1);
+        const auto cost = [&](Plane &plane) { return PathCost(mesh, params.rv_k, plane, path, parts, scratch, hull); };
+        const double *bbox = mesh.GetBBox();
+        for (int axis = 0; axis < 3; ++axis)
         {
-            double left, right;
-            interval = max(0.01, abs(bbox[0] - bbox[1]) / ((double)params.mcts_nodes + 1));
-            if (mode == true)
+            const double normal = axis == 0 ? best.a : axis == 1 ? best.b : best.c;
+            if (!(fabs(normal - 1.0) < 1e-4)) continue;
+            const double lo = bbox[2 * axis], hi = bbox[2 * axis + 1];
+            const double interval = max(0.01, abs(lo - hi) / (double(params.mcts_nodes) + 1));
+            double left = max(lo + 0.01, -best.d - interval);
+            double right = min(hi - 0.01, -best.d + interval);
+            if (left > right) return;
+            double offset = 0;
+            for (int i = 0; left + 0.0001 < right && i < 10; ++i)
             {
-                left = max(bbox[0] + minItv, -1.0 * bestplane.d - interval);
-                right = min(bbox[1] - minItv, -1.0 * bestplane.d + interval);
+                const double margin = (right - left) / 3.0;
+                const double m1 = left + margin, m2 = m1 + margin;
+                Plane p1(axis == 0, axis == 1, axis == 2, -m1);
+                Plane p2(axis == 0, axis == 1, axis == 2, -m2);
+                const double e1 = cost(p1);
+                const double e2 = cost(p2);
+                if (e1 < e2) { right = m2; offset = m1; }
+                else { left = m1; offset = m2; }
             }
-            else
-            {
-                left = bbox[0] + minItv;
-                right = bbox[1] - minItv;
-            }
-            if (mode && left > right)
-                return false;
-            size_t iter = 0;
-            double res = 0;
-            while (left + epsilon < right && iter++ < thres)
-            {
-                Model pos1, neg1, posCH1, negCH1, pos2, neg2, posCH2, negCH2;
-                double margin = (right - left) / 3.0;
-                double m1 = left + margin;
-                double m2 = m1 + margin;
-                Plane p1 = Plane(1.0, 0.0, 0.0, -m1), p2 = Plane(1.0, 0.0, 0.0, -m2);
-
-                double E1;
-                flag = clip_by_path(m, E1, params, p1, best_path, scratch, hull);
-
-                double E2;
-                flag = clip_by_path(m, E2, params, p2, best_path, scratch, hull);
-
-                if (E1 < E2)
-                {
-                    right = m2;
-                    res = m1;
-                }
-                else
-                {
-                    left = m1;
-                    res = m2;
-                }
-            }
-            Plane tp;
-            tp = Plane(1.0, 0.0, 0.0, -res);
-            flag = clip_by_path(m, Hmin, params, tp, best_path, scratch, hull);
-
-            if (Hmin < best_cost)
-                bestplane = tp;
-            if (!mode)
-            {
-                if (Hmin < best_within_three)
-                {
-                    best_within_three = Hmin;
-                    best_plane_within_three = bestplane;
-                }
-            }
+            Plane plane(axis == 0, axis == 1, axis == 2, -offset);
+            if (cost(plane) < best_cost) best = plane;
         }
-        if (fabs(bestplane.b - 1.0) < 1e-4 || !mode)
-        {
-            double left, right;
-            interval = max(0.01, abs(bbox[2] - bbox[3]) / ((double)params.mcts_nodes + 1));
-            if (mode == true)
-            {
-                left = max(bbox[2] + minItv, -1.0 * bestplane.d - interval);
-                right = min(bbox[3] - minItv, -1.0 * bestplane.d + interval);
-            }
-            else
-            {
-                left = bbox[2] + minItv;
-                right = bbox[3] - minItv;
-            }
-            if (mode && left > right)
-                return false;
-            size_t iter = 0;
-            double res = 0;
-            while (left + epsilon < right && iter++ < thres)
-            {
-                Model pos1, neg1, posCH1, negCH1, pos2, neg2, posCH2, negCH2;
-                double margin = (right - left) / 3.0;
-                double m1 = left + margin;
-                double m2 = m1 + margin;
-                Plane p1 = Plane(0.0, 1.0, 0.0, -m1), p2 = Plane(0.0, 1.0, 0.0, -m2);
-
-                double E1;
-                flag = clip_by_path(m, E1, params, p1, best_path, scratch, hull);
-
-                double E2;
-                flag = clip_by_path(m, E2, params, p2, best_path, scratch, hull);
-                if (E1 < E2)
-                {
-                    right = m2;
-                    res = m1;
-                }
-                else
-                {
-                    left = m1;
-                    res = m2;
-                }
-            }
-            Plane tp;
-            tp = Plane(0.0, 1.0, 0.0, -res);
-            flag = clip_by_path(m, Hmin, params, tp, best_path, scratch, hull);
-
-            if (Hmin < best_cost)
-                bestplane = tp;
-            if (!mode)
-            {
-                if (Hmin < best_within_three)
-                {
-                    best_within_three = Hmin;
-                    best_plane_within_three = bestplane;
-                }
-            }
-        }
-        if (fabs(bestplane.c - 1.0) < 1e-4 || !mode)
-        {
-            double left, right;
-            interval = max(0.01, abs(bbox[4] - bbox[5]) / ((double)params.mcts_nodes + 1));
-            if (mode == true)
-            {
-                left = max(bbox[4] + minItv, -1.0 * bestplane.d - interval);
-                right = min(bbox[5] - minItv, -1.0 * bestplane.d + interval);
-            }
-            else
-            {
-                left = bbox[4] + minItv;
-                right = bbox[5] - minItv;
-            }
-            if (mode && left > right)
-                return false;
-            size_t iter = 0;
-            double res = 0;
-            while (left + epsilon < right && iter++ < thres)
-            {
-                Model pos1, neg1, posCH1, negCH1, pos2, neg2, posCH2, negCH2;
-                double margin = (right - left) / 3.0;
-                double m1 = left + margin;
-                double m2 = m1 + margin;
-                Plane p1 = Plane(0.0, 0.0, 1.0, -m1), p2 = Plane(0.0, 0.0, 1.0, -m2);
-
-                double E1;
-                flag = clip_by_path(m, E1, params, p1, best_path, scratch, hull);
-
-                double E2;
-                flag = clip_by_path(m, E2, params, p2, best_path, scratch, hull);
-                if (E1 < E2)
-                {
-                    right = m2;
-                    res = m1;
-                }
-                else
-                {
-                    left = m1;
-                    res = m2;
-                }
-            }
-            Plane tp;
-            tp = Plane(0.0, 0.0, 1.0, -res);
-            flag = clip_by_path(m, Hmin, params, tp, best_path, scratch, hull);
-
-            if (Hmin < best_cost)
-                bestplane = tp;
-            if (!mode)
-            {
-                if (Hmin < best_within_three)
-                {
-                    best_within_three = Hmin;
-                    best_plane_within_three = bestplane;
-                }
-            }
-        }
-        if (!mode)
-        {
-            if (best_within_three > INF - 1)
-                return false;
-            bestplane = best_plane_within_three;
-        }
-
-        return true;
     }
 
     static void ComputeAxesAlignedClippingPlanes(Model &m, int mcts_nodes, vector<Plane> &planes, unsigned cut_axes, bool shuffle = false)

@@ -7,8 +7,8 @@
 #include <new>
 
 namespace allocation_probe {
-enum Stage { other, setup, vertices, inside_stack, edge_stack, flip, locator_reserve, constraints, erase_super, removed_set, surviving_map, fixed_remap, overlap_remap, split_remap, count };
-inline constexpr const char *names[] = {"other", "cdt_setup", "cdt_vertices", "inside_stack", "edge_stack", "flips", "locator_reserve", "cdt_constraints", "cdt_erase_super", "removed_set", "surviving_map", "fixed_remap", "overlap_remap", "split_remap"};
+enum Stage { other, setup, vertices, inside_stack, edge_stack, flip, locator_reserve, constraints, erase_super, removed_set, surviving_map, fixed_remap, overlap_remap, split_remap, refinement, fixed_insert, overlap_insert, cavity, count };
+inline constexpr const char *names[] = {"other", "cdt_setup", "cdt_vertices", "inside_stack", "edge_stack", "flips", "locator_reserve", "cdt_constraints", "cdt_erase_super", "removed_set", "surviving_map", "fixed_remap", "overlap_remap", "split_remap", "refinement", "fixed_insert", "overlap_insert", "constraint_cavity"};
 static_assert(sizeof(names)/sizeof(*names) == count);
 struct Total { unsigned long long requests, bytes; };
 inline thread_local Total totals[count]{};
