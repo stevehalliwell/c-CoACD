@@ -285,6 +285,21 @@ Warm scored-cut medians: body `1,504 → 773 ms` (`1.95×`), lid `379 → 195 ms
 
 Store ten distance/index pairs inline. Preserve nanoflann traversal and tie behavior. Passed 48,000 differential queries with each tie policy, including empty, short, and tied inputs. All public fixtures exact. Warm ABBA from `35b52c5`: body `813 → 853 ms`, lid `207 → 213 ms`, overlapping ranges. Cold lid was slower in both candidate samples. Raw local reports: `build/bench/perf/hausdorff-fixed-knn/`.
 
+## 45 — Flat cap edge table (deferred)
+
+Use arena-backed open addressing instead of hash nodes. Exact cold on tuning subset and both public repairs. BAAB from `cd8c15f`: body `2,212 → 2,257 ms`, Voron `2,021 → 2,061 ms`; both candidate samples slower. Lid ranges overlap. Keep the canonical hash table. Raw local reports: `build/bench/perf/clip-cap-flat-table/`.
+
+## 46 — Cold work profile after clipping and QuickHull changes
+
+Scoped diagnostic on `cd8c15f`, exact on lid, body, Voron, and Menger. Exclusive times below identify hot work, not speedup. QuickHull combines construction and emission, excluding Bullet fallback. Allocation counts cover instrumented `new`/`new[]` and Bullet requests only.
+
+- Body: Hausdorff `818 ms`, QuickHull `516 ms`, CDT `386 ms`, clip outside cap work `215 ms`, cap filtering `83 ms`.
+- Voron: QuickHull `762 ms`, clip outside cap work `520 ms`, CDT `402 ms`, cap filtering `94 ms`, Hausdorff `90 ms`.
+- Menger: Hausdorff `10,063 ms`, CDT `4,021 ms`, QuickHull `3,633 ms`, clip outside cap work `2,736 ms`, cap filtering `845 ms`.
+
+CDT still made `3,148,088` counted requests on body and `28,090,404` on Menger. Hausdorff is now the largest measured scope on both. Raw local reports: `build/bench/perf/cap-current-work-profile/`.
+
 ## Next checks
 
-- Measure a flat cap edge table, then refresh the cold work profile on this checkpoint.
+- Isolate copying at KD-tree setup from the indexing layout. Compare borrowed source vectors while keeping the same cloud data, tree build, and KNN order.
+- Split Hausdorff setup, neighbor traversal, and triangle tests in the next profile.
