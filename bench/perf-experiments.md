@@ -337,6 +337,22 @@ In the instrumented Menger solve, shared arena demand was `2,308,848 B`. The gro
 
 Warm ABBA from `8b80fa7`: body `776 → 782 ms`, lid `189 → 195 ms`. Ranges overlap; cold ranges overlap with timing drift. Retain for fewer allocations, not a speed claim. All 12 frozen fixtures exact; Zig `16/16`; 48,000 differential KNN queries and a save/load round trip passed with a borrowed allocator. Raw local reports: `build/bench/perf/kd-index-arena/` and `build/bench/perf/kd-index-arena-profile/`.
 
+## 53 — Accumulated checkpoint after allocation work
+
+Serial native `fast` ABBA, `876b779` plus the benchmark-only `--cold-only` switch vs `26d5b41`. Two samples per variant; all 28 case reports exact. The runner failed to write its final status after an in-place script edit, but all four phase TSVs and all eight repaired reports completed and passed grade checks. Use the completed measurements, not the missing status file. Raw local reports: `build/bench/perf/kd-index-accumulated-speedup/`.
+
+Cold baseline → current medians in ms: cube `55.56 → 45.17` (`1.23×`), L-prism `101.06 → 61.82` (`1.63×`), torus `532.64 → 226.15` (`2.36×`), body `5534.68 → 2589.56` (`2.14×`), lid `1690.72 → 736.24` (`2.30×`), repaired Voron `5149.82 → 2058.05` (`2.50×`), repaired Menger `52639.84 → 25322.03` (`2.08×`). All seven ranges disjoint. Warm scored-cut torus `1.94×`, body `1.86×`, lid `2.01×`, L-prism `1.52×`, ranges disjoint. Cube warm overlapped at about `0.01–0.02 ms`. No direct final-output lookup measured. Do not attribute drift vs experiment 43 to the allocation changes.
+
+## 54 — Direct comparison with the original Zig/C99 fork
+
+Baseline `d4b340e` (same tree as `c8c2f6a`) plus the identical benchmark and log-quieting patch. No solver changes in the baseline overlay. Candidate `26d5b41`. Single-threaded native Zig `fast`, serial ABBA, two samples per variant. All 28 case reports matched exact ordered hull bytes. Cold includes preparation; repaired inputs are pinned and timed cold only. Median ms, original → current:
+
+- Cube `50.80 → 43.73` (`1.16×`), L-prism `101.39 → 64.06` (`1.58×`).
+- Torus `540.71 → 203.71` (`2.65×`), body `5519.00 → 2210.46` (`2.50×`), lid `1656.00 → 733.35` (`2.26×`).
+- Repaired Voron `4908.21 → 2008.29` (`2.44×`), repaired Menger `52717.80 → 22415.53` (`2.35×`).
+
+All cold ranges disjoint. Prepared solves on torus/body/lid `2.56×/2.55×/2.25×`; warm scored-cut `2.13×/2.22×/1.88×`; ranges disjoint. Warm L-prism `1.58×`. Warm cube was slower in this bracket (`0.018 → 0.136 ms`) but did not separate in experiment 53. Do not generalize that sub-millisecond result. No direct final-output lookup measured. Raw local reports: `build/bench/perf/original-zig-fork-comparison/`.
+
 ## Next checks
 
-- Prototype virtual reservation for the shared KD arena. Measure reserved address space, committed bytes, and actual spill independently.
+- See [remaining experiments](perf-backlog.md). Reserve-and-commit prototype is detached and unvalidated; reconsider latency priorities before continuing it.

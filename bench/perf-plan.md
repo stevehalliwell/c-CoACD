@@ -37,7 +37,7 @@ Private Workbench qualification and derivative checks stay local. See [private s
 
 Run holdout fixtures before keeping a candidate. See the [experiment log](perf-experiments.md) for changes, exact/equivalent results, sample timings, memory cost, and keep/revert decisions.
 
-The accumulated single-thread checkpoint measured `2.36×–2.70×` cold on the torus, teapot parts, and public repaired fixtures. This is not the `100×` target. See [checkpoint timings](perf-experiments.md#43--accumulated-speedup-checkpoint) for warm and cold scopes. Refresh the work profile after the clip and hull changes before choosing another layout or SIMD trial.
+The direct [original fork comparison](perf-experiments.md#54--direct-comparison-with-the-original-zigc99-fork) measured `2.26×–2.65×` cold on torus, teapot parts, and public repaired fixtures. This is not the `100×` target. See [remaining experiments](perf-backlog.md) for the proposed work order and stop rules. Prioritize removing queries and candidate cuts over SIMD or allocator tuning for latency.
 
 ## Reference
 
