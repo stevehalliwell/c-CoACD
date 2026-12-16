@@ -107,3 +107,12 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - Sixteen clean cold processes on Windows matched frozen hulls and probes. Frame/teapot wall medians −1.4%/+0.7%; CPU +4.0%/+4.8%. No end-to-end improvement; flag CPU for confirmation before adoption. Peak working set and private commit medians within 0.1%.
 - Remaining live C++: arena row growth and orchestration, super-triangle setup, edge traversal and constraint splitting, cavity retriangulation, and remaining adjacency helpers. Use `27179a5` and pinned CDT as separate oracles.
 - Local evidence: `build/bench/cdt-arena/c99-flips/session-comparison/`.
+
+## C99 constraint fan
+
+- C99 now finds existing edges and first crossed triangles and pivots endpoint adjacency. Existing-edge lookup returns only a boolean, so check both edges of the initial triangle before walking clockwise. The crossed-triangle search retains pinned determinant magnitudes, left-first ties, and decline behavior. Drop the staged pair/tuple, generic hash and collection helpers, and unused triangle utilities.
+- Instrumented replay across three Windows captures found an existing edge in over 99.5% of checks. The new initial-row shortcut matched about 23% of checks that would otherwise take the long way around the fan. Caching a determinant in the rare crossed-triangle path showed no consistent warm benefit; dropped. Avoid indexed slots in the ordinary existing-edge walk: that variant was 1.8–3.0% slower than the checkpoint.
+- Staged CDT headers 1,660 → 1,288 lines (−22.4%); add 107 C99 lines. Optimized Windows kernel code 31,819 → 31,774 B. Unchanged scratch peaks (167,360 B Windows, 160,992 B Linux) and flip peaks (65/64 IDs).
+- 161,376 ordered fan queries, 240 edge checks and 24 pivots match pinned CDT on Windows and Linux, including exact and one-ULP-below tolerance ties. Exact replay for 17,251 captured caps and 71 synthetics per platform. Windows ReleaseFast build/test 61/61; sixteen fresh cold processes match frozen hulls and probes.
+- Warm vs `27179a5`: five of six medians 1.3–3.1% lower; one +0.2% (28/36 paired wins). Shortcut alone: 1.3–3.0% lower (31/36 wins). Cold frame/teapot wall −4.0%/+0.7%, CPU flat/+1.6%. Both frame wall blocks improved; no general cold gain. Peak working set and private commit within 0.3%.
+- Local evidence: `build/bench/cdt-arena/c99-constraint-fan/`.

@@ -213,6 +213,15 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&flip_check.step);
     b.step("test-cdt-flips", "Check strict-C99 cap flip decisions and ordering").dependOn(&flip_check.step);
 
+    const cdt_fan = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+    cdt_fan.addIncludePath(b.path("bench/probes"));
+    cdt_fan.addIncludePath(b.path("3rd/cdt/CDT/include"));
+    cdt_fan.addCSourceFiles(.{ .files = &.{ "tests/cdt_constraint_fan_c99.c", "bench/probes/cdt_predicates.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+    cdt_fan.addCSourceFiles(.{ .files = &.{"tests/check_cdt_constraint_fan.cpp"}, .flags = &.{"-std=c++20"} });
+    const fan_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-constraint-fan", .root_module = cdt_fan }));
+    test_step.dependOn(&fan_check.step);
+    b.step("test-cdt-constraint-fan", "Compare strict-C99 constraint fan decisions against pinned CDT").dependOn(&fan_check.step);
+
     const cdt_bench_step = b.step("build-bench-cdt-arena", "Install the benchmark-only arena CDT solver");
     const cdt_check_step = b.step("test-cdt-arena-solver", "Check the benchmark-only CDT caller and output contract");
     if (cdt_arena_overlay == null or phase_timing or gate_capture or cdt_capture or experimental_hulls) {
