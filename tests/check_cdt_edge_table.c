@@ -20,7 +20,7 @@ static uint32_t next(uint32_t *state)
 int main(void)
 {
     union { cdt_edge_entry align; unsigned char data[32768]; } storage;
-    cdt_cap_scratch scratch = {storage.data, sizeof(storage.data), 0};
+    cdt_cap_scratch scratch = {storage.data, sizeof(storage.data), 0, 0};
     cdt_edge_table table = {&scratch, NULL, 0, 0, 1};
     unsigned char present[key_count] = {0};
     uint32_t values[key_count];
@@ -62,7 +62,7 @@ int main(void)
     cdt_edge_clear(&table);
     CHECK(table.epoch == 1 && cdt_edge_insert(&table, 0, 53, &entry) == 1 && *entry == 53);
 
-    cdt_cap_scratch short_scratch = {storage.data, 8 * sizeof(cdt_edge_entry), 0};
+    cdt_cap_scratch short_scratch = {storage.data, 8 * sizeof(cdt_edge_entry), 0, 0};
     cdt_edge_table short_table = {&short_scratch, NULL, 0, 0, 1};
     for (unsigned i = 0; i < 4; ++i) CHECK(cdt_edge_insert(&short_table, key(i), i, &entry) == 1);
     uint32_t *before = entry;

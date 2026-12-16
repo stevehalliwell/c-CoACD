@@ -12,7 +12,7 @@
 #include <type_traits>
 
 template<class T> struct cdt_arena_rows {
-    static_assert(std::is_trivially_copyable_v<T> && std::is_trivially_destructible_v<T>);
+    static_assert(std::is_nothrow_copy_constructible_v<T> && std::is_trivially_destructible_v<T>);
     static_assert(alignof(T) <= alignof(std::max_align_t));
     using const_iterator = const T *;
 

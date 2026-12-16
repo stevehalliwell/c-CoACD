@@ -5,7 +5,7 @@
 
 typedef struct cdt_cap_scratch {
     unsigned char *data;
-    size_t capacity, used;
+    size_t capacity, used, peak;
 } cdt_cap_scratch;
 
 /* Borrow a slice. The caller aligns the base to each requested alignment.
@@ -18,6 +18,7 @@ static inline void *cdt_cap_take(cdt_cap_scratch *scratch, size_t count, size_t 
     if (pad > left || count > (left - pad) / width) return NULL;
     void *result = scratch->data + scratch->used + pad;
     scratch->used += pad + count * width;
+    if (scratch->used > scratch->peak) scratch->peak = scratch->used;
     return result;
 }
 

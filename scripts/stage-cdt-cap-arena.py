@@ -17,7 +17,8 @@ def replace(text, old, new, count=1):
 
 def header(text):
     text = replace(text, '#include "LocatorKDTree.h"',
-                   '#include "LocatorKDTree.h"\n#include "cdt_arena_edges.h"\n#include "cdt_flip_stack.h"')
+                   '#include "LocatorKDTree.h"\n#include "cdt_arena_edges.h"\n'
+                   '#include "cdt_arena_queue.h"\n#include "cdt_flip_stack.h"')
     text = replace(text, '    typedef std::vector<V2d<T> > V2dVec;',
                    '    void setCapScratch(cdt_flip_stack& flip, cdt_cap_scratch& arena)\n'
                    '    {\n'
@@ -37,7 +38,17 @@ def header(text):
                    '    cdt_arena_rows<VertInd> m_cavityLeft, m_cavityRight;\n'
                    '    cdt_arena_edges<Edge> m_outerTriangles;\n'
                    '    TNearPointLocator m_nearPtLocator;')
-    text = cavity_signatures(text)
+    text = task_signatures(cavity_signatures(text))
+    text = replace(text, '    typedef tuple<IndexSizeType, IndexSizeType, TriInd, TriInd, Index>\n'
+                         '        TriangulatePseudoPolygonTask;',
+                   '    struct TriangulatePseudoPolygonTask {\n'
+                   '        IndexSizeType first, last;\n'
+                   '        TriInd triangle, parent;\n'
+                   '        Index parentSide;\n'
+                   '    };')
+    text = replace(text, '    std::vector<TriangulatePseudoPolygonTask> tppIterations;\n    EdgeVec remaining;',
+                   '    cdt_arena_rows<TriangulatePseudoPolygonTask> tppIterations{vertices.arena};\n'
+                   '    cdt_arena_rows<Edge> remaining{vertices.arena};')
     text = replace(text, 'std::stack<TriInd>& triStack', 'cdt_flip_stack& triStack')
     text = replace(text, '    std::stack<TriInd> insertVertexInsideTriangle(VertInd v, TriInd iT);',
                    '    void insertVertexInsideTriangle(VertInd v, TriInd iT, cdt_flip_stack& newTriangles);')
@@ -51,10 +62,15 @@ def cavity_signatures(text):
     return replace(text, 'unordered_map<Edge, TriInd>& outerTris', 'cdt_arena_edges<Edge>& outerTris', 2)
 
 
+def task_signatures(text):
+    text = replace(text, 'EdgeVec& remaining,', 'cdt_arena_rows<Edge>& remaining,', 2)
+    return replace(text, 'std::vector<TriangulatePseudoPolygonTask>&', 'cdt_arena_rows<TriangulatePseudoPolygonTask>&', 4)
+
+
 def implementation(text):
     # Keep indices and all push orders. Reuse the three cavity lists for
     # sequential constraints, retaining each list's largest slice.
-    text = cavity_signatures(text)
+    text = task_signatures(cavity_signatures(text))
     text = replace(text, 'TriIndVec& Triangulation<T, TNearPointLocator>::VertTrisInternal()',
                    'cdt_arena_rows<TriInd>& Triangulation<T, TNearPointLocator>::VertTrisInternal()', 2)
     # Cap output scans ordered rows and does not finalize or iterate the
@@ -120,7 +136,62 @@ def implementation(text):
         old = '    std::stack<TriInd> newTriangles;\n' + ''.join(f'    newTriangles.push({i});\n' for i in order)
         new = '\n'.join(f'    if(!cdt_flip_push(&newTriangles, {i})) throw std::bad_alloc();' for i in order)
         text = replace(text, old + '    return newTriangles;', new)
-    return text
+    text = replace(text, 'iterations.push_back(make_tuple(\n'
+                         '        IndexSizeType(0),\n'
+                         '        static_cast<IndexSizeType>(poly.size() - 1),\n'
+                         '        iT,\n        iN,\n        Index(0)));',
+                   'iterations.push_back({0, static_cast<IndexSizeType>(poly.size() - 1), iT, iN, Index(0)});')
+    text = replace(text, '    IndexSizeType iA, iB;\n    TriInd iT, iParent;\n    Index iInParent;\n'
+                         '    assert(!iterations.empty());\n'
+                         '    tie(iA, iB, iT, iParent, iInParent) = iterations.back();',
+                   '    assert(!iterations.empty());\n'
+                   '    const auto task = iterations.back();\n'
+                   '    const IndexSizeType iA = task.first, iB = task.last;\n'
+                   '    const TriInd iT = task.triangle, iParent = task.parent;\n'
+                   '    const Index iInParent = task.parentSide;')
+    for first, last, side in [('iC', 'iB', 1), ('iA', 'iC', 2)]:
+        text = replace(text, f'iterations.push_back(make_tuple({first}, {last}, iNext, iT, Index({side})));',
+                       f'iterations.push_back({{{first}, {last}, iNext, iT, Index({side})}});')
+    return bulk_queue(text)
+
+
+def bulk_queue(text):
+    start = text.index('template <typename T>\nclass FixedCapacityQueue')
+    end = text.index('template <typename T>\nclass less_than_x', start)
+    text = text[:start] + text[end:]
+    text = replace(text, '    std::vector<VertInd> ii(vertexCount);\n'
+                         '    detail::iota(ii.begin(), ii.end(), superGeomVertCount);\n\n'
+                         '    typedef std::vector<VertInd>::iterator It;\n'
+                         '    detail::FixedCapacityQueue<tuple<It, It, V2d<T>, V2d<T>, VertInd> > queue(\n'
+                         '        detail::maxQueueLengthBFSKDTree(vertexCount));\n'
+                         '    queue.push(make_tuple(ii.begin(), ii.end(), box.min, box.max, VertInd(0)));\n\n'
+                         '    It first, last;\n'
+                         '    V2d<T> newBoxMin, newBoxMax;\n'
+                         '    VertInd parent, mid;',
+                   '    auto& arena = *vertices.arena;\n'
+                   '    const size_t mark = arena.used;\n'
+                   '    cdt_arena_rows<VertInd> ii{&arena};\n'
+                   '    ii.reserve(vertexCount);\n'
+                   '    for(VertInd i = 0; i < vertexCount; ++i) ii.push_back(superGeomVertCount + i);\n\n'
+                   '    using It = VertInd*;\n'
+                   '    struct Task { It first, last; V2d<T> min, max; VertInd parent; };\n'
+                   '    cdt_arena_queue<Task> queue(arena, detail::maxQueueLengthBFSKDTree(vertexCount));\n'
+                   '    const size_t reservedEnd = arena.used;\n'
+                   '    queue.push({ii.begin(), ii.end(), box.min, box.max, VertInd(0)});\n\n'
+                   '    V2d<T> newBoxMin, newBoxMax;\n'
+                   '    VertInd mid;')
+    text = replace(text, '        tie(first, last, box.min, box.max, parent) = queue.front();\n        queue.pop();',
+                   '        const auto task = queue.pop();\n'
+                   '        const It first = task.first, last = task.last;\n'
+                   '        const VertInd parent = task.parent;\n'
+                   '        box.min = task.min;\n'
+                   '        box.max = task.max;')
+    text = replace(text, '            queue.push(make_tuple(first, midIt, box.min, newBoxMax, mid));',
+                   '            queue.push({first, midIt, box.min, newBoxMax, mid});')
+    return replace(text, '            queue.push(make_tuple(midIt + 1, last, newBoxMin, box.max, mid));\n        }\n    }',
+                   '            queue.push({midIt + 1, last, newBoxMin, box.max, mid});\n        }\n    }\n'
+                   '    // Reclaim bulk order/queue only if no live storage followed them.\n'
+                   '    if(arena.used == reservedEnd) arena.used = mark;')
 
 
 def locator(text):

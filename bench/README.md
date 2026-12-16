@@ -150,9 +150,11 @@ zig c++ -std=c++20 -DNDEBUG -O3 -march=native -I. -Isrc -I3rd/cdt/CDT/include \
 
 zig cc -std=c99 -pedantic-errors -O2 -Ibench/probes tests/check_cdt_edge_table.c -o "$out/check-cdt-edge-table"
 "$out/check-cdt-edge-table"
+zig cc -std=c99 -pedantic-errors -O2 -Ibench/probes tests/check_cdt_ring.c -o "$out/check-cdt-ring"
+"$out/check-cdt-ring"
 ```
 
-On Windows, add `.exe` to executable paths. With no capture arguments, replay runs only synthetic contract checks. Use the capture platform and CPU target so floating-point results are comparable. Replay compares both implementations to each captured status and ordered triangle row. It reports peak used arena bytes and flip IDs and checks short-span recovery, not latency. The replay reserves 4 MiB and 4,096 flip IDs, plus guards. Topology rows, cavity index lists, the flip stack, fixed-edge membership, and the cavity neighbor table use caller scratch. Locator internals, task lists, and overlap/original-edge metadata still use vendor containers. Production uses pinned CDT.
+On Windows, add `.exe` to executable paths. With no capture arguments, replay runs only synthetic contract checks. Use the capture platform and CPU target so floating-point results are comparable. Replay compares both implementations to each captured status and ordered triangle row. It reports peak used arena bytes and flip IDs and checks short-span recovery, not latency. The replay reserves 4 MiB and 4,096 flip IDs, plus guards. Topology, cap work lists and queues, and fixed-edge and cavity neighbor tables use caller scratch. Locator internals and overlap/original-edge metadata still use vendor containers. Production uses pinned CDT.
 
 ## Experimental hull builders
 

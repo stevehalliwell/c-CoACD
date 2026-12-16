@@ -25,7 +25,7 @@ deps_status cdt_arena_cap(const deps_xy *xy, size_t point_count,
             reinterpret_cast<uintptr_t>(scratch.flips) % alignof(unsigned) ||
             reinterpret_cast<uintptr_t>(scratch.arena) % alignof(std::max_align_t)) return DEPS_ERROR;
         cdt_flip_stack work{scratch.flips, scratch.flip_capacity, 0, 0};
-        cdt_cap_scratch arena{static_cast<unsigned char *>(scratch.arena), scratch.arena_bytes, 0};
+        cdt_cap_scratch arena{static_cast<unsigned char *>(scratch.arena), scratch.arena_bytes, 0, 0};
         cdt::Triangulation<double> hull(cdt::detail::defaults::vertexInsertionOrder,
                                         cdt::IntersectingConstraintEdges::TryResolve, 5e-17);
         hull.setCapScratch(work, arena);
@@ -48,7 +48,7 @@ deps_status cdt_arena_cap(const deps_xy *xy, size_t point_count,
                                            int(v[1] - cdt::nSuperTriangleVertices) + 1,
                                            int(v[2] - cdt::nSuperTriangleVertices) + 1});
         }
-        if (usage) *usage = {work.peak, arena.used};
+        if (usage) *usage = {work.peak, arena.peak};
         return DEPS_OK;
     });
 }
