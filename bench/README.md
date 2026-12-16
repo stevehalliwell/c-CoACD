@@ -170,6 +170,21 @@ On Windows, add `.exe` to executable paths. With no capture arguments, replay ru
 
 `cdt-cap-timing` preallocates equal output spans, reuses arena scratch, and checks status and ordered rows before and after six alternating ABBA/BAAB blocks per capture. Timed batches replay in capture order without file I/O, row comparisons, or allocation counters. `wall_ns` is elapsed time for the complete batch. TSV can be partial on failure; require exit code 0. These are warmed cap-only timings, not cold decomposition timings.
 
+### Whole-solver CDT comparison
+
+After staging the overlay as above:
+
+```bash
+zig build build-bench build-bench-cdt-arena test-cdt-arena-solver \
+  -Dcdt-arena-overlay="$out/overlay" --release=fast --prefix "$out/clean"
+python scripts/compare-cold-bench.py "$out/clean/bin/coacd-bench.exe" \
+  "$out/clean/bin/coacd-bench-cdt-arena.exe" bench/pamo-corpus.json "$out/compare"
+```
+
+The second executable links an uninstalled solver archive with the arena adapter instead of pinned CDT. No normal build target uses it. The adapter retains a lazy 256 KiB slab per thread, retries scratch shortage in temporary backing, and grows caller output once after prepare. No vendor fallback. Overlay path is relative to the project root.
+
+The Windows runner checks manifest OBJ hashes, exact ordered hull output and collision probes, then summarizes fresh-process ABBA/BAAB blocks. Add optional `hullSha256` to pin output to an earlier run. Cold solve wall time is separate from whole-process CPU, peak working set, and peak private commit. For allocation diagnostics, build **both** executables separately with `-Dcount-cold-new=true` and pass `--allocation-diagnostic` to the runner. Ordinary C++ requests and cumulative payload are not peaks. Do not time diagnostic runs.
+
 ## Experimental hull builders
 
 ```bash

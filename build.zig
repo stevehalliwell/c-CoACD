@@ -4,7 +4,6 @@ const core_sources: []const []const u8 = &.{
     "src/bvh.cpp",
     "src/clip.cpp",
     "src/cost.cpp",
-    "src/deps_cdt.cpp",
     "src/deps_local_hull.cpp",
     "src/deps_score.cpp",
     "src/deps_quickhull.cpp",
@@ -27,11 +26,12 @@ pub fn build(b: *std.Build) void {
     const phase_timing = b.option(bool, "profile-phases", "Print coarse static solver phase timings for diagnostics") orelse false;
     const gate_capture = b.option(bool, "profile-score-gates", "Enable serial gate capture via COACD_SCORE_GATE_CAPTURE") orelse false;
     const cdt_capture = b.option(bool, "capture-cdt-caps", "Enable serial CDT cap capture via COACD_CDT_CAP_CAPTURE") orelse false;
+    const cdt_arena_overlay = b.option([]const u8, "cdt-arena-overlay", "Project-relative staged CDT headers for the arena-only benchmark");
     const experimental_hulls = b.option(bool, "experimental-hulls", "Build the three experimental hull adapters into the static library and test them") orelse false;
 
     const static = b.addLibrary(.{
         .name = "coacd",
-        .root_module = libraryModule(b, target, optimize, "COACD_STATIC"),
+        .root_module = libraryModule(b, target, optimize, "COACD_STATIC", true),
     });
     if (phase_timing) static.root_module.addCMacro("COACD_PROFILE_PHASES", "1");
     if (gate_capture) {
@@ -58,7 +58,7 @@ pub fn build(b: *std.Build) void {
     const shared = b.addLibrary(.{
         .name = if (windows) "lib_coacd" else "_coacd",
         .linkage = .dynamic,
-        .root_module = libraryModule(b, target, optimize, "_coacd_EXPORTS"),
+        .root_module = libraryModule(b, target, optimize, "_coacd_EXPORTS", true),
     });
     if (windows) {
         b.getInstallStep().dependOn(&b.addInstallArtifact(shared, .{ .implib_dir = .disabled }).step);
@@ -156,15 +156,49 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = name, .root_module = check })).step);
     }
 
-    const mesh_bench = addMeshBench(b, target, optimize, static, cold_allocations, experimental_hulls);
+    const mesh_bench = addMeshBench(b, target, optimize, static, cold_allocations, experimental_hulls, "coacd-bench");
     const run_bench = b.addRunArtifact(mesh_bench);
     run_bench.addPassthruArgs();
     b.step("bench", "Measure decomposition, exact reuse, and hull fit").dependOn(&run_bench.step);
 
     b.step("build-bench", "Install the production decomposition benchmark binary").dependOn(&b.addInstallArtifact(mesh_bench, .{}).step);
+
+    const cdt_bench_step = b.step("build-bench-cdt-arena", "Install the benchmark-only arena CDT solver");
+    const cdt_check_step = b.step("test-cdt-arena-solver", "Check the benchmark-only CDT caller and output contract");
+    if (cdt_arena_overlay == null or phase_timing or gate_capture or cdt_capture or experimental_hulls) {
+        const fail = b.addFail("arena CDT benchmark requires -Dcdt-arena-overlay=STAGED_PATH without capture, phase, or hull flags");
+        cdt_bench_step.dependOn(&fail.step);
+        cdt_check_step.dependOn(&fail.step);
+    } else if (cdt_arena_overlay) |overlay| {
+        const kernel = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+        kernel.addIncludePath(b.path(overlay));
+        kernel.addIncludePath(b.path("src"));
+        kernel.addIncludePath(b.path("bench/probes"));
+        kernel.addIncludePath(b.path("3rd/cdt/CDT/include"));
+        kernel.addCSourceFiles(.{
+            .files = &.{"bench/probes/cdt_cap_arena.cpp"},
+            .flags = &.{ "-std=c++20", "-fno-exceptions", "-Werror=unused-result" },
+        });
+        const object = b.addObject(.{ .name = "cdt-cap-arena", .root_module = kernel });
+        const solver = libraryModule(b, target, optimize, "COACD_STATIC", false);
+        solver.addIncludePath(b.path("src"));
+        solver.addObject(object);
+        solver.addCSourceFiles(.{ .files = &.{"bench/probes/cdt_solver_adapter.cpp"}, .flags = &.{"-std=c++20"} });
+        const arena_solver = b.addLibrary(.{ .name = "coacd-cdt-arena-bench-only", .root_module = solver });
+        const candidate = addMeshBench(b, target, optimize, arena_solver, cold_allocations, false, "coacd-bench-cdt-arena");
+        cdt_bench_step.dependOn(&b.addInstallArtifact(candidate, .{}).step);
+
+        const check = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+        check.addIncludePath(b.path("bench/probes"));
+        check.addIncludePath(b.path("src"));
+        check.addCSourceFiles(.{ .files = &.{"tests/check_cdt_solver_adapter.cpp"}, .flags = &.{"-std=c++20"} });
+        check.linkLibrary(arena_solver);
+        const run = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-arena-solver", .root_module = check }));
+        cdt_check_step.dependOn(&run.step);
+    }
 }
 
-fn addMeshBench(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, solver: *std.Build.Step.Compile, cold_allocations: bool, experimental_hulls: bool) *std.Build.Step.Compile {
+fn addMeshBench(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, solver: *std.Build.Step.Compile, cold_allocations: bool, experimental_hulls: bool, name: []const u8) *std.Build.Step.Compile {
     const hash = b.addObject(.{
         .name = "bench-hash",
         .root_module = b.createModule(.{
@@ -189,7 +223,7 @@ fn addMeshBench(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .flags = &.{ "-std=c++20", "-fno-fast-math", "-ffp-contract=off" },
     });
     bench.linkLibrary(solver);
-    return b.addExecutable(.{ .name = "coacd-bench", .root_module = bench });
+    return b.addExecutable(.{ .name = name, .root_module = bench });
 }
 
 fn addQuickHullArenaProbe(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, solver: *std.Build.Step.Compile, measure: bool) *std.Build.Step.Compile {
@@ -242,16 +276,19 @@ fn addScoreMemory(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
     return b.addExecutable(.{ .name = "coacd-deps-score-memory", .root_module = module });
 }
 
-fn libraryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, linkage_macro: []const u8) *std.Build.Module {
+fn libraryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, linkage_macro: []const u8, vendor_cdt: bool) *std.Build.Module {
     const module = b.createModule(.{
         .target = target,
         .optimize = optimize,
         .link_libcpp = true,
         .strip = optimize == .fast or optimize == .small,
     });
-    module.addIncludePath(b.path("3rd/cdt/CDT/include"));
     configureCore(module);
     module.addCSourceFiles(.{ .files = core_sources, .flags = &.{"-std=c++20"} });
+    if (vendor_cdt) {
+        module.addIncludePath(b.path("3rd/cdt/CDT/include"));
+        module.addCSourceFiles(.{ .files = &.{"src/deps_cdt.cpp"}, .flags = &.{"-std=c++20"} });
+    }
     module.addCSourceFiles(.{ .files = &.{"src/deps_quickhull_arena.c"}, .flags = &.{ "-std=c99", "-pedantic-errors", "-fvisibility=hidden" } });
     module.addCSourceFiles(.{ .files = public_sources, .flags = &.{ "-std=c++20", b.fmt("-D{s}", .{linkage_macro}) } });
     return module;

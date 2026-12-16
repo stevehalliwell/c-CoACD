@@ -15,23 +15,19 @@
 
 static_assert(std::is_same_v<CoacdCdtCapArena::TriInd, unsigned>);
 
-deps_status cdt_arena_cap(const deps_xy *xy, size_t point_count,
-                         const deps_edge *edges, size_t edge_count,
-                         cdt_cap_buffers scratch, cdt_cap_usage *usage, deps_output *triangles)
+deps_status cdt_arena_prepare(const deps_xy *xy, size_t point_count,
+                             const deps_edge *edges, size_t edge_count,
+                             cdt_cap_buffers scratch, cdt_cap_prepared *prepared, cdt_cap_usage *usage)
 {
     namespace cdt = CoacdCdtCapArena;
-    using Row = std::array<int, 3>;
-    static_assert(sizeof(Row) == 3 * sizeof(int));
     if (point_count < 3) return DEPS_NO_RESULT;
     if (point_count > (size_t(std::numeric_limits<int>::max()) - 4)/2 ||
         point_count > PTRDIFF_MAX/sizeof(deps_xy) || edge_count > PTRDIFF_MAX/sizeof(deps_edge) ||
-        !xy || (edge_count && !edges) ||
+        !prepared || !xy || (edge_count && !edges) ||
         (scratch.flip_capacity && !scratch.flips) || (scratch.arena_bytes && !scratch.arena) ||
         scratch.flip_capacity > PTRDIFF_MAX/sizeof(unsigned) || scratch.arena_bytes > PTRDIFF_MAX ||
         reinterpret_cast<uintptr_t>(scratch.flips) % alignof(unsigned) ||
         reinterpret_cast<uintptr_t>(scratch.arena) % alignof(std::max_align_t)) return DEPS_ERROR;
-    if (!triangles || triangles->size > triangles->capacity || triangles->capacity > PTRDIFF_MAX/sizeof(Row) ||
-        (triangles->capacity && !triangles->data)) return DEPS_ERROR;
     for (size_t i = 0; i < point_count; ++i)
         if (!std::isfinite(xy[i].x) || !std::isfinite(xy[i].y)) return DEPS_ERROR;
     for (size_t i = 0; i < edge_count; ++i)
@@ -55,10 +51,24 @@ deps_status cdt_arena_cap(const deps_xy *xy, size_t point_count,
     }
     size_t count = 0;
     for (const auto &triangle : hull.triangles) count += !cdt::touchesSuperTriangle(triangle);
-    if (count > triangles->capacity - triangles->size) return DEPS_OUT_OF_MEMORY;
+    *prepared = {hull.triangles.begin(), hull.triangles.size(), count};
+    if (usage) *usage = {work.peak, arena.peak};
+    return DEPS_OK;
+}
+
+deps_status cdt_arena_emit(cdt_cap_prepared *prepared, deps_output *triangles)
+{
+    namespace cdt = CoacdCdtCapArena;
+    using Row = std::array<int, 3>;
+    static_assert(sizeof(Row) == 3 * sizeof(int));
+    if (!prepared || !prepared->rows || !triangles || triangles->size > triangles->capacity ||
+        triangles->capacity > PTRDIFF_MAX/sizeof(Row) || (triangles->capacity && !triangles->data)) return DEPS_ERROR;
+    if (prepared->output_rows > triangles->capacity - triangles->size) return DEPS_OUT_OF_MEMORY;
     auto *out = static_cast<unsigned char *>(triangles->data);
     size_t size = triangles->size;
-    for (const auto &triangle : hull.triangles) {
+    const auto *rows = static_cast<const cdt::Triangle *>(prepared->rows);
+    for (size_t i = 0; i < prepared->triangle_slots; ++i) {
+        const auto &triangle = rows[i];
         if (cdt::touchesSuperTriangle(triangle)) continue;
         const auto &v = triangle.vertices;
         const Row row{int(v[0] - cdt::nSuperTriangleVertices) + 1,
@@ -68,6 +78,19 @@ deps_status cdt_arena_cap(const deps_xy *xy, size_t point_count,
         ++size;
     }
     triangles->size = size;
-    if (usage) *usage = {work.peak, arena.peak};
+    *prepared = {};
     return DEPS_OK;
+}
+
+deps_status cdt_arena_cap(const deps_xy *xy, size_t point_count,
+                         const deps_edge *edges, size_t edge_count,
+                         cdt_cap_buffers scratch, cdt_cap_usage *usage, deps_output *triangles)
+{
+    cdt_cap_prepared prepared;
+    cdt_cap_usage used;
+    auto status = cdt_arena_prepare(xy, point_count, edges, edge_count, scratch, &prepared, &used);
+    if (status != DEPS_OK) return status;
+    status = cdt_arena_emit(&prepared, triangles);
+    if (status == DEPS_OK && usage) *usage = used;
+    return status;
 }
