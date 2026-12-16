@@ -190,3 +190,11 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - Contended host vs `e297720`: warm paired medians −6.7% to +1.4%, 21/36 wins. Cold frame/teapot wall +6.8%/+0.6%, CPU −3.3%/+1.0%, process peaks within 0.5%. Both frame wall blocks were slower. Retest on an idle host before adoption; no clean latency claim.
 - Separate exact allocation diagnostics vs pinned: frame 1,450,863 → 26,189 ordinary `new` requests and 2,457,267,872 → 477,782,804 cumulative B. Teapot 1,639,357 → 65,081 requests and 2,306,759,980 → 237,540,920 cumulative B. Counts cover the whole benchmark solver; these are not timing or peak-memory results.
 - Local evidence: `build/bench/cdt-arena/c99-cap-kernel/`.
+
+## Low-contention cold retest
+
+- Windows Zig 0.17.0 ReleaseFast, `znver4`. Same public frame and teapot as above. Four ABBA/BAAB blocks per case for each final-kernel comparison, three for each earlier checkpoint. All 136 fresh processes matched frozen ordered hulls, quality reports, and applicable collision probes. Host CPU samples before and after showed no sustained background load.
+- Final C99 vs pinned production: frame/teapot cold wall −8.4%/−7.2% and process CPU −7.6%/−7.1%. All eight wall blocks favored C99. Peak working set +1.4%/−1.3%; peak private commit +0.7%/+0.1%. Clean benchmark executable 1,638,400 → 1,593,856 B.
+- Final C99 vs last staged (`e297720`): frame/teapot cold wall +1.8%/+0.9%, CPU +1.4%/+0.9%. Three of four wall blocks slowed on each mesh. Peak process memory differences within 0.3%. Warm medians across three captures in both orders −0.9% to +0.3%, 24/36 wins. The earlier +6.8% frame wall delta did not repeat; a smaller cold slowdown remained.
+- Earlier cold retests, frame/teapot wall and CPU: initial rows vs `598de5e` +0.4%/+0.1% wall, flat CPU; row growth vs `495dac3` +0.1%/−0.5% wall, −1.0%/−0.5% CPU; vertex insertion vs `a3491a7` −1.0%/−0.3% wall, −0.5%/−0.5% CPU. No earlier multi-percent cold change repeated.
+- Evidence: `build/bench/cdt-arena/c99-cap-kernel/quiet.ka9otpJs/`. Results cover two meshes on one host, not production adoption.
