@@ -18,7 +18,7 @@ Scope: one projected cap, one bulk vertex batch, ordered constraints in `TryReso
 
 ## Port order and gates
 
-1. Specialize the local C99 state to 2D double points and integer triangle/edge IDs. The C99 ID partition is in `probes/cdt_partition.h`; it retains the upstream permutation and drops generic iterators and comparators. Keep BFS scheduling unchanged until a direct comparison can check emitted `(vertex, parent)` pairs.
+1. Specialize the local C99 state to 2D double points and integer triangle/edge IDs. `probes/cdt_partition.h` retains the upstream ID permutation. `probes/cdt_bulk_order.h` preserves emitted `(vertex, parent)` pairs; the adapter borrows scratch and performs geometry insertion.
 2. Port the two live predicate families behind a small internal C interface. Compare same-target determinant bits and tolerance decisions against the overlay on near-collinear, near-cocircular and intersection cases. Keep an oracle wrapper until this gate passes.
 3. Port flip/topology and constraint cavity routines with the same processing order. Compile the kernel as strict `-std=c99 -pedantic-errors`; keep the solver adapter C++. Compare statuses and ordered rows against both pinned and the verified arena reference. Check no allocator or C++ runtime references. Repeat shortage/retry/guard, frozen whole-solver, and collision checks before proposing adoption.
 
@@ -37,3 +37,12 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - Exact same-platform replay: 15,694 Windows captures, 1,557 Linux captures, and 71 synthetic cases on each platform. Four Windows cold fixture hulls and eight probes passed. Used scratch unchanged.
 - Against `ad75809`, final partition candidate cut optimized Windows COFF code from 44,304 to 43,007 B (2.9%). Cached pivot and scan-minimum coordinates reduce repeated loads in the source; warmed cap timing did not show a repeatable gain. Paired wall medians across three captures: +3.83%, −1.42%, +1.89%; three wins in six blocks each. No cold timing claim.
 - Local evidence: `build/bench/cdt-arena/c99-partition/`.
+
+## C99 bulk insertion scheduler checks
+
+- `zig build test-cdt-bulk-order` matches 908,292 `(vertex, parent)` pairs across 2,112 traces against pinned CDT's scheduling and selection. Windows Debug and ReleaseFast plus Linux UBSan passed. Queue capacity matches the old formula across 1–65,536 and around larger powers of two. Short spans and guards passed.
+- 15,694 Windows and 1,557 Linux captured caps plus 71 synthetic cases per platform still match. Four frozen Windows cold hulls and eight probes passed.
+- On x86-64, each queue task shrinks from 56 to 48 B. Initial queue reservation saves 8 B per slot, up to 4,096 B on these captures; maximum total arena use stays unchanged. Optimized Windows COFF code 43,007 → 42,218 B (−1.8%). No `log2` or `pow` calls remain in the kernel IR.
+- Against `ded56b8`, three warmed cap captures give paired medians +3.08%, −1.23%, −2.44% (2/6, 3/6, 4/6 wins). No repeatable gain or cold timing claim.
+- Diagnostic batch timers put 91–93% of combined vertex and constraint time in vertex insertion on these captures. Nested timers point to Delaunay flip handling as the largest measured vertex subphase; timer overhead prevents a clean share estimate. Prioritize flip predicates and neighbor access over cavity tuning for these workloads. Rare repair paths still need correctness coverage.
+- Local evidence: `build/bench/cdt-arena/c99-bulk-order/`.

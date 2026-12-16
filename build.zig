@@ -172,6 +172,15 @@ pub fn build(b: *std.Build) void {
     const partition_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-partition", .root_module = cdt_partition }));
     b.step("test-cdt-partition", "Compare strict-C99 ID partition against pinned CDT").dependOn(&partition_check.step);
 
+    const cdt_bulk_order = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+    cdt_bulk_order.addIncludePath(b.path("src"));
+    cdt_bulk_order.addIncludePath(b.path("bench/probes"));
+    cdt_bulk_order.addIncludePath(b.path("3rd/cdt/CDT/include"));
+    cdt_bulk_order.addCSourceFiles(.{ .files = &.{"tests/cdt_bulk_order_c99.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+    cdt_bulk_order.addCSourceFiles(.{ .files = &.{"tests/check_cdt_bulk_order.cpp"}, .flags = &.{"-std=c++20"} });
+    const bulk_order_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-bulk-order", .root_module = cdt_bulk_order }));
+    b.step("test-cdt-bulk-order", "Compare strict-C99 bulk insertion order against pinned CDT").dependOn(&bulk_order_check.step);
+
     const cdt_bench_step = b.step("build-bench-cdt-arena", "Install the benchmark-only arena CDT solver");
     const cdt_check_step = b.step("test-cdt-arena-solver", "Check the benchmark-only CDT caller and output contract");
     if (cdt_arena_overlay == null or phase_timing or gate_capture or cdt_capture or experimental_hulls) {

@@ -19,7 +19,7 @@ def replace(text, old, new, count=1):
 def header(text):
     text = replace(text, '#include "LocatorKDTree.h"',
                    '#include "LocatorKDTree.h"\n#include "cdt_arena_edges.h"\n'
-                   '#include "cdt_arena_queue.h"\n#include "cdt_flip_stack.h"\n#include "deps.h"')
+                   '#include "cdt_flip_stack.h"\n#include "deps.h"')
     text = replace(text, '    typedef std::vector<V2d<T> > V2dVec;',
                    '    void setCapScratch(cdt_flip_stack& flip, cdt_cap_scratch& arena)\n'
                    '    {\n'
@@ -128,11 +128,6 @@ def implementation(text):
                    '    polyL.clear();\n'
                    '    polyR.clear();\n'
                    '    intersected.push_back(iT);')
-    text = replace(text, 'const std::vector<V2d<T> >& m_vertices;',
-                   'const cdt_arena_rows<V2d<T> >& m_vertices;', 2)
-    for axis in ('x', 'y'):
-        text = replace(text, f'less_than_{axis}(const std::vector<V2d<T> >& vertices)',
-                       f'less_than_{axis}(const cdt_arena_rows<V2d<T> >& vertices)')
     text = replace(text, '    std::stack<TriInd> triStack = insertVertexOnEdge(iSplitVert, iT, iTopo);',
                    '    cdt_flip_stack& triStack = *m_flipScratch;\n'
                    '    triStack.size = 0;\n'
@@ -185,7 +180,7 @@ def implementation(text):
     for first, last, side in [('iC', 'iB', 1), ('iA', 'iC', 2)]:
         text = replace(text, f'iterations.push_back(make_tuple({first}, {last}, iNext, iT, Index({side})));',
                        f'iterations.push_back({{{first}, {last}, iNext, iT, Index({side})}});')
-    return cap_partition(storage_status(decline_status(bulk_queue(cap_only_metadata(text)))))
+    return bulk_order(storage_status(decline_status(cap_only_metadata(text))))
 
 
 def check_call(text, code, failure='return;', count=1, continuation=False):
@@ -269,12 +264,6 @@ def storage_status(text):
     for side, tri, other in [('L', 'iTL', 'iTR'), ('R', 'iTR', 'iTL')]:
         text = check_call(text, f'poly{side}, outerTris, {tri}, {other}, intersected, tppIterations);', continuation=True)
     text = check_call(text, 'poly, outerTris, trianglesToReuse, iterations);', continuation=True)
-    text = replace(text, '    for(VertInd i = 0; i < vertexCount; ++i) ii.push_back(superGeomVertCount + i);',
-                   '    for(VertInd i = 0; i < vertexCount; ++i)\n'
-                   '        if(!ii.push_back(superGeomVertCount + i)) { m_capStatus = DEPS_OUT_OF_MEMORY; return; }')
-    text = replace(text, '    cdt_arena_queue<Task> queue(arena, detail::maxQueueLengthBFSKDTree(vertexCount));',
-                   '    cdt_arena_queue<Task> queue{{&arena}, {detail::maxQueueLengthBFSKDTree(vertexCount), 0, 0, 0}};\n'
-                   '    if(!queue.rows.reserve(queue.ring.capacity)) { m_capStatus = DEPS_OUT_OF_MEMORY; return; }')
     return check_allocations(text, [
         'm_vertTris.push_back(iT)', 'remaining.push_back(Edge(iVL, iB))', 'intersected.push_back(iT)',
         'polyL.reserve(2)', 'polyR.reserve(2)', 'polyL.push_back(iA)', 'polyL.push_back(iVL)',
@@ -284,8 +273,6 @@ def storage_status(text):
         'remaining.push_back(Edge(iB, edge.v2()))', 'remaining.push_back(edge)',
         'iterations.push_back({0, static_cast<IndexSizeType>(poly.size() - 1), iT, iN, Index(0)})',
         'iterations.push_back({iC, iB, iNext, iT, Index(1)})', 'iterations.push_back({iA, iC, iNext, iT, Index(2)})',
-        'ii.reserve(vertexCount)', 'queue.push({ii.begin(), ii.end(), box.min, box.max, VertInd(0)})',
-        'queue.push({first, midIt, box.min, newBoxMax, mid})', 'queue.push({midIt + 1, last, newBoxMin, box.max, mid})',
     ])
 
 
@@ -306,11 +293,8 @@ def decline_status(text):
     end = text.index('\n    out[0] = iT;', start)
     text = text[:start] + ('    if(loc == PtTriLocation::Outside || loc == PtTriLocation::OnVertex)\n'
                            '        return out;\n') + text[end:]
-    for call in ('insertVertex(*first, parent);', 'insertVertex(mid, parent);',
-                 'insertVertex(iV);', 'insertVertex(*it);', 'insertVertex(iVert, walkStart);'):
+    for call in ('insertVertex(iV);', 'insertVertex(*it);', 'insertVertex(iVert, walkStart);'):
         text = replace(text, f'{call}\n', f'{call}\n        if(m_capStatus != DEPS_OK) return;\n')
-    text = replace(text, '            insertVertex(*first, parent);\n        if(m_capStatus != DEPS_OK) return;',
-                   '            insertVertex(*first, parent);\n            if(m_capStatus != DEPS_OK) return;')
     text = replace(text, '    insertVertex(iVert, walkStart);\n        if(m_capStatus != DEPS_OK) return;',
                    '    insertVertex(iVert, walkStart);\n    if(m_capStatus != DEPS_OK) return;')
     return replace(text, '    const array<TriInd, 2> trisAt = walkingSearchTrianglesAt(iVert, walkStart);',
@@ -345,61 +329,48 @@ def cap_only_metadata(text):
     return text
 
 
-def bulk_queue(text):
-    start = text.index('template <typename T>\nclass FixedCapacityQueue')
-    end = text.index('template <typename T>\nclass less_than_x', start)
+def bulk_order(text):
+    text = replace(text, '#include "portable_nth_element.hpp"',
+                   '#include "cdt_bulk_order.h"\n#include <memory>\n#include <type_traits>')
+    start = text.index('namespace detail\n{\n\n// log2 implementation')
+    end = text.index('template <typename T, typename TNearPointLocator>\n'
+                     'void Triangulation<T, TNearPointLocator>::insertVertices_KDTreeBFS(', start)
     text = text[:start] + text[end:]
-    text = replace(text, '    std::vector<VertInd> ii(vertexCount);\n'
-                         '    detail::iota(ii.begin(), ii.end(), superGeomVertCount);\n\n'
-                         '    typedef std::vector<VertInd>::iterator It;\n'
-                         '    detail::FixedCapacityQueue<tuple<It, It, V2d<T>, V2d<T>, VertInd> > queue(\n'
-                         '        detail::maxQueueLengthBFSKDTree(vertexCount));\n'
-                         '    queue.push(make_tuple(ii.begin(), ii.end(), box.min, box.max, VertInd(0)));\n\n'
-                         '    It first, last;\n'
-                         '    V2d<T> newBoxMin, newBoxMax;\n'
-                         '    VertInd parent, mid;',
-                   '    auto& arena = *vertices.arena;\n'
-                   '    const size_t mark = arena.used;\n'
-                   '    cdt_arena_rows<VertInd> ii{&arena};\n'
-                   '    ii.reserve(vertexCount);\n'
-                   '    for(VertInd i = 0; i < vertexCount; ++i) ii.push_back(superGeomVertCount + i);\n\n'
-                   '    using It = VertInd*;\n'
-                   '    struct Task { It first, last; V2d<T> min, max; VertInd parent; };\n'
-                   '    cdt_arena_queue<Task> queue(arena, detail::maxQueueLengthBFSKDTree(vertexCount));\n'
-                   '    const size_t reservedEnd = arena.used;\n'
-                   '    queue.push({ii.begin(), ii.end(), box.min, box.max, VertInd(0)});\n\n'
-                   '    V2d<T> newBoxMin, newBoxMax;\n'
-                   '    VertInd mid;')
-    text = replace(text, '        tie(first, last, box.min, box.max, parent) = queue.front();\n        queue.pop();',
-                   '        const auto task = queue.pop();\n'
-                   '        const It first = task.first, last = task.last;\n'
-                   '        const VertInd parent = task.parent;\n'
-                   '        box.min = task.min;\n'
-                   '        box.max = task.max;')
-    text = replace(text, '            queue.push(make_tuple(first, midIt, box.min, newBoxMax, mid));',
-                   '            queue.push({first, midIt, box.min, newBoxMax, mid});')
-    return replace(text, '            queue.push(make_tuple(midIt + 1, last, newBoxMin, box.max, mid));\n        }\n    }',
-                   '            queue.push({midIt + 1, last, newBoxMin, box.max, mid});\n        }\n    }\n'
-                   '    // Reclaim bulk order/queue only if no live storage followed them.\n'
-                   '    if(arena.used == reservedEnd) arena.used = mark;')
-
-
-def cap_partition(text):
-    text = replace(text, '#include "portable_nth_element.hpp"', '#include "cdt_partition.h"\n#include <type_traits>')
-    start = text.index('template <typename T>\nclass less_than_x')
-    end = text.index('} // namespace detail', start)
-    text = text[:start] + text[end:]
-    text = replace(text, '    const detail::less_than_x<T> cmpX(vertices);\n'
-                         '    const detail::less_than_y<T> cmpY(vertices);',
-                   '    static_assert(std::is_same_v<T, double> && std::is_same_v<VertInd, unsigned>);\n'
-                   '    static_assert(std::is_standard_layout_v<V2d<T>>);\n'
-                   '    const auto* coordinates = reinterpret_cast<const unsigned char*>(vertices.begin());\n'
-                   '    const cdt_axis_view xAxis{coordinates, sizeof(V2d<T>), offsetof(V2d<T>, x)};\n'
-                   '    const cdt_axis_view yAxis{coordinates, sizeof(V2d<T>), offsetof(V2d<T>, y)};')
-    for axis in ('X', 'Y'):
-        text = replace(text, f'detail::portable_nth_element(first, midIt, last, cmp{axis});',
-                       f'cdt_partition_ids(first, midIt, last, {axis.lower()}Axis);')
-    return text
+    start = text.index('\n{\n', text.index('::insertVertices_KDTreeBFS('))
+    end = text.index('\n}\n', start)
+    return text[:start] + '''
+{
+    static_assert(std::is_same_v<T, double> && std::is_same_v<VertInd, unsigned>);
+    static_assert(std::is_standard_layout_v<V2d<T>>);
+    const unsigned count = static_cast<unsigned>(vertices.size()) - superGeomVertCount;
+    if (!count) return;
+    auto& arena = *vertices.arena;
+    const size_t mark = arena.used;
+    const unsigned capacity = cdt_bulk_capacity(count);
+    auto* ids = static_cast<unsigned*>(cdt_cap_take(&arena, count, sizeof(unsigned), alignof(unsigned)));
+    auto* tasks = static_cast<cdt_bulk_task*>(cdt_cap_take(&arena, capacity, sizeof(cdt_bulk_task), alignof(cdt_bulk_task)));
+    if (!ids || !tasks) { m_capStatus = DEPS_OUT_OF_MEMORY; return; }
+    // Start lifetimes of trivial rows without initializing unused slots.
+    std::uninitialized_default_construct_n(ids, count);
+    std::uninitialized_default_construct_n(tasks, capacity);
+    const size_t reservedEnd = arena.used;
+    const auto* points = reinterpret_cast<const unsigned char*>(vertices.begin());
+    const cdt_axis_view axes[2] = {{points, sizeof(V2d<T>), offsetof(V2d<T>, x)},
+                                  {points, sizeof(V2d<T>), offsetof(V2d<T>, y)}};
+    cdt_bulk_order order;
+    if (!cdt_bulk_begin(&order, ids, count, tasks, capacity, superGeomVertCount, count,
+                        {{box.min.x, box.min.y}, {box.max.x, box.max.y}}, axes))
+    { m_capStatus = DEPS_ERROR; return; }
+    unsigned vertex, parent;
+    int next;
+    while ((next = cdt_bulk_next(&order, &vertex, &parent)) > 0)
+    {
+        insertVertex(vertex, parent);
+        if (m_capStatus != DEPS_OK) return;
+    }
+    if (next < 0) { m_capStatus = DEPS_ERROR; return; }
+    // Reclaim the scheduler only if no live storage followed its slices.
+    if (arena.used == reservedEnd) arena.used = mark;''' + text[end:]
 
 
 def locator(text):
