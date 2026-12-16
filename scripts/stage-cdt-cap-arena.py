@@ -185,7 +185,7 @@ def implementation(text):
     for first, last, side in [('iC', 'iB', 1), ('iA', 'iC', 2)]:
         text = replace(text, f'iterations.push_back(make_tuple({first}, {last}, iNext, iT, Index({side})));',
                        f'iterations.push_back({{{first}, {last}, iNext, iT, Index({side})}});')
-    return storage_status(decline_status(bulk_queue(cap_only_metadata(text))))
+    return cap_partition(storage_status(decline_status(bulk_queue(cap_only_metadata(text)))))
 
 
 def check_call(text, code, failure='return;', count=1, continuation=False):
@@ -382,6 +382,24 @@ def bulk_queue(text):
                    '            queue.push({midIt + 1, last, newBoxMin, box.max, mid});\n        }\n    }\n'
                    '    // Reclaim bulk order/queue only if no live storage followed them.\n'
                    '    if(arena.used == reservedEnd) arena.used = mark;')
+
+
+def cap_partition(text):
+    text = replace(text, '#include "portable_nth_element.hpp"', '#include "cdt_partition.h"\n#include <type_traits>')
+    start = text.index('template <typename T>\nclass less_than_x')
+    end = text.index('} // namespace detail', start)
+    text = text[:start] + text[end:]
+    text = replace(text, '    const detail::less_than_x<T> cmpX(vertices);\n'
+                         '    const detail::less_than_y<T> cmpY(vertices);',
+                   '    static_assert(std::is_same_v<T, double> && std::is_same_v<VertInd, unsigned>);\n'
+                   '    static_assert(std::is_standard_layout_v<V2d<T>>);\n'
+                   '    const auto* coordinates = reinterpret_cast<const unsigned char*>(vertices.begin());\n'
+                   '    const cdt_axis_view xAxis{coordinates, sizeof(V2d<T>), offsetof(V2d<T>, x)};\n'
+                   '    const cdt_axis_view yAxis{coordinates, sizeof(V2d<T>), offsetof(V2d<T>, y)};')
+    for axis in ('X', 'Y'):
+        text = replace(text, f'detail::portable_nth_element(first, midIt, last, cmp{axis});',
+                       f'cdt_partition_ids(first, midIt, last, {axis.lower()}Axis);')
+    return text
 
 
 def locator(text):

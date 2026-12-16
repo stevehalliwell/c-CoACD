@@ -157,11 +157,22 @@ zig cc -std=c99 -pedantic-errors -O2 -Ibench/probes tests/check_cdt_edge_table.c
 "$out/check-cdt-edge-table"
 zig cc -std=c99 -pedantic-errors -O2 -Ibench/probes tests/check_cdt_ring.c -o "$out/check-cdt-ring"
 "$out/check-cdt-ring"
+zig build test-cdt-partition --release=fast
 ```
 
 On Windows, add `.exe` to executable paths. With no capture arguments, replay runs only synthetic contract checks. Use the capture platform and CPU target so floating-point results are comparable. Replay compares both implementations to each captured status and ordered triangle row. It reports peak used arena bytes and flip IDs and checks short-span recovery, not latency. The replay reserves 4 MiB and 4,096 flip IDs, plus guards. The `TryResolve` candidate omits overlap and original-edge metadata because raw caps do not classify layers, conform constraints, or diagnose forbidden intersections. Its one-shot cap path does not query a point locator; see [C99 cap surface audit](cdt-c99-surface.md). Candidate uses fixed output and returns explicit status for geometry decline and scratch or output shortage. It leaves output rows, size, and usage untouched on failure. Replay rejects ordinary C++ `new` or `new[]` in candidate calls, including decline and shortage. `successful_vendor_new` counts requests on successful pinned-oracle calls. These counts are not process memory. Production uses pinned CDT.
 
 `cdt-cap-timing` preallocates equal output spans, reuses arena scratch, and checks status and ordered rows before and after six alternating ABBA/BAAB blocks per capture. Timed batches replay in capture order without file I/O, row comparisons, or allocation counters. `wall_ns` is elapsed time for the complete batch. TSV can be partial on failure; require exit code 0. These are warmed cap-only timings, not cold decomposition timings.
+
+To isolate an arena change, stage the reference overlay with its own revision of the script. Compile the reference kernel source with the same flags as `cap.o`, but use reference include paths and rename the namespace and entry points:
+
+```bash
+-DCoacdCdtCapArena=CoacdCdtReferenceArena \
+-Dcdt_arena_prepare=cdt_reference_prepare -Dcdt_arena_emit=cdt_reference_emit \
+-Dcdt_arena_cap=cdt_reference_cap
+```
+
+Compile `cdt_cap_timing.cpp` with `-DCOACD_CDT_REFERENCE_ARENA` and link `cap.o` and `reference.o` instead of `src/deps_cdt.cpp`. The `reference-arena` comparator reuses the same scratch and output spans as `arena`.
 
 ### Whole-solver CDT comparison
 

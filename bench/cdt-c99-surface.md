@@ -18,7 +18,7 @@ Scope: one projected cap, one bulk vertex batch, ordered constraints in `TryReso
 
 ## Port order and gates
 
-1. Specialize the local C99 state to 2D double points and integer triangle/edge IDs. Port the pinned ID partition and BFS order first; compare full permutations and emitted `(vertex, parent)` pairs on lattice, equal-axis and duplicate inputs.
+1. Specialize the local C99 state to 2D double points and integer triangle/edge IDs. The C99 ID partition is in `probes/cdt_partition.h`; it retains the upstream permutation and drops generic iterators and comparators. Keep BFS scheduling unchanged until a direct comparison can check emitted `(vertex, parent)` pairs.
 2. Port the two live predicate families behind a small internal C interface. Compare same-target determinant bits and tolerance decisions against the overlay on near-collinear, near-cocircular and intersection cases. Keep an oracle wrapper until this gate passes.
 3. Port flip/topology and constraint cavity routines with the same processing order. Compile the kernel as strict `-std=c99 -pedantic-errors`; keep the solver adapter C++. Compare statuses and ordered rows against both pinned and the verified arena reference. Check no allocator or C++ runtime references. Repeat shortage/retry/guard, frozen whole-solver, and collision checks before proposing adoption.
 
@@ -30,3 +30,10 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - Four Windows cold solver fixtures matched frozen ordered hulls. All eight collision probes passed. Default and arena adapter checks passed.
 - Optimized Windows candidate object: 48,003 → 44,304 B of COFF code sections (7.7% less). Public frame peak used arena: 161,136 → 160,992 B, separate from flip scratch. These are not binary footprint, process memory, or timing claims. No cold retiming for the locator cut.
 - Local evidence: `build/bench/cdt-arena/c99-audit/`.
+
+## C99 ID partition checks
+
+- `zig build test-cdt-partition` compares 284,579 complete permutations against pinned CDT, including every ternary tie pattern through nine IDs. Windows Debug and ReleaseFast passed; Linux passed with undefined-behavior checks. LLVM notices accompany the port.
+- Exact same-platform replay: 15,694 Windows captures, 1,557 Linux captures, and 71 synthetic cases on each platform. Four Windows cold fixture hulls and eight probes passed. Used scratch unchanged.
+- Against `ad75809`, final partition candidate cut optimized Windows COFF code from 44,304 to 43,007 B (2.9%). Cached pivot and scan-minimum coordinates reduce repeated loads in the source; warmed cap timing did not show a repeatable gain. Paired wall medians across three captures: +3.83%, −1.42%, +1.89%; three wins in six blocks each. No cold timing claim.
+- Local evidence: `build/bench/cdt-arena/c99-partition/`.

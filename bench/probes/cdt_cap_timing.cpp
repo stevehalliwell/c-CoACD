@@ -8,6 +8,13 @@
 #include <memory>
 #include <utility>
 
+// Optional second arena: compile the reference with a distinct namespace
+// and renamed cap entry points so both versions run in the same process.
+#ifdef COACD_CDT_REFERENCE_ARENA
+deps_status cdt_reference_cap(const deps_xy *, size_t, const deps_edge *, size_t,
+                              cdt_cap_buffers, cdt_cap_usage *, deps_output *);
+#endif
+
 namespace {
 using coacd::cdt_capture::Cap;
 using coacd::cdt_capture::Triangle;
@@ -30,8 +37,14 @@ struct Batch {
                 if constexpr (use_arena)
                     return cdt_arena_cap(cap.points.data(), cap.points.size(), cap.edges.data(), cap.edges.size(),
                                          scratch, nullptr, &out);
-                else
+                else {
+#ifdef COACD_CDT_REFERENCE_ARENA
+                    return cdt_reference_cap(cap.points.data(), cap.points.size(), cap.edges.data(), cap.edges.size(),
+                                             scratch, nullptr, &out);
+#else
                     return deps_cdt_cap(cap.points.data(), cap.points.size(), cap.edges.data(), cap.edges.size(), &out);
+#endif
+                }
             }();
             if (status != cap.status || out.size != cap.expected.size()) return false;
             if constexpr (verify)
@@ -54,8 +67,13 @@ struct Batch {
                 const auto end = Clock::now();
                 if (!ok) return false;
                 const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count();
+#ifdef COACD_CDT_REFERENCE_ARENA
+                constexpr auto reference = "reference-arena";
+#else
+                constexpr auto reference = "pinned";
+#endif
                 std::printf("%d\t%d\t%d\t%s\t%zu\t%lld\n", file, round+1, slot+1,
-                            use_arena ? "arena" : "pinned", caps.size(), static_cast<long long>(ns));
+                            use_arena ? "arena" : reference, caps.size(), static_cast<long long>(ns));
             }
         }
         // Rerun exactness after the interleaved passes, also outside timing.
