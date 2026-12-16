@@ -32,9 +32,12 @@ deps_status cdt_arena_cap(const deps_xy *xy, size_t point_count,
         try {
             hull.insertVertices(xy, xy + point_count, [](const deps_xy &p) { return p.x; },
                                                       [](const deps_xy &p) { return p.y; });
-            if (edge_count)
+            if (edge_count) {
+                // Reserve the input count once; split edges can still grow it.
+                hull.fixedEdges.reserve(edge_count);
                 hull.insertEdges(edges, edges + edge_count, [](const deps_edge &e) { return e.first - 1; },
                                                             [](const deps_edge &e) { return e.second - 1; });
+            }
         } catch (const std::runtime_error &) {
             return DEPS_NO_RESULT;
         }

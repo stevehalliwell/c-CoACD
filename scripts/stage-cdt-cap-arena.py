@@ -16,22 +16,26 @@ def replace(text, old, new, count=1):
 
 
 def header(text):
-    text = replace(text, '#include "LocatorKDTree.h"', '#include "LocatorKDTree.h"\n#include "cdt_flip_stack.h"')
+    text = replace(text, '#include "LocatorKDTree.h"',
+                   '#include "LocatorKDTree.h"\n#include "cdt_arena_edges.h"\n#include "cdt_flip_stack.h"')
     text = replace(text, '    typedef std::vector<V2d<T> > V2dVec;',
                    '    void setCapScratch(cdt_flip_stack& flip, cdt_cap_scratch& arena)\n'
                    '    {\n'
                    '        m_flipScratch = &flip;\n'
                    '        vertices.arena = triangles.arena = m_vertTris.arena = &arena;\n'
                    '        m_cavityTriangles.arena = m_cavityLeft.arena = m_cavityRight.arena = &arena;\n'
+                   '        fixedEdges.table.arena = m_outerTriangles.table.arena = &arena;\n'
                    '    }\n\n'
                    '    typedef cdt_arena_rows<V2d<T> > V2dVec;')
     text = replace(text, '    TriangleVec triangles;', '    cdt_arena_rows<Triangle> triangles;')
+    text = replace(text, '    EdgeUSet fixedEdges;', '    cdt_arena_edges<Edge> fixedEdges;')
     text = replace(text, '    TriIndVec m_vertTris;', '    cdt_arena_rows<TriInd> m_vertTris;')
     text = replace(text, 'TriIndVec& VertTrisInternal()', 'cdt_arena_rows<TriInd>& VertTrisInternal()', 2)
     text = replace(text, '    TNearPointLocator m_nearPtLocator;',
                    '    cdt_flip_stack* m_flipScratch = nullptr;\n'
                    '    cdt_arena_rows<TriInd> m_cavityTriangles;\n'
                    '    cdt_arena_rows<VertInd> m_cavityLeft, m_cavityRight;\n'
+                   '    cdt_arena_edges<Edge> m_outerTriangles;\n'
                    '    TNearPointLocator m_nearPtLocator;')
     text = cavity_signatures(text)
     text = replace(text, 'std::stack<TriInd>& triStack', 'cdt_flip_stack& triStack')
@@ -43,7 +47,8 @@ def header(text):
 
 def cavity_signatures(text):
     text = replace(text, 'const std::vector<VertInd>& poly', 'const cdt_arena_rows<VertInd>& poly', 3)
-    return replace(text, 'std::vector<TriInd>& trianglesToReuse', 'cdt_arena_rows<TriInd>& trianglesToReuse', 2)
+    text = replace(text, 'std::vector<TriInd>& trianglesToReuse', 'cdt_arena_rows<TriInd>& trianglesToReuse', 2)
+    return replace(text, 'unordered_map<Edge, TriInd>& outerTris', 'cdt_arena_edges<Edge>& outerTris', 2)
 
 
 def implementation(text):
@@ -52,8 +57,20 @@ def implementation(text):
     text = cavity_signatures(text)
     text = replace(text, 'TriIndVec& Triangulation<T, TNearPointLocator>::VertTrisInternal()',
                    'cdt_arena_rows<TriInd>& Triangulation<T, TNearPointLocator>::VertTrisInternal()', 2)
-    text = replace(text, '    m_vertTris = TriIndVec();', '    m_vertTris.clear();')
-    text = replace(text, 'for(TriangleVec::iterator t = triangles.begin();', 'for(auto t = triangles.begin();')
+    # Cap output scans ordered rows and does not finalize or iterate the
+    # fixed-edge set. Do not port the unrelated topology-finalization path.
+    start = text.index('    m_vertTris = TriIndVec();')
+    end = text.index('\n}\n\ntemplate <typename T, typename TNearPointLocator>\n'
+                     'void Triangulation<T, TNearPointLocator>::initializedWithCustomSuperGeometry()', start)
+    text = text[:start] + '    throw std::logic_error("cap arena does not finalize triangulations");' + text[end:]
+    text = replace(text, 'fixedEdges.count(', 'fixedEdges.contains(', 9)
+    text = replace(text, 'fixedEdges.insert(edge).second', 'fixedEdges.insert(edge)')
+    text = replace(text, '            if(!fixedEdges.empty() &&\n'
+                         '               fixedEdges.find(flippedEdge) != fixedEdges.end())',
+                   '            if(fixedEdges.contains(flippedEdge))')
+    text = replace(text, '    unordered_map<Edge, TriInd> outerTris;',
+                   '    auto& outerTris = m_outerTriangles;\n    outerTris.clear();')
+    text = replace(text, 'outerTris.insert(std::make_pair(e, outer)).second', 'outerTris.insert(e, outer)', 2)
     text = replace(text, '    std::vector<TriInd> intersected(1, iT);\n    std::vector<VertInd> polyL, polyR;',
                    '    auto& intersected = m_cavityTriangles;\n'
                    '    auto& polyL = m_cavityLeft;\n'
