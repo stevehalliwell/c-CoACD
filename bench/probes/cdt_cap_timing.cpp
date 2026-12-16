@@ -8,9 +8,12 @@
 #include <memory>
 #include <utility>
 
-// Optional second arena: compile the reference with a distinct namespace
-// and renamed cap entry points so both versions run in the same process.
+// Optional second arena: rename reference entry points for same-process timing.
+// Historical staged kernels also need a distinct namespace and C++ linkage.
 #ifdef COACD_CDT_REFERENCE_ARENA
+#ifndef COACD_CDT_REFERENCE_ARENA_CXX
+extern "C"
+#endif
 deps_status cdt_reference_cap(const deps_xy *, size_t, const deps_edge *, size_t,
                               cdt_cap_buffers, cdt_cap_usage *, deps_output *);
 #endif

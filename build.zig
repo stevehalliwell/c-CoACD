@@ -26,7 +26,6 @@ pub fn build(b: *std.Build) void {
     const phase_timing = b.option(bool, "profile-phases", "Print coarse static solver phase timings for diagnostics") orelse false;
     const gate_capture = b.option(bool, "profile-score-gates", "Enable serial gate capture via COACD_SCORE_GATE_CAPTURE") orelse false;
     const cdt_capture = b.option(bool, "capture-cdt-caps", "Enable serial CDT cap capture via COACD_CDT_CAP_CAPTURE") orelse false;
-    const cdt_arena_overlay = b.option([]const u8, "cdt-arena-overlay", "Project-relative staged CDT headers for the arena-only benchmark");
     const experimental_hulls = b.option(bool, "experimental-hulls", "Build the three experimental hull adapters into the static library and test them") orelse false;
 
     const static = b.addLibrary(.{
@@ -281,26 +280,30 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&insert_check.step);
     b.step("test-cdt-vertex-insertion", "Check strict-C99 vertex insertion, split repair and scratch rewind").dependOn(&insert_check.step);
 
+    const cdt_kernel = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    cdt_kernel.addIncludePath(b.path("src"));
+    cdt_kernel.addCSourceFiles(.{ .files = &.{"bench/probes/cdt_cap_arena.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+    const cdt_object = b.addObject(.{ .name = "cdt-cap-arena", .root_module = cdt_kernel });
+
+    const cdt_contract = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    cdt_contract.addIncludePath(b.path("src"));
+    cdt_contract.addIncludePath(b.path("bench/probes"));
+    cdt_contract.addObject(cdt_object);
+    cdt_contract.addCSourceFiles(.{ .files = &.{ "tests/check_cdt_cap_arena.c", "bench/probes/cdt_predicates.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+    const cdt_contract_run = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-cap-arena", .root_module = cdt_contract }));
+    test_step.dependOn(&cdt_contract_run.step);
+    b.step("test-cdt-cap-arena", "Check the standalone C99 CDT cap without a C++ linker").dependOn(&cdt_contract_run.step);
+
     const cdt_bench_step = b.step("build-bench-cdt-arena", "Install the benchmark-only arena CDT solver");
     const cdt_check_step = b.step("test-cdt-arena-solver", "Check the benchmark-only CDT caller and output contract");
-    if (cdt_arena_overlay == null or phase_timing or gate_capture or cdt_capture or experimental_hulls) {
-        const fail = b.addFail("arena CDT benchmark requires -Dcdt-arena-overlay=STAGED_PATH without capture, phase, or hull flags");
+    if (phase_timing or gate_capture or cdt_capture or experimental_hulls) {
+        const fail = b.addFail("arena CDT benchmark does not support capture, phase, or hull flags");
         cdt_bench_step.dependOn(&fail.step);
         cdt_check_step.dependOn(&fail.step);
-    } else if (cdt_arena_overlay) |overlay| {
-        const kernel = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
-        kernel.addIncludePath(b.path(overlay));
-        kernel.addIncludePath(b.path("src"));
-        kernel.addIncludePath(b.path("bench/probes"));
-        kernel.addIncludePath(b.path("3rd/cdt/CDT/include"));
-        kernel.addCSourceFiles(.{
-            .files = &.{"bench/probes/cdt_cap_arena.cpp"},
-            .flags = &.{ "-std=c++20", "-fno-exceptions", "-Werror=unused-result" },
-        });
-        const object = b.addObject(.{ .name = "cdt-cap-arena", .root_module = kernel });
+    } else {
         const solver = libraryModule(b, target, optimize, "COACD_STATIC", false);
         solver.addIncludePath(b.path("src"));
-        solver.addObject(object);
+        solver.addObject(cdt_object);
         solver.addCSourceFiles(.{ .files = &.{"bench/probes/cdt_predicates.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
         solver.addCSourceFiles(.{ .files = &.{"bench/probes/cdt_solver_adapter.cpp"}, .flags = &.{"-std=c++20"} });
         const arena_solver = b.addLibrary(.{ .name = "coacd-cdt-arena-bench-only", .root_module = solver });

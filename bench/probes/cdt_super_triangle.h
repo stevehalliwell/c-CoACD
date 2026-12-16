@@ -18,7 +18,8 @@ static inline int cdt_super_bounds(const deps_xy *points, size_t count, cdt_bulk
     cdt_bulk_box box = {{DBL_MAX, DBL_MAX}, {-DBL_MAX, -DBL_MAX}};
     for (size_t i = 0; i < count; ++i) {
         const double x = points[i].x, y = points[i].y;
-        if (!isfinite(x) || !isfinite(y)) return 0;
+        // Ordered checks reject NaN and infinity without a runtime classifier.
+        if (!(fabs(x) <= DBL_MAX) || !(fabs(y) <= DBL_MAX)) return 0;
         box.min[0] = box.min[0] < x ? box.min[0] : x;
         box.max[0] = x < box.max[0] ? box.max[0] : x;
         box.min[1] = box.min[1] < y ? box.min[1] : y;

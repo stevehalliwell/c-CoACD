@@ -141,11 +141,10 @@ COACD_CDT_CAP_CAPTURE="$PWD/$out/frame.bin" "$out/capture/bin/coacd-bench" \
   --no-controls --cold-only --repeat 1 --mesh voron-frame-pamo-s123-r1 \
   build/pamo-setup/public/voron-drive-frame-weld-pamo-s123-r1.obj
 
-python scripts/stage-cdt-cap-arena.py "$out/overlay"
 zig cc -std=c99 -pedantic-errors -DNDEBUG -O3 -march=native \
   -c bench/probes/cdt_predicates.c -o "$out/predicates.o"
-zig c++ -std=c++20 -fno-exceptions -Werror=unused-result -DNDEBUG -O3 -march=native -Isrc -Ibench/probes \
-  -I"$out/overlay" -I3rd/cdt/CDT/include -c bench/probes/cdt_cap_arena.cpp -o "$out/cap.o"
+zig cc -std=c99 -pedantic-errors -DNDEBUG -O3 -march=native -Isrc \
+  -c bench/probes/cdt_cap_arena.c -o "$out/cap.o"
 zig c++ -std=c++20 -DNDEBUG -O3 -march=native -I. -Isrc -I3rd/cdt/CDT/include \
   bench/probes/cdt_cap_replay.cpp src/deps_cdt.cpp "$out/cap.o" "$out/predicates.o" -o "$out/cdt-cap-replay"
 "$out/cdt-cap-replay" "$out/frame.bin"
@@ -162,35 +161,32 @@ zig cc -std=c99 -pedantic-errors -O2 -Ibench/probes tests/check_cdt_ring.c -o "$
 zig build test-cdt-partition test-cdt-bulk-order test-cdt-predicates --release=fast
 zig build test-cdt-walk test-cdt-triangle-rows test-cdt-flips test-cdt-constraint-fan test-cdt-segment --release=fast
 zig build test-cdt-super-triangle test-cdt-cap-seed test-cdt-row-growth test-cdt-vertex-insertion --release=fast
-zig build test-cdt-cavity-discovery test-cdt-cavity --release=fast
+zig build test-cdt-cavity-discovery test-cdt-cavity test-cdt-cap-arena --release=fast
 ```
 
 On Windows, add `.exe` to executable paths. With no capture arguments, replay runs only synthetic contract checks. Use the capture platform and CPU target so floating-point results are comparable. Replay compares both implementations to each captured status and ordered triangle row. It reports peak used arena bytes and flip IDs and checks short-span recovery, not latency. The replay reserves 4 MiB and 4,096 flip IDs, plus guards. The `TryResolve` candidate omits overlap and original-edge metadata because raw caps do not classify layers, conform constraints, or diagnose forbidden intersections. Its one-shot cap path does not query a point locator; see [C99 cap surface audit](cdt-c99-surface.md). Candidate uses fixed output and returns explicit status for geometry decline and scratch or output shortage. It leaves output rows, size, and usage untouched on failure. Replay rejects ordinary C++ `new` or `new[]` in candidate calls, including decline and shortage. `successful_vendor_new` counts requests on successful pinned-oracle calls. These counts are not process memory. Production uses pinned CDT.
 
 `cdt-cap-timing` preallocates equal output spans, reuses arena scratch, and checks status and ordered rows before and after six alternating ABBA/BAAB blocks per capture. Timed batches replay in capture order without file I/O, row comparisons, or allocation counters. `wall_ns` is elapsed time for the complete batch. TSV can be partial on failure; require exit code 0. These are warmed cap-only timings, not cold decomposition timings.
 
-To isolate an arena change, stage the reference overlay with its own revision of the script. Compile the reference kernel with the same flags as `cap.o`, using that revision's source and local headers as well as its overlay. Rename the namespace and entry points:
+To isolate an arena change, compile the reference revision's own source and headers with matching CPU and optimization settings. Rename its entry points:
 
 ```bash
--DCoacdCdtCapArena=CoacdCdtReferenceArena \
 -Dcdt_arena_prepare=cdt_reference_prepare -Dcdt_arena_emit=cdt_reference_emit \
 -Dcdt_arena_cap=cdt_reference_cap
 ```
 
-Compile `cdt_cap_timing.cpp` with `-DCOACD_CDT_REFERENCE_ARENA`. Replace `src/deps_cdt.cpp` with `reference.o` on the link line and keep the candidate's `predicates.o`. If the reference uses C99 predicates, compile its kernel and predicate object with `-Dcdt_incircle_refine=cdt_reference_incircle_refine` and `-Dcdt_orient2d_refine=cdt_reference_orient2d_refine`, then link both. The `reference-arena` comparator reuses the same scratch and output spans as `arena`.
+Compile `cdt_cap_timing.cpp` with `-DCOACD_CDT_REFERENCE_ARENA`. Replace `src/deps_cdt.cpp` with `reference.o` on the link line. Share `predicates.o` only if unchanged. Otherwise rename `cdt_incircle_refine` and `cdt_orient2d_refine` in both the reference kernel and its predicate object, then link both predicate objects. For historical staged references through `e297720`, generate the overlay with that revision's script, add `-DCoacdCdtCapArena=CoacdCdtReferenceArena` to its kernel build, and add `-DCOACD_CDT_REFERENCE_ARENA_CXX` to the timing harness. Both backends reuse the same scratch and output spans.
 
 ### Whole-solver CDT comparison
 
-After staging the overlay as above:
-
 ```bash
 zig build build-bench build-bench-cdt-arena test-cdt-arena-solver \
-  -Dcdt-arena-overlay="$out/overlay" --release=fast --prefix "$out/clean"
+  --release=fast --prefix "$out/clean"
 python scripts/compare-cold-bench.py "$out/clean/bin/coacd-bench.exe" \
   "$out/clean/bin/coacd-bench-cdt-arena.exe" bench/pamo-corpus.json "$out/compare"
 ```
 
-The second executable links an uninstalled solver archive with the arena adapter instead of pinned CDT. No normal build target uses it. The adapter retains a lazy 256 KiB slab per thread, retries scratch shortage in temporary backing, and grows caller output once after prepare. No vendor fallback. Overlay path is relative to the project root.
+The second executable links an uninstalled solver archive with the C99 cap and C++ arena adapter instead of pinned CDT. No normal build target uses it. The adapter retains a lazy 256 KiB slab per thread, retries scratch shortage in temporary backing, and grows caller output once after prepare. No generated overlay or vendor fallback.
 
 The Windows runner checks manifest OBJ hashes, exact ordered hull output and collision probes, then summarizes fresh-process ABBA/BAAB blocks. Add optional `hullSha256` to pin output to an earlier run. Cold solve wall time is separate from whole-process CPU, peak working set, and peak private commit. For allocation diagnostics, build **both** executables separately with `-Dcount-cold-new=true` and pass `--allocation-diagnostic` to the runner. Ordinary C++ requests and cumulative payload are not peaks. Do not time diagnostic runs.
 
