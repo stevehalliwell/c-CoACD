@@ -181,6 +181,15 @@ pub fn build(b: *std.Build) void {
     const bulk_order_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-bulk-order", .root_module = cdt_bulk_order }));
     b.step("test-cdt-bulk-order", "Compare strict-C99 bulk insertion order against pinned CDT").dependOn(&bulk_order_check.step);
 
+    const cdt_incircle = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+    cdt_incircle.addIncludePath(b.path("bench/probes"));
+    cdt_incircle.addIncludePath(b.path("3rd/cdt/CDT/include"));
+    cdt_incircle.addCMacro("COACD_CDT_PREDICATE_TEST", "1");
+    cdt_incircle.addCSourceFiles(.{ .files = &.{ "bench/probes/cdt_incircle.c", "tests/cdt_incircle_c99.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+    cdt_incircle.addCSourceFiles(.{ .files = &.{"tests/check_cdt_incircle.cpp"}, .flags = &.{"-std=c++20"} });
+    const incircle_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-incircle", .root_module = cdt_incircle }));
+    b.step("test-cdt-incircle", "Compare strict-C99 in-circle determinants against pinned CDT").dependOn(&incircle_check.step);
+
     const cdt_bench_step = b.step("build-bench-cdt-arena", "Install the benchmark-only arena CDT solver");
     const cdt_check_step = b.step("test-cdt-arena-solver", "Check the benchmark-only CDT caller and output contract");
     if (cdt_arena_overlay == null or phase_timing or gate_capture or cdt_capture or experimental_hulls) {
@@ -201,6 +210,7 @@ pub fn build(b: *std.Build) void {
         const solver = libraryModule(b, target, optimize, "COACD_STATIC", false);
         solver.addIncludePath(b.path("src"));
         solver.addObject(object);
+        solver.addCSourceFiles(.{ .files = &.{"bench/probes/cdt_incircle.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
         solver.addCSourceFiles(.{ .files = &.{"bench/probes/cdt_solver_adapter.cpp"}, .flags = &.{"-std=c++20"} });
         const arena_solver = b.addLibrary(.{ .name = "coacd-cdt-arena-bench-only", .root_module = solver });
         const candidate = addMeshBench(b, target, optimize, arena_solver, cold_allocations, false, "coacd-bench-cdt-arena");

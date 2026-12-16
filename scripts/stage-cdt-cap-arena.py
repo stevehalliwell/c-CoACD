@@ -401,7 +401,12 @@ template<class T> struct LocatorKDTree {
 def utils(text):
     # These asserted helpers only accept local triangle slots 0..2. They
     # are not input-decline sites; keep broken invariants fatal in release.
-    text = replace(text, '#include "CDTUtils.h"', '#include "CDTUtils.h"\n#include <cstdlib>')
+    text = replace(text, '#include "CDTUtils.h"',
+                   '#include "CDTUtils.h"\n#include "cdt_incircle.h"\n#include <cstdlib>\n#include <type_traits>')
+    text = replace(text, '    using namespace predicates::adaptive;\n'
+                         '    return incircle(v1.x, v1.y, v2.x, v2.y, v3.x, v3.y, p.x, p.y) > T(0);',
+                   '    static_assert(std::is_same_v<T, double>);\n'
+                   '    return cdt_incircle(v1.x, v1.y, v2.x, v2.y, v3.x, v3.y, p.x, p.y) > T(0);')
     for name in ('vertex', 'neighbor'):
         text = replace(text, f'throw std::runtime_error("Invalid {name} index");', 'std::abort();')
     return text
