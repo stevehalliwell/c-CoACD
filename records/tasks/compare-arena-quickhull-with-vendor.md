@@ -4,7 +4,7 @@
 "created_at": "2026-12-16T01:47:54.676Z"
 "desc": "Isolate and benchmark a plain-C fixed-arena QuickHull port against the ordered float oracle."
 "tags": []
-"status": "review"
+"status": "done"
 "priority": 0
 ---
 ## Outcome
@@ -47,3 +47,10 @@ Isolate a plain-C fixed-arena QuickHull port and compare it with vendored QuickH
 - Windows ReleaseFast suite 37/37, Debug and Linux direct tests pass. Five full-reference cases, ten probes, four private cold outputs, and repaired Menger exact. Teapot and Voronoi old/compact arena comparisons also match frozen ordered hull output.
 - Same-process timings: 18 rounds over all six orders of original, output-only, and compact layouts. Compact beat the original median paired time on six of 12 synthetic cases; no general microbenchmark gain. Teapot cold ABBA wall 4.040–4.193 to 3.895–3.949 s, CPU 2.688–2.734 to 2.484–2.500 s. Voronoi wall and CPU ranges overlap. Menger checked for exactness, not repeated performance. Evidence: `build/bench/quickhull-arena/output-layout/`.
 - Next optimization candidate: measure point-to-face assignment and horizon scan work on real trial batches before touching either loop. Keep production selection unchanged.
+
+### Real-workload batch
+
+- Tested `b5c3be1` on the qualified Voron drive frame and four qualified private workload derivatives. Windows ReleaseFast `znver4`, cold-only, serial. Twenty fresh processes total, two per backend per mesh in alternating ABBA/BAAB order. No synthetic controls or allocation counters.
+- All 20 runs matched frozen ordered hull hashes. Both arena wall samples beat both vendor samples on each mesh. No separate collision-quality claim from this cold-only batch.
+- Voron drive frame (34,060 triangles): vendor/arena cold wall 2.516–2.542 / 2.076–2.083 s, median 17.8% lower. Process CPU 2.578–2.594 / 2.172–2.172 s, median 16.0% lower. Median working set and private commit each changed by less than 1% on this fixture.
+- Raw runs, private timings, and hashes remain in ignored `build/bench/quickhull-arena/real-workloads-b5c3be1/`. Comparison accepted; production adoption is a separate change.
