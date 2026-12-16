@@ -1,4 +1,5 @@
 #include "quickhull_arena.h"
+#include "reference/quickhull_oracle.h"
 
 #include <algorithm>
 #include <array>
@@ -103,14 +104,14 @@ std::vector<Point> input_of(size_t count, Shape shape, uint32_t seed)
     return input;
 }
 
-using Workspace = std::unique_ptr<deps_quickhull_workspace, decltype(&deps_quickhull_workspace_destroy)>;
+using Workspace = std::unique_ptr<quickhull_oracle::Workspace, decltype(&quickhull_oracle::destroy)>;
 constexpr size_t arena_bytes = 4u << 20;
 
-bool check(const char *name, deps_rows input, deps_quickhull_workspace *workspace,
+bool check(const char *name, deps_rows input, quickhull_oracle::Workspace *workspace,
            unsigned char *arena, size_t &used, size_t &declines)
 {
     Output oracle(input.count), trial(input.count);
-    const auto baseline = deps_quickhull(input, workspace, &oracle.points, &oracle.faces);
+    const auto baseline = quickhull_oracle::build(input, workspace, &oracle.points, &oracle.faces);
     if (baseline != DEPS_OK && baseline != DEPS_NO_RESULT) {
         std::fprintf(stderr, "%s (%zu): unexpected vendor status %d (%zu,%zu)\n", name, input.count,
             baseline, oracle.points.size-1, oracle.faces.size-1);
@@ -177,7 +178,7 @@ bool check(const char *name, deps_rows input, deps_quickhull_workspace *workspac
 }
 
 #ifdef COACD_BENCH_QUICKHULL_ARENA
-bool measure(const Fixture &fixture, deps_rows input, deps_quickhull_workspace *workspace, unsigned char *arena,
+bool measure(const Fixture &fixture, deps_rows input, quickhull_oracle::Workspace *workspace, unsigned char *arena,
              size_t used)
 {
     if (used > arena_bytes) return true; // Declined, no successful hull to time.
@@ -187,7 +188,7 @@ bool measure(const Fixture &fixture, deps_rows input, deps_quickhull_workspace *
     Output before(input.count), after(input.count);
     auto oracle = [&] {
         before.reset();
-        return deps_quickhull(input, workspace, &before.points, &before.faces);
+        return quickhull_oracle::build(input, workspace, &before.points, &before.faces);
     };
     auto trial = [&] {
         after.reset();
@@ -220,9 +221,8 @@ bool measure(const Fixture &fixture, deps_rows input, deps_quickhull_workspace *
 
 int main()
 {
-    deps_quickhull_workspace *handle = nullptr;
-    if (deps_quickhull_workspace_create(&handle) != DEPS_OK) return 1;
-    const Workspace workspace(handle, deps_quickhull_workspace_destroy);
+    const Workspace workspace(quickhull_oracle::create(), quickhull_oracle::destroy);
+    const auto handle = workspace.get();
     auto arena = std::make_unique_for_overwrite<unsigned char[]>(arena_bytes);
     size_t used, declines = 0;
 #ifdef COACD_BENCH_QUICKHULL_ARENA

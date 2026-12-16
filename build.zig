@@ -14,7 +14,6 @@ const core_sources: []const []const u8 = &.{
     "src/mcts.cpp",
     "src/model_obj.cpp",
     "src/process.cpp",
-    "src/quickhull/QuickHull.cpp",
     "src/shape.cpp",
 };
 const public_sources: []const []const u8 = &.{ "public/coacd.cpp", "public/coacd_c.cpp" };
@@ -96,7 +95,7 @@ pub fn build(b: *std.Build) void {
     }
 
     const arena_check = b.addRunArtifact(addQuickHullArenaProbe(b, target, optimize, static, false));
-    const arena_test = b.step("test-quickhull-arena", "Compare the fixed-arena QuickHull prototype with the ordered float oracle");
+    const arena_test = b.step("test-quickhull-arena", "Compare fixed-arena QuickHull with the ordered float oracle");
     arena_test.dependOn(&arena_check.step);
     test_step.dependOn(arena_test);
     const arena_bench = b.addRunArtifact(addQuickHullArenaProbe(b, target, optimize, static, true));
@@ -146,22 +145,21 @@ pub fn build(b: *std.Build) void {
         check.addCSourceFiles(.{ .files = &.{b.fmt("tests/{s}.cpp", .{name})}, .flags = &.{"-std=c++20"} });
         if (std.mem.eql(u8, name, "check_sobol_2d"))
             check.addCSourceFiles(.{ .files = &.{"tests/reference/sobol.cpp"}, .flags = &.{"-std=c++20"} });
+        if (std.mem.eql(u8, name, "check_quickhull_reuse"))
+            check.addCSourceFiles(.{ .files = &.{"src/quickhull/QuickHull.cpp"}, .flags = &.{"-std=c++20"} });
         check.linkLibrary(static);
         test_step.dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = name, .root_module = check })).step);
     }
 
-    const mesh_bench = addMeshBench(b, target, optimize, static, cold_allocations, experimental_hulls, false);
+    const mesh_bench = addMeshBench(b, target, optimize, static, cold_allocations, experimental_hulls);
     const run_bench = b.addRunArtifact(mesh_bench);
     run_bench.addPassthruArgs();
     b.step("bench", "Measure decomposition, exact reuse, and hull fit").dependOn(&run_bench.step);
 
-    const arena_solver = addMeshBench(b, target, optimize, static, cold_allocations, experimental_hulls, true);
-    const arena_comparison = b.step("build-quickhull-storage-comparison", "Install vendor and arena trial-hull benchmark binaries");
-    arena_comparison.dependOn(&b.addInstallArtifact(mesh_bench, .{}).step);
-    arena_comparison.dependOn(&b.addInstallArtifact(arena_solver, .{}).step);
+    b.step("build-bench", "Install the production decomposition benchmark binary").dependOn(&b.addInstallArtifact(mesh_bench, .{}).step);
 }
 
-fn addMeshBench(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, solver: *std.Build.Step.Compile, cold_allocations: bool, experimental_hulls: bool, arena_quickhull: bool) *std.Build.Step.Compile {
+fn addMeshBench(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, solver: *std.Build.Step.Compile, cold_allocations: bool, experimental_hulls: bool) *std.Build.Step.Compile {
     const hash = b.addObject(.{
         .name = "bench-hash",
         .root_module = b.createModule(.{
@@ -185,25 +183,18 @@ fn addMeshBench(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .files = &.{ "bench/mesh_bench.cpp", "bench/quality.cpp" },
         .flags = &.{ "-std=c++20", "-fno-fast-math", "-ffp-contract=off" },
     });
-    if (arena_quickhull) {
-        // Override the private trial adapter symbols in this executable only.
-        addQuickHullArenaSource(bench);
-        bench.addCSourceFiles(.{ .files = &.{"bench/probes/quickhull_arena_adapter.cpp"}, .flags = &.{"-std=c++20"} });
-    }
     bench.linkLibrary(solver);
-    return b.addExecutable(.{ .name = if (arena_quickhull) "coacd-bench-quickhull-arena" else "coacd-bench", .root_module = bench });
-}
-
-fn addQuickHullArenaSource(module: *std.Build.Module) void {
-    module.addCSourceFiles(.{ .files = &.{"src/deps_quickhull_arena.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+    return b.addExecutable(.{ .name = "coacd-bench", .root_module = bench });
 }
 
 fn addQuickHullArenaProbe(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, solver: *std.Build.Step.Compile, measure: bool) *std.Build.Step.Compile {
     const module = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
     module.addIncludePath(b.path("src"));
     if (measure) module.addCMacro("COACD_BENCH_QUICKHULL_ARENA", "1");
-    addQuickHullArenaSource(module);
-    module.addCSourceFiles(.{ .files = &.{"tests/check_quickhull_arena.cpp"}, .flags = &.{"-std=c++20"} });
+    module.addCSourceFiles(.{
+        .files = &.{ "tests/check_quickhull_arena.cpp", "tests/reference/quickhull_oracle.cpp", "src/quickhull/QuickHull.cpp" },
+        .flags = &.{"-std=c++20"},
+    });
     module.linkLibrary(solver);
     return b.addExecutable(.{ .name = if (measure) "coacd-quickhull-arena-bench" else "check_quickhull_arena", .root_module = module });
 }
@@ -256,6 +247,7 @@ fn libraryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
     module.addIncludePath(b.path("3rd/cdt/CDT/include"));
     configureCore(module);
     module.addCSourceFiles(.{ .files = core_sources, .flags = &.{"-std=c++20"} });
+    module.addCSourceFiles(.{ .files = &.{"src/deps_quickhull_arena.c"}, .flags = &.{ "-std=c99", "-pedantic-errors", "-fvisibility=hidden" } });
     module.addCSourceFiles(.{ .files = public_sources, .flags = &.{ "-std=c++20", b.fmt("-D{s}", .{linkage_macro}) } });
     return module;
 }

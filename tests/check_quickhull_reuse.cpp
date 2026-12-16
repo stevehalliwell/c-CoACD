@@ -61,4 +61,28 @@ int main()
             return 1;
         }
     }
+
+    // Packed input and conflict links alone exceed the retained 1 MiB slab.
+    // Compare a transient large call with the same tetrahedron in small calls.
+    // Include a duplicate so both sizes take the general simplex path.
+    const std::vector<std::array<double, 3>> tetra{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0}};
+    source = tetra;
+    source.resize(70000, tetra.front());
+    auto run = [](const auto &input, deps_quickhull_workspace *worker, auto &xyz, auto &indices) {
+        xyz.clear();
+        indices.clear();
+        auto point_rows = output(xyz);
+        auto face_rows = output(indices);
+        return deps_quickhull(borrow(input), worker, &point_rows, &face_rows);
+    };
+    std::vector<std::array<double, 3>> expected_points;
+    std::vector<std::array<int, 3>> expected_triangles;
+    if (run(tetra, nullptr, expected_points, expected_triangles) != DEPS_OK ||
+        expected_points.size() != 4 || expected_triangles.size() != 4 ||
+        run(source, handle, points, triangles) != DEPS_OK || points != expected_points || triangles != expected_triangles ||
+        run(tetra, handle, points, triangles) != DEPS_OK || points != expected_points || triangles != expected_triangles)
+    {
+        std::fputs("QuickHull scratch retry or reuse failed\n", stderr);
+        return 1;
+    }
 }

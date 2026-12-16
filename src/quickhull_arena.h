@@ -7,10 +7,10 @@
 extern "C" {
 #endif
 
-/* Isolated prototype. Use aligned raw scratch storage (such as a malloc span).
-   Input, scratch, and packed output do not alias. No growth callbacks. Empty
-   input needs no scratch. On success scratch_used
-   gives the minimum span for this input with this layout. On failure nothing
+/* Use aligned raw scratch storage (such as a malloc span). Input, scratch,
+   and packed output do not alias. No growth callbacks. Empty input needs no
+   scratch. On success scratch_used gives the minimum span for this input
+   with this layout. On failure nothing
    is published except the status; scratch is disposable. */
 size_t quickhull_arena_alignment(void);
 deps_status quickhull_arena(deps_rows input, void *scratch, size_t bytes,

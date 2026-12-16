@@ -1,13 +1,31 @@
+// Own and grow trial-hull storage outside the fixed-capacity C kernel.
 #include "deps_buffers.h"
-#include "quickhull/QuickHull.hpp"
+#include "quickhull_arena.h"
 
-struct deps_quickhull_workspace
-{
-    quickhull::QuickHull<float> hull;
-    std::vector<quickhull::Vector3<float>> points;
-    std::vector<std::size_t> remap, face_stack;
-    std::vector<bool> face_seen;
+#include <cstdint>
+#include <memory>
+
+struct deps_quickhull_workspace {
+    std::unique_ptr<unsigned char[]> retained;
 };
+
+namespace {
+constexpr size_t retained_bytes = 1u << 20;
+
+// Grow actual output storage once using the measured hull counts. Never
+// reserve input-sized output or write into memory beyond the vector size.
+template<class T> void reserve_rows(deps_output &output, size_t count)
+{
+    constexpr size_t limit = PTRDIFF_MAX / (3 * sizeof(T));
+    if (output.size > limit || count > limit - output.size) throw std::bad_alloc{};
+    const size_t required = output.size + count;
+    if (required <= output.capacity) return;
+    auto *rows = output.grow ? output.grow(output.context, required) : nullptr;
+    if (!rows) throw std::bad_alloc{};
+    output.data = rows;
+    output.capacity = required;
+}
+} // namespace
 
 extern "C" deps_status deps_quickhull_workspace_create(deps_quickhull_workspace **out)
 {
@@ -23,40 +41,33 @@ extern "C" void deps_quickhull_workspace_destroy(deps_quickhull_workspace *works
 }
 
 extern "C" deps_status deps_quickhull(deps_rows xyz, deps_quickhull_workspace *workspace,
-                                       deps_output *points, deps_output *triangles)
+                                     deps_output *points, deps_output *triangles)
 {
-    using namespace coacd::deps_detail;
-    return status([&] {
-        if (!workspace)
-        {
-            deps_quickhull_workspace local;
-            return deps_quickhull(xyz, &local, points, triangles);
+    if (!xyz.count) return DEPS_OK;
+    if (!points || !triangles || points == triangles || points->size > points->capacity ||
+        triangles->size > triangles->capacity) return DEPS_ERROR;
+    return coacd::deps_detail::status([&] {
+        deps_quickhull_workspace local;
+        auto &retained = workspace ? workspace->retained : local.retained;
+        if (!retained) retained.reset(new unsigned char[retained_bytes]);
+        void *scratch = retained.get();
+        size_t bytes = retained_bytes;
+        std::unique_ptr<unsigned char[]> temporary;
+        deps_hull_counts counts;
+        auto result = quickhull_arena_prepare(xyz, scratch, bytes, &counts, nullptr);
+        // Only scratch exhaustion retries. A geometric decline goes to the
+        // caller, which retains the existing ordered-hull fallback.
+        while (result == DEPS_OUT_OF_MEMORY) {
+            if (bytes > size_t(PTRDIFF_MAX) / 2) return DEPS_OUT_OF_MEMORY;
+            bytes *= 2;
+            temporary.reset();
+            temporary.reset(new unsigned char[bytes]);
+            scratch = temporary.get();
+            result = quickhull_arena_prepare(xyz, scratch, bytes, &counts, nullptr);
         }
-        auto &scratch = *workspace;
-        scratch.points.clear();
-        scratch.points.reserve(xyz.count);
-        for (size_t i = 0; i < xyz.count; ++i)
-        {
-            const double *p = row<double>(xyz, i);
-            scratch.points.emplace_back(p[0], p[1], p[2]);
-        }
-
-        const size_t first = points->size;
-        scratch.remap.assign(xyz.count, 0);
-        const bool ok = scratch.hull.emitHullFaces(scratch.points, scratch.face_seen, scratch.face_stack, [&](auto face) {
-            for (auto &index : face)
-            {
-                auto &mapped = scratch.remap[index];
-                if (!mapped)
-                {
-                    const auto &p = scratch.points[index];
-                    append(*points, std::array<double, 3>{p.x, p.y, p.z});
-                    mapped = points->size - first;
-                }
-                index = mapped - 1;
-            }
-            append(*triangles, std::array{int(face[1]), int(face[2]), int(face[0])});
-        });
-        return ok ? DEPS_OK : DEPS_NO_RESULT;
+        if (result != DEPS_OK) return result;
+        reserve_rows<double>(*points, counts.points);
+        reserve_rows<int>(*triangles, counts.triangles);
+        return quickhull_arena_emit(scratch, points, triangles);
     });
 }

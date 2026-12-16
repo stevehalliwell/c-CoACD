@@ -11,7 +11,8 @@
 
 - Reduced work and allocation traffic in clipping, hull search, scoring, and merge. Default build remains serial.
 - Replaced vendored nearest-neighbor code with an allocation-free linear pair gate and a scratch-backed ordered 3D KD tree for face scoring.
-- Replace vendored Bullet with the fixed-scratch local hull port. Emit directly into final output buffers. QuickHull still handles trial hulls.
+- Replace vendored Bullet with the fixed-scratch local hull port. Emit directly into final output buffers.
+- Use the fixed-arena C99 QuickHull port for trial hulls. Preserve float predicates and ordered output. Keep the vendor implementation as a test oracle only.
 - Replaced the general Sobol sampler with the two-dimensional solver path.
 
 ### Fixed

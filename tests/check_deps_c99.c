@@ -75,7 +75,10 @@ int main(void)
         CHECK(deps_local_hull_emit(scratch.bytes, used, &points, &faces) == DEPS_ERROR);
         CHECK(points.size == 4 && faces.size == 4 && valid_triangles((const int (*)[3])triangles, 4, 0, 3));
         points.size = faces.size = 0;
-        CHECK(deps_quickhull(cloud, workspace, &no_space, &no_space) == DEPS_OUT_OF_MEMORY);
+        vertices[0][0] = -77;
+        CHECK(deps_quickhull(cloud, workspace, &points, &no_space) == DEPS_OUT_OF_MEMORY);
+        CHECK(points.size == 0 && no_space.size == 0 && vertices[0][0] == -77);
+        CHECK(deps_quickhull(cloud, workspace, &no_space, &no_space) == DEPS_ERROR);
         CHECK(deps_quickhull(cloud, workspace, &points, &faces) == DEPS_OK);
         CHECK(points.size == 4 && faces.size == 4 && valid_triangles((const int (*)[3])triangles, 4, 0, 3));
         CHECK(deps_quickhull(empty, workspace, &no_space, &no_space) == DEPS_OK);
