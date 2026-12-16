@@ -4,9 +4,6 @@
 #ifdef COACD_CAPTURE_CDT_CAPS
 #include "bench/probes/cdt_cap_capture.h"
 #endif
-#ifdef COACD_EXPERIMENTAL_HULLS
-#include "hull_experiment.h"
-#endif
 #include <cstdint>
 #include <unordered_map>
 
@@ -333,9 +330,6 @@ namespace coacd
 
     bool Clip(const Model &mesh, Model &pos, Model &neg, Plane &plane, ClipScratch &scratch)
     {
-#ifdef COACD_EXPERIMENTAL_HULLS
-        if (hull_experiment::selection.count) ++hull_experiment::selection.clip_calls;
-#endif
         if (!scratch.buffer)
             scratch.buffer = std::make_unique_for_overwrite<std::byte[]>(ClipScratch::Capacity);
         ClipArena arena(scratch.buffer.get(), ClipScratch::Capacity);

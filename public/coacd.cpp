@@ -1,8 +1,5 @@
 #include "../src/decompose.h"
 #include "../src/logger.h"
-#if WITH_3RD_PARTY_LIBS
-#include "../src/preprocess.h"
-#endif
 #include "../src/process.h"
 #include <algorithm>
 
@@ -15,34 +12,20 @@ void RecoverParts(vector<Model> &meshes, vector<double> bbox,
   }
 }
 
-static void PreprocessModel(Model &m, Params &params) {
-#if WITH_3RD_PARTY_LIBS
-  if (params.preprocess_mode == std::string("auto")) {
-    bool is_manifold = IsManifold(m);
-    logger::info("Mesh Manifoldness: {}", is_manifold);
-    if (!is_manifold)
-      ManifoldPreprocess(params, m);
-  } else if (params.preprocess_mode == std::string("on")) {
-    ManifoldPreprocess(params, m);
-  }
-#else
+static void ValidateManifold(Model &m) {
   bool is_manifold = IsManifold(m);
   if (!is_manifold)
     throw std::runtime_error("The mesh is not a 2-manifold!");
-#endif
 }
 
-PreparedMesh PrepareMesh(Mesh const &input, std::string preprocess, int prep_resolution) {
+PreparedMesh PrepareMesh(Mesh const &input, std::string, int prep_resolution) {
   if (prep_resolution < 5 || prep_resolution > 1000) {
     throw std::invalid_argument("Preprocess resolution outside 5..1000.");
   }
-  Params params;
-  params.preprocess_mode = preprocess;
-  params.prep_resolution = prep_resolution;
   Model m;
   m.Load(input.vertices, input.indices);
   auto bounds = m.Normalize();
-  PreprocessModel(m, params);
+  ValidateManifold(m);
   PreparedMesh prepared;
   std::copy(bounds.begin(), bounds.end(), prepared.asset_bounds.begin());
   std::copy(m.bbox, m.bbox + 6, prepared.search_bounds.begin());
@@ -146,7 +129,7 @@ void DecomposeModels(const Mesh &input, Params &params, const PreparedMesh *prep
   array<array<double, 3>, 3> rot{
       {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}}};
 
-  if (!prepared) PreprocessModel(m, params);
+  if (!prepared) ValidateManifold(m);
 
   if (params.pca) {
     rot = m.PCA();
@@ -167,25 +150,7 @@ void RunDecomposition(const Mesh &input, Params &params, const PreparedMesh *pre
 }
 
 void set_log_level(std::string_view level) {
-#ifndef DISABLE_SPDLOG
-  if (level == "off") {
-    logger::get()->set_level(spdlog::level::off);
-  } else if (level == "debug") {
-    logger::get()->set_level(spdlog::level::debug);
-  } else if (level == "info") {
-    logger::get()->set_level(spdlog::level::info);
-  } else if (level == "warn" || level == "warning") {
-    logger::get()->set_level(spdlog::level::warn);
-  } else if (level == "error" || level == "err") {
-    logger::get()->set_level(spdlog::level::err);
-  } else if (level == "critical") {
-    logger::get()->set_level(spdlog::level::critical);
-  } else {
-    throw std::runtime_error("invalid log level " + std::string(level));
-  }
-#else
   logger::quiet.store(level == "off", std::memory_order_relaxed);
-#endif
 }
 
 } // namespace coacd

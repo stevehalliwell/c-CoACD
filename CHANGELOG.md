@@ -14,6 +14,7 @@
 - Replace vendored Bullet with the fixed-scratch local hull port. Emit directly into final output buffers.
 - Use the fixed-arena C99 QuickHull port for trial hulls. Preserve float predicates and ordered output. Keep the vendor implementation as a test oracle only.
 - Use the local C99 cap triangulator in static and shared builds. Remove the CDT submodule and duplicate benchmark solver.
+- Remove Box3D, Qhull, and convhull_3d benchmark backends, and dormant OpenVDB and spdlog integrations. Default validation and logging behavior are unchanged.
 - Replaced the general Sobol sampler with the two-dimensional solver path.
 
 ### Fixed

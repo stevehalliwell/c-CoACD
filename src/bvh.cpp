@@ -1,16 +1,30 @@
 #include "bvh.h"
-#include "logger.h"
+#include "intersection.h"
 
 namespace coacd
 {
-    BVH::BVH(const Model &input) : model(input)
+    namespace
+    {
+        struct IntersectVector3
+        {
+            float x;
+            float y;
+            float z;
+
+            float &operator[](size_t i) noexcept { return *(&x + i); }
+            const float &operator[](size_t i) const noexcept { return *(&x + i); }
+        };
+    }
+
+    BVH::BVH(std::span<const vec3d> vertices, std::span<const vec3i> faces)
+        : points(vertices), triangles(faces.begin(), faces.end())
     {
         BuildBVH();
     }
 
     void BVH::BuildBVH()
     {
-        const int N = model.triangles.size();
+        const int N = triangles.size();
         bvhNode.resize(N * 2 - 1);
         rootNodeIdx = 0;
         nodesUsed = 1;
@@ -19,9 +33,9 @@ namespace coacd
         centroids.resize(N);
         for (int i = 0; i < N; i++)
         {
-            const vec3i tri = model.triangles[i];
+            const vec3i tri = triangles[i];
             for (int j = 0; j < 3; j++)
-                centroids[i][j] = (model.points[tri[0]][j] + model.points[tri[1]][j] + model.points[tri[2]][j]) / 3.0f;
+                centroids[i][j] = (points[tri[0]][j] + points[tri[1]][j] + points[tri[2]][j]) / 3.0f;
         }
         // assign all triangles to root node
         BVHNode &root = bvhNode[rootNodeIdx];
@@ -39,13 +53,13 @@ namespace coacd
         node.aabbMax[0] = node.aabbMax[1] = node.aabbMax[2] = -1e10;
         for (int first = node.firstTri, i = 0; i < node.numTri; i++)
         {
-            const vec3i tri = model.triangles[first + i];
+            const vec3i tri = triangles[first + i];
             for (int j = 0; j < 3; j++)
             {
                 for (int k = 0; k < 3; k++)
                 {
-                    node.aabbMin[j] = min(node.aabbMin[j], model.points[tri[k]][j]);
-                    node.aabbMax[j] = max(node.aabbMax[j], model.points[tri[k]][j]);
+                    node.aabbMin[j] = min(node.aabbMin[j], points[tri[k]][j]);
+                    node.aabbMax[j] = max(node.aabbMax[j], points[tri[k]][j]);
                 }
             }
         }
@@ -100,7 +114,7 @@ namespace coacd
                     i++;
                 else
                 {
-                    std::swap(model.triangles[i], model.triangles[j]);
+                    std::swap(triangles[i], triangles[j]);
                     std::swap(centroids[i], centroids[j--]);
                 }
             }
@@ -157,8 +171,8 @@ namespace coacd
         for (int j = 0; j < 3; j++)
             for (int i = 0; i < 3; i++)
             {
-                tri_aabbMin[i] = min(tri_aabbMin[i], model.points[triangleIdx[j]][i]);
-                tri_aabbMax[i] = max(tri_aabbMax[i], model.points[triangleIdx[j]][i]);
+                tri_aabbMin[i] = min(tri_aabbMin[i], points[triangleIdx[j]][i]);
+                tri_aabbMax[i] = max(tri_aabbMax[i], points[triangleIdx[j]][i]);
             }
         return IntersectNode(triangleIdx, rootNodeIdx, tri_aabbMin, tri_aabbMax);
     }
@@ -174,13 +188,13 @@ namespace coacd
             {
                 IntersectVector3 v0, v1, v2, u0, u1, u2;
                 const vec3i t0 = triangleIdx;
-                const vec3i t1 = model.triangles[node.firstTri + i];
-                const vec3d p0_0 = model.points[t0[0]];
-                const vec3d p0_1 = model.points[t0[1]];
-                const vec3d p0_2 = model.points[t0[2]];
-                const vec3d p1_0 = model.points[t1[0]];
-                const vec3d p1_1 = model.points[t1[1]];
-                const vec3d p1_2 = model.points[t1[2]];
+                const vec3i t1 = triangles[node.firstTri + i];
+                const vec3d p0_0 = points[t0[0]];
+                const vec3d p0_1 = points[t0[1]];
+                const vec3d p0_2 = points[t0[2]];
+                const vec3d p1_0 = points[t1[0]];
+                const vec3d p1_1 = points[t1[1]];
+                const vec3d p1_2 = points[t1[2]];
 
                 v0 = {float(p0_0[0]), float(p0_0[1]), float(p0_0[2])};
                 v1 = {float(p0_1[0]), float(p0_1[1]), float(p0_1[2])};

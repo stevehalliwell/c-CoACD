@@ -189,43 +189,11 @@ Both use the normal benchmark target at their respective revisions. The current 
 
 The Windows runner checks manifest OBJ hashes, exact ordered hull output and collision probes, then summarizes fresh-process ABBA/BAAB blocks. Add optional `hullSha256` to pin output to an earlier run. Cold solve wall time is separate from whole-process CPU, peak working set, and peak private commit. For allocation diagnostics, build **both** executables separately with `-Dcount-cold-new=true` and pass `--allocation-diagnostic` to the runner. Ordinary C++ requests and cumulative payload are not peaks. Do not time diagnostic runs.
 
-## Experimental hull builders
+## Export hulls for comparison
 
-```bash
-zig build test-hull-backends -Dexperimental-hulls=true
-zig build test -Dexperimental-hulls=true --release=fast
-```
+Add `--hull-obj-dir NEW_DIR` to a `--cold-only` run. Export runs after timing. Each hull has one `o hull_N` object with full-precision XYZ in input space. Valid geometry that fails the fit gate still exports with the failing grade and exit code. Existing directories are never overwritten.
 
-The flag fetches pinned upstream archives and links three adapters into the static library only. Default hull selection is unchanged by this flag. No installed header, shared library, or public API switch changes. The strict C99 test calls each adapter directly through [`src/deps.h`](../src/deps.h).
-
-- **Box3D** `acf1467` (MIT): float hulls, collision thickness and topology caps. A successful budget-limited hull need not contain all input points. Builds the hull-related sources, not the simulation world.
-- **`libqhull_r`** `v8.0.2` ([Qhull license](https://github.com/qhull/qhull/blob/v8.0.2/COPYING.txt)): double hulls, `Qt` triangulation, no `QJ` perturbation. Adapter declines zero-area facets. Qhull may print input diagnostics to stderr.
-- **`convhull_3d`** `c41bf92` (MIT with BSD-2-Clause-derived code): selects a full-dimensional seed, then uses the upstream perturbation and emits original double vertices. Adapter declines collapsed triangles. Upstream does not safely report every allocation failure; keep this path experimental.
-
-Box3D and `convhull_3d` do not guarantee recoverable vendor allocation failures. `DEPS_OUT_OF_MEMORY` covers failed caller output growth and caught adapter allocation failures. Keep upstream license notices when distributing experimental builds. See [source comparison](research/hull-backends/first-blush/answer-analyst.md) for details and limits.
-
-```bash
-zig build bench -Dexperimental-hulls=true --release=fast -- \
-  --cold-only --repeat 1 --trial-hull qhull --final-hull baseline --hull-smoke
-python scripts/probe-hull-matrix.py BENCH_EXE NEW_OUTPUT_DIR
-```
-
-Opt-in benchmark selectors take `baseline`, `box3d`, `qhull`, or `convhull`. `baseline` means QuickHull with local hull fallback in the trial slot, and the local hull in the final slot. The historical matrix used Bullet. A candidate can decline; discard its partial rows and use the original slot. `--hull-smoke` checks closed outward output and emits diagnostic TSV: `hull-smoke` reports attempts and declines; `hull-search` reports `Clip` calls, cut searches, and applied splits; `hull-work` reports calls, input points, and wall nanoseconds by adapter path. Adapter time includes packing and output extraction. Omit `--hull-smoke` for clean timings. The runner writes per-pair TSVs, logs, and JSON for all 16 pairs on the three built-in controls. See the [matrix report](../reports/hull-replacement-matrix.html).
-
-### Export comparison hulls
-
-With the experimental benchmark, add `--hull-obj-dir NEW_DIR` to a `--cold-only` run. Output uses one `o hull_N` object per hull with full-precision XYZ in input space. Export runs after timing. Valid geometry that fails the fit gate still exports and retains its failing grade and exit code. Existing directories are never overwritten.
-
-For a contact sheet, run the same fixtures with `--trial-hull baseline` and `--final-hull baseline`, `box3d`, or `qhull`. Put OBJ directories `baseline/`, `box3d/`, `qhull/` and same-named TSV reports in one export root. Pass that root to Blender 4.5+:
-
-```bash
-blender -b --factory-startup --python-exit-code 1 \
-  --python scripts/render-hull-comparison.py -- EXPORT_ROOT
-```
-
-To compare trial backends, fix `--final-hull` to `baseline` (Bullet) or `qhull`. Run `--trial-hull baseline`, `qhull`, and `convhull`; use those names for OBJ directories and TSVs. Add `--fixed-final bullet` or `--fixed-final qhull` after `EXPORT_ROOT` to label the grid.
-
-Renderer verifies each OBJ against the report's ordered output hash. It saves `comparison.blend`, `comparison.png`, and `verified.json`. Rows use one shared frame per fixture; colors distinguish hulls within a result, not correspondence across variants.
+Box3D, Qhull and convhull_3d experiments are historical. See [matrix report](../reports/hull-replacement-matrix.html) and the benchmark guide at `1bae81a` (`git show 1bae81a:bench/README.md`) for the old flags, scripts, and renderer.
 
 ## Cold line coverage
 

@@ -6,9 +6,6 @@
 #include <string>
 #include <time.h>
 
-#if WITH_3RD_PARTY_LIBS
-  #include "src/preprocess.h"
-#endif
 #include "src/process.h"
 #include "src/logger.h"
 
@@ -111,12 +108,8 @@ int main(int argc, char *argv[])
       }
       if (strcmp(argv[i], "--dualmc-threshold") == 0)
       {
-#if WITH_3RD_PARTY_LIBS
-        sscanf(argv[i + 1], "%le", &params.dmc_thres);
-#else
         logger::critical("This build does not support DualMC mesh repair.");
         return 1;
-#endif
       }
       if (strcmp(argv[i], "-rm") == 0 || strcmp(argv[i], "--real-metric") == 0)
       {
@@ -165,13 +158,11 @@ int main(int argc, char *argv[])
     params.threshold = min(params.threshold, 1.0);
   }
 
-  #if !WITH_3RD_PARTY_LIBS
-    if (params.preprocess_mode == "on")
-    {
-      logger::critical("This build does not support mesh preprocessing.");
-      return 1;
-    }
-  #endif
+  if (params.preprocess_mode == "on")
+  {
+    logger::critical("This build does not support mesh preprocessing.");
+    return 1;
+  }
 
   Model m;
   array<array<double, 3>, 3> rot;
@@ -197,26 +188,13 @@ int main(int argc, char *argv[])
   }
   // m.SaveOBJ("normalized.obj");
 
-  #if WITH_3RD_PARTY_LIBS
-    if (params.preprocess_mode == "auto")
-    {
-      bool is_manifold = IsManifold(m);
-      logger::info("Mesh Manifoldness: {}", is_manifold);
-      if (!is_manifold)
-        ManifoldPreprocess(params, m);
-    }
-    else if (params.preprocess_mode == "on")
-      ManifoldPreprocess(params, m);
-  #else
-    bool is_manifold = IsManifold(m);
-    logger::info("Mesh Manifoldness: {}", is_manifold);
-    if (!is_manifold)
-    {
-      logger::critical("The mesh is not a 2-manifold. Repair it before running CoACD.");
-      return 1;
-    }
-
-  #endif
+  bool is_manifold = IsManifold(m);
+  logger::info("Mesh Manifoldness: {}", is_manifold);
+  if (!is_manifold)
+  {
+    logger::critical("The mesh is not a 2-manifold. Repair it before running CoACD.");
+    return 1;
+  }
 
   m.SaveOBJ(params.remesh_output_name);
 

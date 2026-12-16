@@ -48,8 +48,7 @@ def main():
         if not block or not (paths := re.findall(r'"([^"]+\.(?:c|cpp))"', block[0])):
             raise ValueError(f'cannot read {key} in build.zig')
         sources.extend(paths)
-    flags = ['-O1', '-DNDEBUG', '-DWITH_3RD_PARTY_LIBS=0', '-DDISABLE_SPDLOG=1',
-             '-DCOACD_STATIC=1', '-I' + str(ROOT / 'public'), '-I' + str(ROOT / 'src')]
+    flags = ['-O1', '-DNDEBUG', '-DCOACD_STATIC=1', '-I' + str(ROOT / 'public'), '-I' + str(ROOT / 'src')]
 
     def compile_one(source):
         driver = ['gcc', '-std=c99'] if source.endswith('.c') else ['g++', '-std=c++20']

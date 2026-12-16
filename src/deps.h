@@ -108,15 +108,6 @@ deps_status deps_local_hull_emit(void *scratch, size_t scratch_bytes,
 deps_status deps_quickhull(deps_rows xyz, deps_quickhull_workspace *workspace,
                           deps_output *points, deps_output *triangles);
 
-/* Experimental; link the static library with -Dexperimental-hulls=true.
-   Box3D uses float XYZ and collision-specific thickness/topology limits.
-   Qhull uses double XYZ and triangulates without perturbing input.
-   convhull_3d triangulates perturbed doubles, but emits original coordinates.
-   These builders do not promise baseline order or enclosure of every point. */
-deps_status deps_box3d_hull(deps_rows xyz, deps_output *points, deps_output *triangles);
-deps_status deps_qhull_hull(deps_rows xyz, deps_output *points, deps_output *triangles);
-deps_status deps_convhull_hull(deps_rows xyz, deps_output *points, deps_output *triangles);
-
 /* Borrow all inputs until return. No dataset or arena storage escapes.
    Null workspace uses call-local scratch. Empty source returns DBL_MAX;
    empty target with a nonempty source returns sqrt(DBL_MAX). The sampled

@@ -19,7 +19,7 @@ zig build test --release=fast
 
 On Windows x64, link `zig-out/lib/_coacd.lib` and place `zig-out/bin/lib_coacd.dll` beside the executable. `zig-out/lib/coacd.lib` is the static archive. Headers install to `zig-out/include/CoACD`.
 
-The build runs single-threaded and requires manifold meshes; it does not include OpenVDB preprocessing. The Zig Windows DLL works with MSVC C callers through `coacd_c.h`. It is not a drop-in replacement for Workbench’s MSVC C++ DLL.
+The build runs single-threaded and requires manifold meshes. Repair non-manifold input before passing it to CoACD. The Zig Windows DLL works with MSVC C callers through `coacd_c.h`. It is not a drop-in replacement for Workbench’s MSVC C++ DLL.
 
 ## Performance benchmark
 

@@ -58,8 +58,8 @@ void nearest(const coacd::BVH &tree, int id, Point p, double &best) {
     if (box_distance2(p, node) >= best) return;
     if (node.numTri > 0) {
         for (int i = node.firstTri; i < node.firstTri + node.numTri; ++i) {
-            const auto t = tree.model.triangles[i];
-            const auto &v = tree.model.points;
+            const auto t = tree.triangles[i];
+            const auto v = tree.points;
             best = std::min(best, face_distance2(p, {v[t[0]], v[t[1]], v[t[2]]}));
         }
         return;
@@ -156,7 +156,6 @@ coacd::Mesh box(Point lo, Point hi) {
 }
 }
 
-#ifdef COACD_EXPERIMENTAL_HULLS
 bool closed_outward_hulls(const Parts &parts) {
     if (parts.empty()) return false;
     for (const auto &h : parts) {
@@ -184,7 +183,6 @@ bool closed_outward_hulls(const Parts &parts) {
     }
     return true;
 }
-#endif
 
 Fit measure_fit(const coacd::Mesh &mesh, const Parts &parts) {
     Point lo = mesh.vertices.at(0), hi = lo;
@@ -198,10 +196,10 @@ Fit measure_fit(const coacd::Mesh &mesh, const Parts &parts) {
     const double scale = std::sqrt(dot(d,d));
     if (!(scale > 0) || !std::isfinite(scale)) throw std::runtime_error("invalid source bounds");
     const auto normalize = [&](Point p) { return mul(sub(p,lo),1/scale); };
-    coacd::Model source;
-    for (auto p : mesh.vertices) source.points.push_back(normalize(p));
-    source.triangles = mesh.indices;
-    const coacd::BVH tree(source);
+    std::vector<Point> source;
+    source.reserve(mesh.vertices.size());
+    for (auto p : mesh.vertices) source.push_back(normalize(p));
+    const coacd::BVH tree(source, mesh.indices);
     auto normalized = parts;
     for (auto &h : normalized) for (auto &p : h.vertices) p = normalize(p);
     const auto solids = solid_union(normalized);

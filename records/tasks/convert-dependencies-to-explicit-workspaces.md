@@ -40,7 +40,18 @@ deps_status build(deps_rows input, workspace *scratch,
 - Keep SI ingress separate from the first dependency conversion. CoACD already normalizes internally and recovers geometry after the solve. Apply source-unit conversion before normalization and leave the existing meter path unchanged. Settle the API/CLI scale contract before that slice.
 - Production inventory: QuickHull owns per-worker face, edge, queue, and point buffers; Bullet owns per-call aligned pools and arrays; nanoflann owns clouds and a PMR arena with system-heap overflow; CDT builds call-local triangulation and container state; Sobol already uses pure helpers and an immutable table. Assess opt-in adapters after production slices. Do not fork vendor internals for them without a separate scope decision.
 
-## Open questions
+## Continuation after CDT adoption
 
-- First code change: [nanoflann](convert-nanoflann-to-explicit-workspace.md), smallest production dependency needing conversion. Sobol was inspected and needs no rewrite. Select subsequent dependencies after the pilot.
+KD, ordered hull, QuickHull, and CDT now use local implementations in production. The earlier dependency inventory above is historical. Resume at the first unfinished implementation in this order; task records own scope and validation:
+
+1. [Remove unused geometry and logging backends](remove-unused-geometry-and-logging-backends.md).
+2. [Simplify mesh validation](simplify-mesh-validation.md).
+3. [Convert clipping](convert-clipping-to-explicit-scratch.md).
+4. [Port ordered hull](port-ordered-hull-to-c99.md).
+5. [Port KD scoring](port-kd-scoring-to-c99.md).
+6. [Convert MCTS](convert-mcts-to-explicit-scratch.md).
+
+Keep each checkpoint reviewable. Preserve the installed C and C++ APIs, serial default, exact ordered results and RNG. Keep SI separate.
+
+## Open questions
 - For the SI slice, define how API and CLI callers declare source units or scale. Document which parameters are physical lengths and which are dimensionless.

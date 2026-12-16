@@ -3,22 +3,5 @@
     .fingerprint = 0x36ef21e7a5ac3a30,
     .version = "0.0.0",
     .minimum_zig_version = "0.17.0",
-    .dependencies = .{
-        .box3d = .{
-            .url = "https://codeload.github.com/erincatto/box3d/tar.gz/acf14675405ef8071bdbfbf054b4d7ebb5a5bd1a",
-            .hash = "N-V-__8AAMyu1wASXt_fCyOsmKdOqki7ryApI_m6PrqO77zC",
-            .lazy = true,
-        },
-        .qhull = .{
-            .url = "https://codeload.github.com/qhull/qhull/tar.gz/refs/tags/v8.0.2",
-            .hash = "N-V-__8AAFZ4YwBzceSON7J1fm9YMlgy4jeW20UdYzSOSo3s",
-            .lazy = true,
-        },
-        .convhull_3d = .{
-            .url = "https://codeload.github.com/leomccormack/convhull_3d/tar.gz/c41bf921a74cdd3e8dba61700d95c316840c44e5",
-            .hash = "N-V-__8AAK3zsAEEVdxfihAl6GWHwIUVWCujNmsxHhwKfBRl",
-            .lazy = true,
-        },
-    },
     .paths = .{ "build.zig", "build.zig.zon", "src", "public", "main.cpp", "3rd/c-tool-starter", "bench", "tests", "LICENSE" },
 }

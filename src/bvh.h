@@ -1,38 +1,9 @@
 #pragma once
-#include <algorithm>
-#include <assert.h>
-#include <fstream>
-#include <iomanip>
-#include <iostream>
-#include <sstream>
-#include <stdio.h>
-#include <string.h>
-#include <string>
-#include <vector>
-#include <cstdlib>
-#include <time.h>
-#include <assert.h>
-#include <algorithm>
-#include <set>
-#include <map>
-#include <unordered_map>
-
 #include "shape.h"
-#include "model_obj.h"
-#include "intersection.h"
+#include <span>
 
 namespace coacd
 {
-
-    struct IntersectVector3
-    {
-        float x;
-        float y;
-        float z;
-
-        float &operator[](size_t i) noexcept { return *(&x + i); }
-        const float &operator[](size_t i) const noexcept { return *(&x + i); }
-    };
 
     class BVHNode
     {
@@ -45,12 +16,14 @@ namespace coacd
     class BVH
     {
     public:
-        Model model;
+        std::span<const vec3d> points;
+        vector<vec3i> triangles;
         vector<BVHNode> bvhNode;
         vector<vec3d> centroids;
         int rootNodeIdx, nodesUsed;
 
-        explicit BVH(const Model &input);
+        // Points outlive the tree. Copy triangle rows before partitioning them.
+        BVH(std::span<const vec3d> vertices, std::span<const vec3i> faces);
         void BuildBVH();
         void UpdateNodeBounds(int nodeIdx);
         void Subdivide(int nodeIdx);

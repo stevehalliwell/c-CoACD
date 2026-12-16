@@ -3,9 +3,6 @@
 #include "config.h"
 #include "bvh.h"
 #include "../public/coacd.h"
-#ifdef COACD_EXPERIMENTAL_HULLS
-#include "hull_experiment.h"
-#endif
 
 #include <algorithm>
 #include <chrono>
@@ -75,7 +72,7 @@ namespace coacd
         logger::info("[1/3] Edge check finish");
 
         // Check self-intersection
-        BVH bvhTree(input);
+        BVH bvhTree(input.points, input.triangles);
         for (int i = 0; i < (int)input.triangles.size(); i++)
         {
             bool is_intersect = bvhTree.IntersectBVH(input.triangles[i]);
@@ -583,9 +580,6 @@ namespace coacd
                             ComputeHCost(pmesh, pCH, workspace.scoring, params.rv_k, params.resolution);
                             known_score = false;
                         }
-#ifdef COACD_EXPERIMENTAL_HULLS
-                        if (hull_experiment::selection.count) ++hull_experiment::selection.searches;
-#endif
                         split = FindMctsCut(pmesh, params, bestplane, scratch, workspace.mcts);
                         if (cut && cut->state == CachedCut::Scored)
                         {
@@ -613,9 +607,6 @@ namespace coacd
                     logger::error("Wrong clip proposal!");
                     throw runtime_error("Wrong clip proposal!");
                 }
-#ifdef COACD_EXPERIMENTAL_HULLS
-                if (hull_experiment::selection.count) ++hull_experiment::selection.applied_splits;
-#endif
             };
 
 #if defined(_OPENMP)

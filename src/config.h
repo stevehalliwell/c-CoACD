@@ -35,7 +35,6 @@ namespace coacd
     bool pca;
     bool merge;
     int max_convex_hull;
-    double dmc_thres;
     string apx_mode;
     bool decimate;
     int max_ch_vertex;
@@ -62,7 +61,6 @@ namespace coacd
       prep_resolution = 50;
       pca = false;
       merge = true;
-      dmc_thres = 0.55;
       apx_mode = "ch";
       decimate = false;
       max_ch_vertex = 256;

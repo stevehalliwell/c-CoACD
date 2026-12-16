@@ -28,10 +28,8 @@ constexpr double float_limit = std::numeric_limits<float>::max();
 const char *validate_preprocess(int32_t preprocess, int32_t resolution) {
     if (preprocess < COACD_C_PREPROCESS_AUTO || preprocess > COACD_C_PREPROCESS_OFF ||
         resolution < 5 || resolution > 1000) return "Invalid preprocessing settings.";
-#if !WITH_3RD_PARTY_LIBS
     if (preprocess == COACD_C_PREPROCESS_ON)
         return "This CoACD build does not support mesh preprocessing.";
-#endif
     return nullptr;
 }
 
