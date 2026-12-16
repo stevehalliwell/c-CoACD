@@ -26,6 +26,7 @@ pub fn build(b: *std.Build) void {
     const cold_allocations = b.option(bool, "count-cold-new", "Count ordinary new requests in cold benchmark solves") orelse false;
     const phase_timing = b.option(bool, "profile-phases", "Print coarse static solver phase timings for diagnostics") orelse false;
     const gate_capture = b.option(bool, "profile-score-gates", "Enable serial gate capture via COACD_SCORE_GATE_CAPTURE") orelse false;
+    const cdt_capture = b.option(bool, "capture-cdt-caps", "Enable serial CDT cap capture via COACD_CDT_CAP_CAPTURE") orelse false;
     const experimental_hulls = b.option(bool, "experimental-hulls", "Build the three experimental hull adapters into the static library and test them") orelse false;
 
     const static = b.addLibrary(.{
@@ -36,6 +37,10 @@ pub fn build(b: *std.Build) void {
     if (gate_capture) {
         static.root_module.addIncludePath(b.path("."));
         static.root_module.addCMacro("COACD_PROFILE_SCORE_GATES", "1");
+    }
+    if (cdt_capture) {
+        static.root_module.addIncludePath(b.path("."));
+        static.root_module.addCMacro("COACD_CAPTURE_CDT_CAPS", "1");
     }
     if (experimental_hulls) {
         if (!addExperimentalHulls(b, static.root_module)) return;
