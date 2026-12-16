@@ -10,9 +10,12 @@
 #include <array>
 #include <cstring>
 #include <limits>
-#include <type_traits>
 
-static_assert(std::is_same_v<CoacdCdtCapArena::TriInd, unsigned>);
+static bool touches_super_triangle(const cdt_triangle_row &triangle)
+{
+    const auto &v = triangle.vertices;
+    return v[0] < CDT_SUPER_VERTICES || v[1] < CDT_SUPER_VERTICES || v[2] < CDT_SUPER_VERTICES;
+}
 
 deps_status cdt_arena_prepare(const deps_xy *xy, size_t point_count,
                              const deps_edge *edges, size_t edge_count,
@@ -47,15 +50,15 @@ deps_status cdt_arena_prepare(const deps_xy *xy, size_t point_count,
         if (hull.capStatus() != DEPS_OK) return hull.capStatus();
     }
     size_t count = 0;
-    for (const auto &triangle : hull.triangles) count += !cdt::touchesSuperTriangle(triangle);
-    *prepared = {hull.triangles.begin(), hull.triangles.size(), count};
+    const auto *rows = static_cast<const cdt_triangle_row *>(hull.triangles.items);
+    for (size_t i = 0; i < hull.triangles.count; ++i) count += !touches_super_triangle(rows[i]);
+    *prepared = {rows, hull.triangles.count, count};
     if (usage) *usage = {work.peak, arena.peak};
     return DEPS_OK;
 }
 
 deps_status cdt_arena_emit(cdt_cap_prepared *prepared, deps_output *triangles)
 {
-    namespace cdt = CoacdCdtCapArena;
     using Row = std::array<int, 3>;
     static_assert(sizeof(Row) == 3 * sizeof(int));
     if (!prepared || !prepared->rows || !triangles || triangles->size > triangles->capacity ||
@@ -63,14 +66,14 @@ deps_status cdt_arena_emit(cdt_cap_prepared *prepared, deps_output *triangles)
     if (prepared->output_rows > triangles->capacity - triangles->size) return DEPS_OUT_OF_MEMORY;
     auto *out = static_cast<unsigned char *>(triangles->data);
     size_t size = triangles->size;
-    const auto *rows = static_cast<const cdt::Triangle *>(prepared->rows);
+    const auto *rows = static_cast<const cdt_triangle_row *>(prepared->rows);
     for (size_t i = 0; i < prepared->triangle_slots; ++i) {
         const auto &triangle = rows[i];
-        if (cdt::touchesSuperTriangle(triangle)) continue;
+        if (touches_super_triangle(triangle)) continue;
         const auto &v = triangle.vertices;
-        const Row row{int(v[0] - cdt::nSuperTriangleVertices) + 1,
-                      int(v[1] - cdt::nSuperTriangleVertices) + 1,
-                      int(v[2] - cdt::nSuperTriangleVertices) + 1};
+        const Row row{int(v[0] - CDT_SUPER_VERTICES) + 1,
+                      int(v[1] - CDT_SUPER_VERTICES) + 1,
+                      int(v[2] - CDT_SUPER_VERTICES) + 1};
         std::memcpy(out + size * sizeof(Row), row.data(), sizeof(Row));
         ++size;
     }

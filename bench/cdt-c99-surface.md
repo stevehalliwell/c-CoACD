@@ -165,3 +165,11 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - Staged headers 656 → 602 lines; add 41 C99 lines. Optimized Windows kernel code 31,672 → 31,314 B; benchmark executable 1,595,904 → 1,595,392 B.
 - Timing vs `598de5e` is inconclusive. Warm paired medians −5.7% to +8.4% (23/36 wins). Cold frame/teapot wall −3.2%/+3.7%, CPU +8.2%/+7.5%, process peaks within 0.6%. Concurrent host work drove both baselines to roughly twice their previous cold wall times. Retest on an idle host before interpreting latency deltas.
 - Local evidence: `build/bench/cdt-arena/c99-initial-rows/`.
+
+## C99 arena row growth
+
+- Replace the staged C++ row container with C99 spans. Preserve initial reserve order, doubling, alignment, live copies, ID limits, and constraint LIFO order. Claim two available triangle slots without the two 24 B placeholder writes. The split writes both before any read. Slow growth initializes the first row before a possible second reserve and retains shortage behavior.
+- Use `cdt_triangle_row` for staged topology and prepared output. Remove generated `CDTUtils.h` and `CDTUtils.hpp`; no vendor utility types remain in candidate rows. Staged headers 602 → 367 lines. Optimized Windows kernel code 31,314 → 29,802 B; benchmark executable 1,595,392 → 1,593,856 B.
+- Eight direct growth, alignment, shortage and reuse cases pass on Windows Debug/ReleaseFast and Linux. All 17,251 captures and 71 synthetics per platform exact, with unchanged arena and flip peaks. Windows ReleaseFast 73/73. Sixteen fresh Windows processes match frozen hulls and probes.
+- Contended host vs `495dac3`: warm paired medians −1.2% to −5.8%, 27/36 wins. Cold frame/teapot wall −1.8%/+3.9%, CPU −2.9%/−0.6%, process peaks within 1.2%. No clean latency claim. Retest this and the initial-row checkpoint without concurrent host work.
+- Local evidence: `build/bench/cdt-arena/c99-row-growth/`.
