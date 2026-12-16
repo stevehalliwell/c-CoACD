@@ -1,13 +1,13 @@
 // Adapted from William C. Lenthe's predicates.h in CDT at
-// ec03b309fd18102ab1da069f2edf3b37be5d1fb3. See cdt_incircle.license.txt.
+// ec03b309fd18102ab1da069f2edf3b37be5d1fb3. See cdt_predicates.license.txt.
 // SPDX-License-Identifier: BSD-3-Clause
-#include "cdt_incircle.h"
+#include "cdt_predicates.h"
 
 #include <stddef.h>
 #include <string.h>
 
 #ifdef COACD_CDT_PREDICATE_TEST
-unsigned long cdt_incircle_stages[4];
+unsigned long cdt_incircle_stages[4], cdt_orient2d_stages[4];
 #endif
 
 static inline double plus_tail(double a, double b, double x)
@@ -31,7 +31,7 @@ static inline double minus_tail(double a, double b, double x)
 }
 
 #if defined(__FMA__) || defined(__FMA4__) || defined(__AVX2__) || (defined(FP_FAST_FMA) && defined(FP_FAST_FMAF))
-#define CDT_INCIRCLE_USE_FMA
+#define CDT_PREDICATE_USE_FMA
 static inline double mult_tail(double a, double b, double p)
 {
     return fma(a, b, -p);
@@ -107,11 +107,60 @@ static size_t expansion_sum(const double *e, size_t n, const double *f, size_t m
     return k;
 }
 
+static inline double expansion_estimate(const double *e, size_t n)
+{
+    double sum = 0;
+    for (size_t i = 0; i != n; ++i) sum += e[i];
+    return sum;
+}
+
+static const double result_bound = (3.0 + 8.0 * CDT_PREDICATE_EPSILON) * CDT_PREDICATE_EPSILON;
+
+double cdt_orient2d_refine(double ax, double ay, double bx, double by, double cx, double cy, double detsum)
+{
+    const double acx = ax - cx, bcx = bx - cx;
+    const double acy = ay - cy, bcy = by - cy;
+    double base[4];
+    const size_t nbase = two_two_diff(acx, bcy, acy, bcx, base);
+    double det = expansion_estimate(base, nbase);
+    const double epsilon = CDT_PREDICATE_EPSILON;
+    const double bound_b = (2.0 + 12.0 * epsilon) * epsilon;
+    if (fabs(det) >= fabs(bound_b * detsum)) {
+        CDT_PREDICATE_EXIT(orient2d, 1);
+        return det;
+    }
+
+    const double acxtail = minus_tail(ax, cx, acx), bcxtail = minus_tail(bx, cx, bcx);
+    const double acytail = minus_tail(ay, cy, acy), bcytail = minus_tail(by, cy, bcy);
+    if (acxtail == 0 && bcxtail == 0 && acytail == 0 && bcytail == 0) {
+        CDT_PREDICATE_EXIT(orient2d, 1);
+        return det;
+    }
+
+    const double bound_c = (9.0 + 64.0 * epsilon) * epsilon * epsilon;
+    const double err = bound_c * detsum + result_bound * fabs(det);
+    det += (acx * bcytail + bcy * acxtail) - (acy * bcxtail + bcx * acytail);
+    if (fabs(det) >= fabs(err)) {
+        CDT_PREDICATE_EXIT(orient2d, 2);
+        return det;
+    }
+
+    double term[4], sum8[8], sum12[12], sum16[16];
+    size_t nterm = two_two_diff(acxtail, bcy, acytail, bcx, term);
+    const size_t n8 = expansion_sum(base, nbase, term, nterm, sum8);
+    nterm = two_two_diff(acx, bcytail, acy, bcxtail, term);
+    const size_t n12 = expansion_sum(sum8, n8, term, nterm, sum12);
+    nterm = two_two_diff(acxtail, bcytail, acytail, bcxtail, term);
+    const size_t n16 = expansion_sum(sum12, n12, term, nterm, sum16);
+    CDT_PREDICATE_EXIT(orient2d, 3);
+    return n16 ? sum16[n16 - 1] : 0.0;
+}
+
 // Scale without changing term order or rounding. Destination holds 2*n.
 static size_t expansion_scale(const double *e, size_t n, double b, double *out)
 {
     if (!n || b == 0) return 0;
-#ifdef CDT_INCIRCLE_USE_FMA
+#ifdef CDT_PREDICATE_USE_FMA
 #define SCALE_TAIL(a, p) mult_tail(a, b, p)
 #else
     const split_double b_split = split_double_at_27(b);
@@ -197,12 +246,11 @@ double cdt_incircle_refine(double ax, double ay, double bx, double by, double cx
     const size_t nuv = expansion_sum(u, na_lift, v, nb_lift, uv);
     const size_t nc_lift = lift(ab, nab, cdx, cdy, 0, u);
     const size_t n = expansion_sum(uv, nuv, u, nc_lift, fin);
-    double det = 0;
-    for (size_t i = 0; i != n; ++i) det += fin[i];
+    double det = expansion_estimate(fin, n);
     const double epsilon = CDT_PREDICATE_EPSILON;
     const double bound_b = (4.0 + 48.0 * epsilon) * epsilon;
     if (fabs(det) >= fabs(bound_b * permanent)) {
-        CDT_INCIRCLE_STAGE(1);
+        CDT_PREDICATE_EXIT(incircle, 1);
         return det;
     }
 
@@ -210,12 +258,11 @@ double cdt_incircle_refine(double ax, double ay, double bx, double by, double cx
     const double bdxtail = minus_tail(bx, dx, bdx), bdytail = minus_tail(by, dy, bdy);
     const double cdxtail = minus_tail(cx, dx, cdx), cdytail = minus_tail(cy, dy, cdy);
     if (adxtail == 0 && bdxtail == 0 && cdxtail == 0 && adytail == 0 && bdytail == 0 && cdytail == 0) {
-        CDT_INCIRCLE_STAGE(1);
+        CDT_PREDICATE_EXIT(incircle, 1);
         return det;
     }
 
     const double bound_c = (44.0 + 576.0 * epsilon) * epsilon * epsilon;
-    const double result_bound = (3.0 + 8.0 * epsilon) * epsilon;
     const double err = bound_c * permanent + result_bound * fabs(det);
     det += ((adx * adx + ady * ady) * ((bdx * cdytail + cdy * bdxtail) - (bdy * cdxtail + cdx * bdytail))
          +  (bdx * cdy - bdy * cdx) * (adx * adxtail + ady * adytail) * 2.0)
@@ -224,9 +271,9 @@ double cdt_incircle_refine(double ax, double ay, double bx, double by, double cx
          + ((cdx * cdx + cdy * cdy) * ((adx * bdytail + bdy * adxtail) - (ady * bdxtail + bdx * adytail))
          +  (adx * bdy - ady * bdx) * (cdx * cdxtail + cdy * cdytail) * 2.0);
     if (fabs(det) >= fabs(err)) {
-        CDT_INCIRCLE_STAGE(2);
+        CDT_PREDICATE_EXIT(incircle, 2);
         return det;
     }
-    CDT_INCIRCLE_STAGE(3);
+    CDT_PREDICATE_EXIT(incircle, 3);
     return incircle_exact(ax, ay, bx, by, cx, cy, dx, dy);
 }

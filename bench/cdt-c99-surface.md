@@ -19,7 +19,7 @@ Scope: one projected cap, one bulk vertex batch, ordered constraints in `TryReso
 ## Port order and gates
 
 1. Specialize the local C99 state to 2D double points and integer triangle/edge IDs. `probes/cdt_partition.h` retains the upstream ID permutation. `probes/cdt_bulk_order.h` preserves emitted `(vertex, parent)` pairs; the adapter borrows scratch and performs geometry insertion.
-2. Port the two live predicate families behind a small internal C interface. `probes/cdt_incircle.{h,c}` now handles in-circle with the original adaptive stages and exact fallback. Port `orient2d` next. Compare same-target determinant bits and tolerance decisions on near-collinear, near-cocircular and intersection cases.
+2. `probes/cdt_predicates.{h,c}` ports both live predicate families with the original adaptive stages and exact fallbacks. Tests compare determinant bits and tolerance decisions; full replay checks ordered intersection repair. The candidate no longer includes vendor `predicates.h`.
 3. Port flip/topology and constraint cavity routines with the same processing order. Compile the kernel as strict `-std=c99 -pedantic-errors`; keep the solver adapter C++. Compare statuses and ordered rows against both pinned and the verified arena reference. Check no allocator or C++ runtime references. Repeat shortage/retry/guard, frozen whole-solver, and collision checks before proposing adoption.
 
 Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/CDT/include/predicates.h), and [LLVM selection notices](../3rd/cdt/CDT/include/portable_nth_element.hpp). Document the pinned source for each ported block. Do not change the submodule.
@@ -49,10 +49,20 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 
 ## C99 in-circle predicate checks
 
-- Inlined filter plus strict-C99 refinement. Preserve the determinant expression, error bounds, expansion grouping, stable merge ties, and explicit FMA/Dekker selection. Rare branches use bounded stack arrays, no allocator. `orient2d` and its C++ header remain in use. Retain Lenthe's notice in `probes/cdt_incircle.license.txt`.
-- `zig build test-cdt-incircle` matches both C99 and C++ inline determinant bits against pinned CDT on 150,000 inputs. All four exit paths covered, including exact fallback. Windows Debug and ReleaseFast plus Linux UBSan with both Dekker and FMA passed.
+- At `8f35786`, inlined in-circle filter plus strict-C99 refinement. Preserve the determinant expression, error bounds, expansion grouping, stable merge ties, and explicit FMA/Dekker selection. Rare branches use bounded stack arrays, no allocator. Retain Lenthe's notice in `probes/cdt_predicates.license.txt`.
+- In-circle tests match both C99 and C++ inline determinant bits against pinned CDT on 150,000 inputs. All four exit paths covered, including exact fallback. Windows Debug and ReleaseFast plus Linux UBSan with both Dekker and FMA passed.
 - Exact replay: 15,694 Windows and 1,557 Linux captured caps, plus 71 synthetic cases per platform. Four frozen Windows cold fixture hulls, eight probes, and the arena adapter checks passed. Used arena and flip spans unchanged.
 - Optimized Windows COFF code across both candidate objects: 42,218 → 31,639 B (−25.1%). C predicate IR has no allocator or C++ runtime reference.
 - Warmed Windows cap batches against `d48928a`: 5.9–8.9% lower paired wall medians across three captures in two runs; won 32/36 paired blocks. Separate stage counts recorded 22.26M tests, over 98% ending in the inline filter. No exact fallback in those captures; synthetic tests cover it.
 - Sixteen clean cold Windows processes across public frame and teapot matched frozen hulls and applicable probes. Median wall about 1% lower on both, with overlapping ranges; no repeatable cold solver gain established.
 - Local evidence: `build/bench/cdt-arena/c99-incircle/`.
+
+## C99 orientation predicate checks
+
+- `zig build test-cdt-predicates` matches orientation determinant bits on 150,006 inputs, including tolerance boundaries and all four exits. Both predicates pass on Windows Debug and ReleaseFast, and under Linux UBSan with Dekker and FMA. `orient2d` shares expansion helpers with `incircle`. Both refinements use bounded stack arrays, no heap.
+- Preserve the original filter comparisons and return values. Test the error bound before the sign/zero exits; on a miss, retain the original sign and zero checks. In a separate head-to-head with the C99 sign-first order, bound-first won 14/18 paired blocks, with 7.4–9.8% lower paired medians on these captures.
+- 15,694 Windows and 1,557 Linux captured caps plus 71 synthetic cases per platform matched. Four frozen Windows hull cases, eight probes and arena/default tests passed. Used arena and flip spans unchanged. Optimized Windows COFF code 31,639 → 31,820 B (+0.6%). No vendor predicate header in the candidate's include trace.
+- Warmed Windows cap batches vs `8f35786`: 5.0–11.6% lower paired medians across two runs/three captures; won 33/36 paired blocks. Diagnostic counts: over 99.6% of orientation calls exited the fast filter in each capture. Real captures did not take the exact orientation fallback; adversarial determinant tests do.
+- Sixteen clean cold Windows processes across public frame and teapot matched frozen hulls and applicable probes. Median wall −4.2%/−2.4%, whole-process CPU −4.7%/−5.6%. Both paired wall blocks favor the port on each mesh; raw ranges overlap. Evidence is limited to two meshes on this machine.
+- Separate flip counts: about 32% of non-boundary flip candidates changed topology across these captures. Inspect generated code and consider deferring neighbor loads used only when a flip is accepted. No timing from the counted run.
+- Local evidence: `build/bench/cdt-arena/c99-orientation/`.

@@ -143,23 +143,23 @@ COACD_CDT_CAP_CAPTURE="$PWD/$out/frame.bin" "$out/capture/bin/coacd-bench" \
 
 python scripts/stage-cdt-cap-arena.py "$out/overlay"
 zig cc -std=c99 -pedantic-errors -DNDEBUG -O3 -march=native \
-  -c bench/probes/cdt_incircle.c -o "$out/incircle.o"
+  -c bench/probes/cdt_predicates.c -o "$out/predicates.o"
 zig c++ -std=c++20 -fno-exceptions -Werror=unused-result -DNDEBUG -O3 -march=native -Isrc -Ibench/probes \
   -I"$out/overlay" -I3rd/cdt/CDT/include -c bench/probes/cdt_cap_arena.cpp -o "$out/cap.o"
 zig c++ -std=c++20 -DNDEBUG -O3 -march=native -I. -Isrc -I3rd/cdt/CDT/include \
-  bench/probes/cdt_cap_replay.cpp src/deps_cdt.cpp "$out/cap.o" "$out/incircle.o" -o "$out/cdt-cap-replay"
+  bench/probes/cdt_cap_replay.cpp src/deps_cdt.cpp "$out/cap.o" "$out/predicates.o" -o "$out/cdt-cap-replay"
 "$out/cdt-cap-replay" "$out/frame.bin"
 
 # Clean warmed cap batches. Link no replay object or allocation counter.
 zig c++ -std=c++20 -DNDEBUG -O3 -march=native -I. -Isrc -I3rd/cdt/CDT/include \
-  bench/probes/cdt_cap_timing.cpp src/deps_cdt.cpp "$out/cap.o" "$out/incircle.o" -o "$out/cdt-cap-timing"
+  bench/probes/cdt_cap_timing.cpp src/deps_cdt.cpp "$out/cap.o" "$out/predicates.o" -o "$out/cdt-cap-timing"
 "$out/cdt-cap-timing" "$out/frame.bin" > "$out/cap-timing.tsv"
 
 zig cc -std=c99 -pedantic-errors -O2 -Ibench/probes tests/check_cdt_edge_table.c -o "$out/check-cdt-edge-table"
 "$out/check-cdt-edge-table"
 zig cc -std=c99 -pedantic-errors -O2 -Ibench/probes tests/check_cdt_ring.c -o "$out/check-cdt-ring"
 "$out/check-cdt-ring"
-zig build test-cdt-partition test-cdt-bulk-order test-cdt-incircle --release=fast
+zig build test-cdt-partition test-cdt-bulk-order test-cdt-predicates --release=fast
 ```
 
 On Windows, add `.exe` to executable paths. With no capture arguments, replay runs only synthetic contract checks. Use the capture platform and CPU target so floating-point results are comparable. Replay compares both implementations to each captured status and ordered triangle row. It reports peak used arena bytes and flip IDs and checks short-span recovery, not latency. The replay reserves 4 MiB and 4,096 flip IDs, plus guards. The `TryResolve` candidate omits overlap and original-edge metadata because raw caps do not classify layers, conform constraints, or diagnose forbidden intersections. Its one-shot cap path does not query a point locator; see [C99 cap surface audit](cdt-c99-surface.md). Candidate uses fixed output and returns explicit status for geometry decline and scratch or output shortage. It leaves output rows, size, and usage untouched on failure. Replay rejects ordinary C++ `new` or `new[]` in candidate calls, including decline and shortage. `successful_vendor_new` counts requests on successful pinned-oracle calls. These counts are not process memory. Production uses pinned CDT.
@@ -174,7 +174,7 @@ To isolate an arena change, stage the reference overlay with its own revision of
 -Dcdt_arena_cap=cdt_reference_cap
 ```
 
-Compile `cdt_cap_timing.cpp` with `-DCOACD_CDT_REFERENCE_ARENA`. Replace `src/deps_cdt.cpp` with `reference.o` on the link line and keep the candidate's `incircle.o`. If the reference also uses the C99 predicate, compile its kernel and its own predicate object with `-Dcdt_incircle_refine=cdt_reference_incircle_refine` and link both. The `reference-arena` comparator reuses the same scratch and output spans as `arena`.
+Compile `cdt_cap_timing.cpp` with `-DCOACD_CDT_REFERENCE_ARENA`. Replace `src/deps_cdt.cpp` with `reference.o` on the link line and keep the candidate's `predicates.o`. If the reference uses C99 predicates, compile its kernel and predicate object with `-Dcdt_incircle_refine=cdt_reference_incircle_refine` and `-Dcdt_orient2d_refine=cdt_reference_orient2d_refine`, then link both. The `reference-arena` comparator reuses the same scratch and output spans as `arena`.
 
 ### Whole-solver CDT comparison
 
