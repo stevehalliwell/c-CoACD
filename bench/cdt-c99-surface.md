@@ -66,3 +66,12 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - Sixteen clean cold Windows processes across public frame and teapot matched frozen hulls and applicable probes. Median wall −4.2%/−2.4%, whole-process CPU −4.7%/−5.6%. Both paired wall blocks favor the port on each mesh; raw ranges overlap. Evidence is limited to two meshes on this machine.
 - Separate flip counts: about 32% of non-boundary flip candidates changed topology across these captures. Inspect generated code and consider deferring neighbor loads used only when a flip is accepted. No timing from the counted run.
 - Local evidence: `build/bench/cdt-arena/c99-orientation/`.
+
+## Cap-only topology and flip phases
+
+- Staged `Triangulation` now exposes only one bulk insertion and one `TryResolve` constraint batch. It has no locator, custom super geometry, later/randomized insertion, conformance, layer peeling, finalization, external flip overload, or linear point-location path. Keep the walk's local SplitMix sequence. `CDTUtils` still carries generic helper source.
+- Staged CDT headers 3,393 → 1,996 lines, down 41% from `11b23c0` and 64% from pinned headers. Optimized Windows kernel code 31,820 → 32,218 B (+1.3%). Header counts include comments and declarations, not only live code.
+- Pruning alone showed no consistent warm gain. Deferred mutation-only neighbor reads were exact but slower on two captures versus pruning alone; dropped. Keep separate initial and repair flip loops. The initial batch has no fixed edges, and the loop only flips around real or split vertices. Repair retains the fixed-edge lookup before the geometry test.
+- 17,251 captured caps and 71 synthetic cases per platform matched on Windows and Linux. Debug Windows public capture and synthetics passed. Four frozen hulls, eight probes, and Windows ReleaseFast build/test 52/52 passed. Arena and flip peaks unchanged.
+- Against `11b23c0`, two warmed runs give 3.0–5.6% lower paired medians across three Windows captures (26/36 paired wins). Against pruning alone, medians 1.5–5.1% lower (14/18 wins). Sixteen cold Windows runs across public frame and teapot stayed exact. Wall medians +1.4%/−0.2%; CPU medians −2.6%/−5.5%. Peak working set and private commit median differences below 1%. No cold wall-time gain established.
+- Local evidence: `build/bench/cdt-arena/cap-topology-specialization/`.

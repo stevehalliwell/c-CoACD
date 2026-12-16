@@ -36,8 +36,7 @@ deps_status cdt_arena_prepare(const deps_xy *xy, size_t point_count,
 
     cdt_flip_stack work{scratch.flips, scratch.flip_capacity, 0, 0};
     cdt_cap_scratch arena{static_cast<unsigned char *>(scratch.arena), scratch.arena_bytes, 0, 0};
-    cdt::Triangulation<double> hull(cdt::detail::defaults::vertexInsertionOrder,
-                                    cdt::IntersectingConstraintEdges::TryResolve, 5e-17);
+    cdt::Triangulation<double> hull;
     hull.setCapScratch(work, arena);
     hull.insertVertices(xy, xy + point_count, [](const deps_xy &p) { return p.x; },
                                               [](const deps_xy &p) { return p.y; });
