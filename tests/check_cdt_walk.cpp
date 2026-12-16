@@ -7,12 +7,12 @@
 #include <map>
 #include <vector>
 
-extern "C" cdt_walk_hit walk_c99(const cdt_walk_point *, const cdt_triangle_row *, unsigned, cdt_walk_point);
+extern "C" cdt_walk_hit walk_c99(const cdt_point2 *, const cdt_triangle_row *, unsigned, cdt_point2);
 
 namespace {
 using Point = CDT::V2d<double>;
 
-cdt_walk_hit pinned_walk(const std::vector<cdt_walk_point> &points, const std::vector<cdt_triangle_row> &rows,
+cdt_walk_hit pinned_walk(const std::vector<cdt_point2> &points, const std::vector<cdt_triangle_row> &rows,
                         unsigned triangle, Point query)
 {
     const auto point = [&](unsigned id) { return Point(points[id].x, points[id].y); };
@@ -50,7 +50,7 @@ unsigned draw(unsigned &state)
 int main()
 {
     constexpr unsigned side = 33;
-    std::vector<cdt_walk_point> points;
+    std::vector<cdt_point2> points;
     std::vector<cdt_triangle_row> rows;
     for (unsigned y = 0; y < side; ++y)
         for (unsigned x = 0; x < side; ++x)
@@ -78,7 +78,7 @@ int main()
     for (unsigned i = 0; i < trials; ++i) {
         const double x = int(draw(state) % 35) - 1;
         const double y = int(draw(state) % 35) - 1;
-        cdt_walk_point query{x, y};
+        cdt_point2 query{x, y};
         switch (i % 6) {
         case 0: query = {x + 0.375, y + 0.125}; break;
         case 1: query = {x + 0.5, y + 0.5}; break;

@@ -11,10 +11,6 @@
 #include "cdt_predicates.h"
 #include "cdt_triangle_rows.h"
 
-typedef struct cdt_walk_point {
-    double x, y;
-} cdt_walk_point;
-
 typedef struct cdt_walk_hit {
     unsigned first, second;
 } cdt_walk_hit;
@@ -27,18 +23,11 @@ static inline uint64_t cdt_walk_random(uint64_t *state)
     return z ^ (z >> 31);
 }
 
-static inline cdt_walk_point cdt_walk_read_point(const unsigned char *points, unsigned id)
-{
-    cdt_walk_point p;
-    memcpy(&p, points + id * sizeof(p), sizeof(p));
-    return p;
-}
-
 /* Borrow immutable CCW triangles and points with the layouts above. The
    caller verifies the row layouts when borrowing from C++. Adjacency and
    IDs must be valid, and UINT_MAX marks a boundary or missing hit. */
 static inline cdt_walk_hit cdt_walk_locate(const unsigned char *points, const unsigned char *triangles,
-                                           unsigned start, cdt_walk_point query)
+                                           unsigned start, cdt_point2 query)
 {
     uint64_t state = 0;
     unsigned triangle = start;
@@ -49,8 +38,8 @@ static inline cdt_walk_hit cdt_walk_locate(const unsigned char *points, const un
         int outside = 0, moved = 0;
         for (unsigned step = 0; step < 3; ++step) {
             const unsigned next = edge == 2 ? 0 : edge + 1;
-            const cdt_walk_point a = cdt_walk_read_point(points, row.vertices[edge]);
-            const cdt_walk_point b = cdt_walk_read_point(points, row.vertices[next]);
+            const cdt_point2 a = cdt_point_read(points, row.vertices[edge]);
+            const cdt_point2 b = cdt_point_read(points, row.vertices[next]);
             const double det = cdt_orient2d(a.x, a.y, b.x, b.y, query.x, query.y);
             if (det < 0) {
                 const unsigned neighbor = row.neighbors[edge];

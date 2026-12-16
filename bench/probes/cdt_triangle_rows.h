@@ -10,6 +10,17 @@
 #include <string.h>
 #include "cdt_flip_stack.h"
 
+typedef struct cdt_point2 {
+    double x, y;
+} cdt_point2;
+
+static inline cdt_point2 cdt_point_read(const unsigned char *points, unsigned id)
+{
+    cdt_point2 p;
+    memcpy(&p, points + id * sizeof(p), sizeof(p));
+    return p;
+}
+
 typedef struct cdt_triangle_row {
     unsigned vertices[3], neighbors[3];
 } cdt_triangle_row;
@@ -35,6 +46,10 @@ static inline void cdt_triangle_write(cdt_topology_view mesh, unsigned id, cdt_t
 
 static inline unsigned cdt_triangle_ccw(unsigned slot) { return slot == 2 ? 0 : slot + 1; }
 static inline unsigned cdt_triangle_cw(unsigned slot) { return slot == 0 ? 2 : slot - 1; }
+static inline unsigned cdt_triangle_slot(const unsigned ids[3], unsigned id)
+{
+    return ids[0] == id ? 0 : ids[1] == id ? 1 : 2;
+}
 
 static inline void cdt_triangle_redirect(cdt_topology_view mesh, unsigned id, unsigned old, unsigned next)
 {
@@ -43,7 +58,7 @@ static inline void cdt_triangle_redirect(cdt_topology_view mesh, unsigned id, un
     unsigned neighbors[3];
     memcpy(neighbors, base, sizeof(neighbors));
     assert(neighbors[0] == old || neighbors[1] == old || neighbors[2] == old);
-    const unsigned slot = neighbors[0] == old ? 0 : neighbors[1] == old ? 1 : 2;
+    const unsigned slot = cdt_triangle_slot(neighbors, old);
     memcpy(base + slot * sizeof(next), &next, sizeof(next));
 }
 
@@ -95,7 +110,7 @@ static inline int cdt_triangle_insert_inside(cdt_topology_view mesh, unsigned v,
 static inline unsigned cdt_triangle_opposed_vertex(cdt_triangle_row row, unsigned neighbor)
 {
     assert(row.neighbors[0] == neighbor || row.neighbors[1] == neighbor || row.neighbors[2] == neighbor);
-    return row.neighbors[0] == neighbor ? 2 : row.neighbors[1] == neighbor ? 0 : 1;
+    return cdt_triangle_cw(cdt_triangle_slot(row.neighbors, neighbor));
 }
 
 static inline int cdt_triangle_insert_on_edge(cdt_topology_view mesh, unsigned v, unsigned t1, unsigned t2,

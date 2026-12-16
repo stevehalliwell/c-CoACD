@@ -421,11 +421,6 @@ private:
     void insertVertexOnEdge(VertInd v, TriInd iT1, TriInd iT2, cdt_flip_stack& newTriangles);
     array<TriInd, 2> walkingSearchTrianglesAt(VertInd iV, VertInd startVertex) const;
     template<bool KeepConstraints> void ensureDelaunayByEdgeFlips(VertInd iV1, cdt_flip_stack& triStack);
-    void edgeFlipInfo(TriInd iT, VertInd iV1, TriInd& iTopo, VertInd& iV2,
-                      VertInd& iV3, VertInd& iV4, TriInd& n1, TriInd& n2, TriInd& n3, TriInd& n4);
-    bool isFlipNeeded(VertInd iV1, VertInd iV2, VertInd iV3, VertInd iV4) const;
-    void flipEdge(TriInd iT, TriInd iTopo, VertInd v1, VertInd v2, VertInd v3, VertInd v4,
-                  TriInd n1, TriInd n2, TriInd n3, TriInd n4);
     cdt_topology_view topologyView()
     {
         return {reinterpret_cast<unsigned char*>(triangles.begin()), m_vertTris.begin()};
@@ -477,7 +472,7 @@ def cap_implementation(text):
     text = implementation(text)
     live = '''addTriangle fixEdge splitFixedEdge addSplitEdgeVertex splitFixedEdgeAt
 insertEdgeIteration insertEdge intersectedTriangle addSuperTriangle addNewVertex insertVertex
-ensureDelaunayByEdgeFlips edgeFlipInfo isFlipNeeded flipEdge insertVertexInsideTriangle
+ensureDelaunayByEdgeFlips insertVertexInsideTriangle
 insertVertexOnEdge walkingSearchTrianglesAt changeNeighbor triangulatePseudoPolygon
 triangulatePseudoPolygonIteration findDelaunayPoint insertVertices_KDTreeBFS edgeTriangles
 hasEdge setAdjacentTriangle pivotVertexTriangleCW'''.split()
@@ -485,8 +480,6 @@ hasEdge setAdjacentTriangle pivotVertexTriangleCW'''.split()
     blocks = []
     for name, block in method_blocks(text):
         if name not in expected:
-            continue
-        if name == 'flipEdge' and 'const VertInd v1,' not in block:
             continue
         if name == 'insertVertex' and 'const VertInd walkStart)' not in block:
             continue
@@ -507,10 +500,6 @@ hasEdge setAdjacentTriangle pivotVertexTriangleCW'''.split()
     body = replace(body, '    m_nTargetVerts = nSuperTriangleVertices;\n    m_superGeomType = SuperGeometryType::SuperTriangle;\n\n', '')
     body = replace(body, '    if(m_vertexInsertionOrder != VertexInsertionOrder::Auto)\n'
                    '    {\n        if(!m_nearPtLocator.initialize(vertices)) m_capStatus = DEPS_OUT_OF_MEMORY;\n    }\n', '')
-    start = body.index('    if(m_superGeomType == SuperGeometryType::SuperTriangle)\n    {\n')
-    end = body.index('\n    }\n    return isInCircumcircle', start)
-    unwrapped = body[start:end].split('\n', 2)[2]
-    body = body[:start] + '\n'.join(line[4:] for line in unwrapped.split('\n')) + body[end + len('\n    }'):]
     body = replace(body, '    const T distanceTolerance =\n'
                    '        m_minDistToConstraintEdge == T(0)\n'
                    '            ? T(0)\n'
@@ -533,30 +522,24 @@ hasEdge setAdjacentTriangle pivotVertexTriangleCW'''.split()
                    'ensureDelaunayByEdgeFlips<true>(iSplitVert, triStack);')
     body = replace(body, f'void {CLASS_NAME}::ensureDelaunayByEdgeFlips(',
                    f'template<bool KeepConstraints>\nvoid {CLASS_NAME}::ensureDelaunayByEdgeFlips(')
-    body = replace(body, '    TriInd iTopo, n1, n2, n3, n4;',
-                   '    assert(iV1 >= nSuperTriangleVertices);\n'
-                   '    assert(KeepConstraints || fixedEdges.table.count == 0);\n'
-                   '    TriInd iTopo, n1, n2, n3, n4;')
-    body = replace(body, 'if(iTopo != noNeighbor && isFlipNeeded(iV1, iV2, iV3, iV4))',
-                   'if(iTopo != noNeighbor &&\n'
-                   '           (!KeepConstraints || !fixedEdges.contains(Edge(iV2, iV4))) &&\n'
-                   '           isFlipNeeded(iV1, iV2, iV3, iV4))')
-    body = replace(body, '    if(fixedEdges.contains(Edge(iV2, iV4)))\n'
-                   '        return false; // flip not needed if the original edge is fixed\n', '')
-    # A flip is queued only for an original or a split vertex, never for
-    # one of the three artificial vertices created before bulk insertion.
-    start = body.index('    if(iV1 < 3) // flip-candidate edge touches super-triangle')
-    end = body.index('    if(iV3 < 3) // flip-candidate edge touches super-triangle', start)
-    body = body[:start] + body[end:]
-    preamble = replace(preamble, '#include "cdt_bulk_order.h"', '#include "cdt_bulk_order.h"\n#include "cdt_walk.h"')
+    start = body.index('\n{\n', body.index('::ensureDelaunayByEdgeFlips('))
+    end = body.index('\n}\n', start)
+    body = body[:start] + '''
+{
+    assert(KeepConstraints || fixedEdges.table.count == 0);
+    if(!cdt_flip_delaunay(topologyView(), reinterpret_cast<const unsigned char*>(vertices.begin()),
+                         KeepConstraints ? &fixedEdges.table : nullptr, iV1, &triStack))
+        m_capStatus = DEPS_OUT_OF_MEMORY;''' + body[end:]
+    preamble = replace(preamble, '#include "cdt_bulk_order.h"',
+                       '#include "cdt_bulk_order.h"\n#include "cdt_flips.h"\n#include "cdt_walk.h"')
     start = body.index('\n{\n', body.index('::walkingSearchTrianglesAt('))
     end = body.index('\n}\n', start)
     body = body[:start] + '''
 {
     static_assert(std::is_same_v<T, double>);
-    static_assert(std::is_standard_layout_v<V2d<T>> && sizeof(V2d<T>) == sizeof(cdt_walk_point));
-    static_assert(offsetof(V2d<T>, x) == offsetof(cdt_walk_point, x));
-    static_assert(offsetof(V2d<T>, y) == offsetof(cdt_walk_point, y));
+    static_assert(std::is_standard_layout_v<V2d<T>> && sizeof(V2d<T>) == sizeof(cdt_point2));
+    static_assert(offsetof(V2d<T>, x) == offsetof(cdt_point2, x));
+    static_assert(offsetof(V2d<T>, y) == offsetof(cdt_point2, y));
     const auto& v = vertices[iV];
     const cdt_walk_hit hit = cdt_walk_locate(
         reinterpret_cast<const unsigned char*>(vertices.begin()),
@@ -564,8 +547,6 @@ hasEdge setAdjacentTriangle pivotVertexTriangleCW'''.split()
     return {hit.first, hit.second};''' + body[end:]
     # Reserve both new slots before handing fixed rows and stack to C99.
     for method, marker, replacement in (
-        ('flipEdge', '    // change vertices and neighbors',
-         '    cdt_triangle_flip(topologyView(), iT, iTopo, v1, v2, v3, v4, n1, n2, n3, n4);'),
         ('insertVertexInsideTriangle', '    Triangle& t = triangles[iT];',
          '    if(!cdt_triangle_insert_inside(topologyView(), v, iT, iNewT1, iNewT2, &newTriangles))\n'
          '        m_capStatus = DEPS_OUT_OF_MEMORY;'),

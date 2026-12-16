@@ -91,3 +91,11 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - 300 direct mutation cases pass on Windows Debug/ReleaseFast and Linux. Exact 17,251 real caps and 71 synthetics per platform. Windows ReleaseFast build/test 58/58; sixteen fresh processes match frozen hulls and probes.
 - Warm vs `feb7aa6`: paired medians −0.6% to +3.5% (15/36 wins); no repeatable gain. Cold public frame/teapot wall +0.8%/−1.3%, CPU +2.0%/+2.8%; peak working set and private commit medians within 0.4%. Small cold sample does not establish a regression or gain.
 - Local evidence: `build/bench/cdt-arena/c99-triangle-writes/`.
+
+## C99 flip loop
+
+- Initial insertion and crossing repair now call the C99 flip loop. Keep explicit ordered slot branches, the original determinant arguments (query last for `cdt_incircle`), and fixed-edge lookup before the geometric check. Bulk passes no fixed-edge table. Remove staged C++ slot discovery, geometry decision, and flip write wrapper.
+- Staged CDT headers 1,926 → 1,660 lines. New flip header 92 C99 lines. Optimized Windows kernel code 31,424 → 31,819 B (+1.3%). Arena and flip peaks unchanged.
+- 35 direct strict-C99 cases pass on Windows Debug/ReleaseFast and Linux. Exact 17,251 captured caps and 71 synthetics per platform. Windows ReleaseFast build/test 60/60; sixteen fresh cold processes pass frozen hull and probe gates.
+- Indexed slot variant was exact after correcting the in-circle argument rotation, but five of six warm medians regressed 6.1–10.4%. Drop it. Explicit branches won 26/36 paired blocks vs `7e4b575`; five medians 3.0–8.4% lower, one +2.8%. Cold frame/teapot wall +2.9%/+3.3% and CPU +2.1%/−1.3%; wall batch ranges overlap and teapot block direction differs. No general cold gain. Peak working set and private commit medians within 0.2%.
+- Local evidence: `build/bench/cdt-arena/c99-flips/`.
