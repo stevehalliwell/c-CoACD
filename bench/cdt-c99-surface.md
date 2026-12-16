@@ -148,3 +148,12 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - Windows Debug/ReleaseFast and Linux pass 729 rotated walks with reuse and 1,168 short spans. Cover complete cavity with a hanging boundary, on-line truncation, and first fixed crossing taking precedence. All 17,251 captures and 71 synthetics per platform exact; arena and flip peaks unchanged. Windows ReleaseFast 67/67. Sixteen fresh cold processes pass frozen hulls and probes.
 - Warm vs `9c81485`: −1.6% to +1.5% paired medians, 25/36 wins. Cold frame/teapot wall −0.3%/+0.4%, CPU −0.5%/+0.5%; process peaks within 0.1%. No repeatable latency gain.
 - Local evidence: `build/bench/cdt-arena/c99-cavity-discovery/`.
+
+## C99 bounds and super-triangle
+
+- Collect bounds in the finite-input validation pass, retaining the latest equal coordinate including signed zero. Reuse the box for super-triangle vertices and the bulk scheduler. Preserve seed IDs, arithmetic grouping, radius floor, recovery loop and scratch allocation order. Remove staged `Box2d`, its extra scan and the generic vertex input path.
+- 50,009 bit-exact boxes and seed triples against pinned CDT, including 1,470 radius corrections. Six non-finite cases rejected before publishing bounds. Windows Debug/ReleaseFast and Linux `core2`/`znver4` pass. All 17,251 captured caps and 71 synthetics per platform exact; scratch and flip peaks unchanged. Windows ReleaseFast 69/69. Sixteen fresh cold processes match frozen hulls and collision probes.
+- Staged headers 742 → 656 lines; add 47 C99 lines. Optimized Windows kernel code 31,570 → 31,672 B. Benchmark executable remains 1,595,904 B.
+- Warm vs `dcce927`: effectively flat (−0.04% to +0.54% paired medians, 15/36 wins). Cold frame/teapot wall +0.1%/+0.2%, CPU −1.0%/+1.4%. Working set and private commit medians within 0.5%. One fewer scan, no measured latency gain.
+- Inherited limit: finite inputs can overflow the center sum. If `cy` becomes negative infinity, the radius loop can fail to terminate. This port does not change extreme-range policy. Resolve before considering adoption.
+- Local evidence: `build/bench/cdt-arena/c99-super-triangle/`.

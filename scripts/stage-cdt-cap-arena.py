@@ -111,15 +111,10 @@ def storage_status(text):
                    '    { m_capStatus = DEPS_OUT_OF_MEMORY; return noNeighbor; }')
     for name in ('iNewT1', 'iNewT2', 'iTnew1', 'iTnew2'):
         text = check_call(text, f'const TriInd {name} = addTriangle();')
-    text = replace(text, '    addTriangle(\n        Triangle(arr3(VertInd(0), VertInd(1), VertInd(2)), arr3(noNeighbor)));',
-                   '    addTriangle(\n        Triangle(arr3(VertInd(0), VertInd(1), VertInd(2)), arr3(noNeighbor)));\n'
-                   '    if(m_capStatus != DEPS_OK) return;')
     text = replace(text, '    vertices.push_back(pos);',
                    '    if(vertices.size() >= static_cast<size_t>(std::numeric_limits<int>::max()) || !vertices.push_back(pos))\n'
                    '    { m_capStatus = DEPS_OUT_OF_MEMORY; return; }')
-    for code in ('addNewVertex(posV1, TriInd(0));', 'addNewVertex(posV2, TriInd(0));', 'addNewVertex(posV3, TriInd(0));',
-                 'fixEdge(half1);'):
-        text = check_call(text, code)
+    text = check_call(text, 'fixEdge(half1);')
     for code in ('addNewVertex(splitVert, noNeighbor);', 'insertVertexOnEdge(iSplitVert, iT, iTopo, triStack);',
                  'tryAddVertexToLocator(iSplitVert);', 'ensureDelaunayByEdgeFlips(iSplitVert, triStack);',
                  'const VertInd iSplitVert = addSplitEdgeVertex(splitVert, iT, iTopo);'):
@@ -198,6 +193,7 @@ def bulk_order(text):
     end = text.index('template <typename T, typename TNearPointLocator>\n'
                      'void Triangulation<T, TNearPointLocator>::insertVertices_KDTreeBFS(', start)
     text = text[:start] + text[end:]
+    text = replace(text, '    Box2d<T> box)', '    cdt_bulk_box box)')
     start = text.index('\n{\n', text.index('::insertVertices_KDTreeBFS('))
     end = text.index('\n}\n', start)
     return text[:start] + '''
@@ -220,8 +216,7 @@ def bulk_order(text):
     const cdt_axis_view axes[2] = {{points, sizeof(V2d<T>), offsetof(V2d<T>, x)},
                                   {points, sizeof(V2d<T>), offsetof(V2d<T>, y)}};
     cdt_bulk_order order;
-    if (!cdt_bulk_begin(&order, ids, count, tasks, capacity, superGeomVertCount, count,
-                        {{box.min.x, box.min.y}, {box.max.x, box.max.y}}, axes))
+    if (!cdt_bulk_begin(&order, ids, count, tasks, capacity, superGeomVertCount, count, box, axes))
     { m_capStatus = DEPS_ERROR; return; }
     unsigned vertex, parent;
     int next;
@@ -256,10 +251,11 @@ def one_type(text):
 def cap_header(text):
     methods = {name: block for name, block in method_blocks(text) if name in ('insertVertices', 'insertEdges')}
     vertices = methods['insertVertices']
-    start = vertices.index('    if(isFinalized())')
-    end = vertices.index('    std::size_t capacityTriangles', start)
-    vertices = vertices[:start] + '''    if(!this->vertices.empty()) { m_capStatus = DEPS_ERROR; return; }
-    const std::size_t nNewVertices = std::distance(first, last);
+    end = vertices.index('    std::size_t capacityTriangles')
+    vertices = '''template <typename T>
+void Triangulation<T>::insertVertices(const deps_xy* points, size_t nNewVertices, cdt_bulk_box box)
+{
+    if(!vertices.empty()) { m_capStatus = DEPS_ERROR; return; }
     const std::size_t exactCapacityTriangles = 2 * nNewVertices + 1;
     const std::size_t exactCapacityVertices = nNewVertices + nSuperTriangleVertices;
 ''' + vertices[end:]
@@ -269,18 +265,20 @@ def cap_header(text):
                        '        nNewVertices >= overAllocationVerticesThreshold;',
                        '    const bool isOverPreAllocated = nNewVertices >= overAllocationVerticesThreshold;')
     start = vertices.index('    Box2d<T> box;')
-    end = vertices.index('    for(TVertexIter it = first;', start)
-    vertices = vertices[:start] + '''    Box2d<T> box;
-    box.envelopPoints(first, last, getX, getY);
-    addSuperTriangle(box);
+    end = vertices.index('    // make sure pre-allocation was correct', start)
+    vertices = vertices[:start] + '''    deps_xy seed[nSuperTriangleVertices];
+    cdt_super_triangle(box, seed);
+    for(const auto& p : seed)
+    {
+        addNewVertex({p.x, p.y}, 0);
+        if(m_capStatus != DEPS_OK) return;
+    }
+    addTriangle(Triangle(arr3(VertInd(0), VertInd(1), VertInd(2)), arr3(noNeighbor)));
     if(m_capStatus != DEPS_OK) return;
 
-''' + vertices[end:]
-    start = vertices.index('    for(TVertexIter it = first;')
-    end = vertices.index('    // make sure pre-allocation was correct', start)
-    vertices = vertices[:start] + '''    for(TVertexIter it = first; it != last; ++it)
+    for(size_t i = 0; i < nNewVertices; ++i)
     {
-        addNewVertex(V2d<T>(getX(*it), getY(*it)), noNeighbor);
+        addNewVertex({points[i].x, points[i].y}, noNeighbor);
         if(m_capStatus != DEPS_OK) return;
     }
 
@@ -309,7 +307,7 @@ def cap_header(text):
 #include "cdt_arena_rows.h"
 #include "cdt_cavity_discovery.h"
 #include "cdt_cavity_fill.h"
-#include <iterator>
+#include "cdt_super_triangle.h"
 #include <type_traits>
 
 namespace CDT {
@@ -329,15 +327,14 @@ public:
     }
     deps_status capStatus() const { return m_capStatus; }
 
-    template<class It, class X, class Y> void insertVertices(It first, It last, X getX, Y getY);
+    void insertVertices(const deps_xy* points, size_t count, cdt_bulk_box box);
     template<class It, class A, class B> void insertEdges(It first, It last, A getStart, B getEnd);
 
 private:
-    void addSuperTriangle(const Box2d<T>& box);
     void addNewVertex(const V2d<T>& pos, TriInd iT);
     TriInd addTriangle(const Triangle& t);
     TriInd addTriangle();
-    void insertVertices_KDTreeBFS(VertInd superGeomVertCount, Box2d<T> box);
+    void insertVertices_KDTreeBFS(VertInd superGeomVertCount, cdt_bulk_box box);
     void insertVertex(VertInd iVert, VertInd walkStart);
     void insertVertexInsideTriangle(VertInd v, TriInd iT, cdt_flip_stack& newTriangles);
     void insertVertexOnEdge(VertInd v, TriInd iT1, TriInd iT2, cdt_flip_stack& newTriangles);
@@ -446,7 +443,7 @@ void Triangulation<T>::insertEdgeIteration(
 def cap_implementation(text):
     text = implementation(text)
     live = '''addTriangle fixEdge splitFixedEdge addSplitEdgeVertex splitFixedEdgeAt
-insertEdge addSuperTriangle addNewVertex insertVertex
+insertEdge addNewVertex insertVertex
 ensureDelaunayByEdgeFlips insertVertexInsideTriangle
 insertVertexOnEdge walkingSearchTrianglesAt insertVertices_KDTreeBFS'''.split()
     expected = Counter(live + ['addTriangle'])
@@ -466,9 +463,6 @@ insertVertexOnEdge walkingSearchTrianglesAt insertVertices_KDTreeBFS'''.split()
         preamble = replace(preamble, f'#include <{include}>\n', '')
     body = '\n'.join(block for _, block in blocks)
     body = replace(body, '    tryAddVertexToLocator(iSplitVert);\n    if(m_capStatus != DEPS_OK) return noVertex;\n', '')
-    body = replace(body, '    m_nTargetVerts = nSuperTriangleVertices;\n    m_superGeomType = SuperGeometryType::SuperTriangle;\n\n', '')
-    body = replace(body, '    if(m_vertexInsertionOrder != VertexInsertionOrder::Auto)\n'
-                   '    {\n        if(!m_nearPtLocator.initialize(vertices)) m_capStatus = DEPS_OUT_OF_MEMORY;\n    }\n', '')
     body = replace(body, 'fixedEdges.erase(edge);', 'cdt_edge_erase(&fixedEdges, cdt_edge_pair_key(edge));')
     body = replace(body, '    const Edge originalEdge,\n', '')
     body = replace(body, 'insertEdgeIteration(edge, originalEdge, remaining, tppIterations);',
@@ -537,9 +531,7 @@ def utils_header(text):
     # the full utilities (including its own hash and generic collections).
     for first, last in (
         ('/// X- coordinate getter for V2d', '#ifdef CDT_USE_64_BIT_INDEX_TYPE'),
-        ('    /// Envelop box around a point\n', '    /// Envelop box around a point with given coordinates'),
-        ('    /// Envelop box around a collection of points\n', '};\n\n/// Edge connecting'),
-        ('/// Edge connecting two vertices', '/// Triangulation triangle'),
+        ('/// 2D bounding box', '/// Triangulation triangle'),
         ('    /// Next triangle adjacent to a vertex', '};\n\ntypedef std::vector<Triangle>'),
         ('typedef std::vector<Triangle> TriangleVec;', "/// Check if any of triangle's vertices"),
         ('//*****************************************************************************\n// Specialize hash functions', '#endif // header guard'),

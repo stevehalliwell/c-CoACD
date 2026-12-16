@@ -8,7 +8,6 @@
 #undef CDT
 
 #include <array>
-#include <cmath>
 #include <cstring>
 #include <limits>
 #include <type_traits>
@@ -28,8 +27,8 @@ deps_status cdt_arena_prepare(const deps_xy *xy, size_t point_count,
         scratch.flip_capacity > PTRDIFF_MAX/sizeof(unsigned) || scratch.arena_bytes > PTRDIFF_MAX ||
         reinterpret_cast<uintptr_t>(scratch.flips) % alignof(unsigned) ||
         reinterpret_cast<uintptr_t>(scratch.arena) % alignof(std::max_align_t)) return DEPS_ERROR;
-    for (size_t i = 0; i < point_count; ++i)
-        if (!std::isfinite(xy[i].x) || !std::isfinite(xy[i].y)) return DEPS_ERROR;
+    cdt_bulk_box box;
+    if (!cdt_super_bounds(xy, point_count, &box)) return DEPS_ERROR;
     for (size_t i = 0; i < edge_count; ++i)
         if (edges[i].first < 1 || size_t(edges[i].first) > point_count ||
             edges[i].second < 1 || size_t(edges[i].second) > point_count) return DEPS_ERROR;
@@ -38,8 +37,7 @@ deps_status cdt_arena_prepare(const deps_xy *xy, size_t point_count,
     cdt_cap_scratch arena{static_cast<unsigned char *>(scratch.arena), scratch.arena_bytes, 0, 0};
     cdt::Triangulation<double> hull;
     hull.setCapScratch(work, arena);
-    hull.insertVertices(xy, xy + point_count, [](const deps_xy &p) { return p.x; },
-                                              [](const deps_xy &p) { return p.y; });
+    hull.insertVertices(xy, point_count, box);
     if (hull.capStatus() != DEPS_OK) return hull.capStatus();
     if (edge_count) {
         // Reserve the input count once; split edges can still grow it.

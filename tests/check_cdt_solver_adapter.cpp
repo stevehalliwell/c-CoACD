@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -50,6 +51,12 @@ int main()
     std::array<unsigned, 1024> flips;
     cdt_cap_prepared prepared{arena.get(), 42, 57};
     cdt_cap_usage used{4, 5};
+    const deps_xy nonfinite[]{{0, 0}, {1, 0}, {0, std::numeric_limits<double>::infinity()}};
+    const deps_edge bad_edge{1, 5};
+    CHECK(cdt_arena_prepare(nonfinite, std::size(nonfinite), nullptr, 0, {}, &prepared, &used) == DEPS_ERROR);
+    CHECK(cdt_arena_prepare(square, std::size(square), &bad_edge, 1, {}, &prepared, &used) == DEPS_ERROR);
+    CHECK(prepared.rows == arena.get() && prepared.triangle_slots == 42 && prepared.output_rows == 57 &&
+          used.flip_ids == 4 && used.arena_bytes == 5);
     CHECK(cdt_arena_prepare(grid.data(), grid.size(), nullptr, 0,
           {flips.data(), 256, arena.get(), 256u << 10}, &prepared, &used) == DEPS_OUT_OF_MEMORY);
     CHECK(prepared.rows == arena.get() && prepared.triangle_slots == 42 && prepared.output_rows == 57 &&
