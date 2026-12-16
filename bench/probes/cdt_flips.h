@@ -65,11 +65,6 @@ static inline int cdt_flip_needed(const unsigned char *points, unsigned i1, unsi
     return cdt_incircle(v2.x, v2.y, v3.x, v3.y, v4.x, v4.y, v1.x, v1.y) > 0;
 }
 
-static inline uint64_t cdt_flip_edge_key(unsigned a, unsigned b)
-{
-    return a < b ? ((uint64_t)a << 32) | b : ((uint64_t)b << 32) | a;
-}
-
 /* Null fixed table during bulk insertion. During repair consult the table
    before the geometric decision. Return zero only on flip-stack shortage. */
 static inline int cdt_flip_delaunay(cdt_topology_view mesh, const unsigned char *points,
@@ -80,7 +75,7 @@ static inline int cdt_flip_delaunay(cdt_topology_view mesh, const unsigned char 
         const unsigned t = cdt_flip_pop(todo);
         const cdt_flip_candidate c = cdt_flip_info(mesh.triangles, t, v1);
         if (c.opposite == UINT_MAX) continue;
-        if (fixed && cdt_edge_find(*fixed, cdt_flip_edge_key(c.v2, c.v4))) continue;
+        if (fixed && cdt_edge_find(*fixed, cdt_edge_key(c.v2, c.v4))) continue;
         if (!cdt_flip_needed(points, v1, c.v2, c.v3, c.v4)) continue;
 
         cdt_triangle_flip(mesh, t, c.opposite, v1, c.v2, c.v3, c.v4, c.n1, c.n2, c.n3, c.n4);

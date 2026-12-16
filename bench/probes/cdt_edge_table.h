@@ -6,6 +6,27 @@
 #include <stdint.h>
 #include <string.h>
 
+typedef struct cdt_edge_pair {
+    uint32_t v1, v2;
+} cdt_edge_pair;
+
+static inline cdt_edge_pair cdt_edge_pair_make(uint32_t a, uint32_t b)
+{
+    const cdt_edge_pair pair = {a < b ? a : b, a < b ? b : a};
+    return pair;
+}
+
+/* Endpoints are canonicalized once at construction. */
+static inline uint64_t cdt_edge_pair_key(cdt_edge_pair pair)
+{
+    return ((uint64_t)pair.v1 << 32) | pair.v2;
+}
+
+static inline uint64_t cdt_edge_key(uint32_t a, uint32_t b)
+{
+    return cdt_edge_pair_key(cdt_edge_pair_make(a, b));
+}
+
 typedef struct cdt_edge_entry {
     uint64_t key;
     uint32_t value, epoch;
@@ -85,6 +106,15 @@ static inline int cdt_edge_insert(cdt_edge_table *table, uint64_t key, uint32_t 
     *entry = item;
     ++table->count;
     *out = &entry->value;
+    return 1;
+}
+
+static inline int cdt_edge_assign(cdt_edge_table *table, uint64_t key, uint32_t value)
+{
+    uint32_t *out;
+    const int inserted = cdt_edge_insert(table, key, value, &out);
+    if (inserted < 0) return 0;
+    if (!inserted) *out = value;
     return 1;
 }
 

@@ -59,7 +59,7 @@ static int loop(unsigned mode)
     cdt_edge_table table = {NULL, entries, 0, 8, 1};
     uint32_t *value = NULL;
     const cdt_topology_view mesh = {(unsigned char *)rows, adjacent};
-    if (mode == 1) CHECK(cdt_edge_insert(&table, cdt_flip_edge_key(6, 4), 0, &value) == 1);
+    if (mode == 1) CHECK(cdt_edge_insert(&table, cdt_edge_key(6, 4), 0, &value) == 1);
     if (mode == 2) points[6].y = 1;
     CHECK(cdt_flip_delaunay(mesh, (const unsigned char *)points, mode == 1 ? &table : NULL, 3, &stack) == (mode != 4));
     const int accepted = mode == 0 || mode == 4;

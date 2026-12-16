@@ -43,7 +43,7 @@ deps_status cdt_arena_prepare(const deps_xy *xy, size_t point_count,
     if (hull.capStatus() != DEPS_OK) return hull.capStatus();
     if (edge_count) {
         // Reserve the input count once; split edges can still grow it.
-        if (!hull.fixedEdges.reserve(edge_count)) return DEPS_OUT_OF_MEMORY;
+        if (!cdt_edge_reserve(&hull.fixedEdges, edge_count)) return DEPS_OUT_OF_MEMORY;
         hull.insertEdges(edges, edges + edge_count, [](const deps_edge &e) { return e.first - 1; },
                                                     [](const deps_edge &e) { return e.second - 1; });
         if (hull.capStatus() != DEPS_OK) return hull.capStatus();

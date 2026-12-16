@@ -8,7 +8,7 @@ enum { key_count = 257 };
 
 static uint64_t key(unsigned i)
 {
-    return (uint64_t)i << 32 | (i + 1);
+    return cdt_edge_key(i + 1, i);
 }
 
 static uint32_t next(uint32_t *state)
@@ -25,6 +25,11 @@ int main(void)
     unsigned char present[key_count] = {0};
     uint32_t values[key_count];
     uint32_t *entry = NULL;
+    const cdt_edge_pair pair = cdt_edge_pair_make(UINT32_MAX, UINT32_MAX-1);
+    CHECK(pair.v1 == UINT32_MAX-1 && pair.v2 == UINT32_MAX);
+    CHECK(cdt_edge_pair_key(pair) == UINT64_C(0xfffffffeffffffff));
+    CHECK(cdt_edge_key(UINT32_MAX-1, UINT32_MAX) == cdt_edge_pair_key(pair));
+    CHECK(cdt_edge_key(UINT32_MAX, 0) == UINT32_MAX && cdt_edge_key(0, 0) == 0);
     for (unsigned i = 0; i < key_count; ++i) {
         CHECK(cdt_edge_insert(&table, key(i), i, &entry) == 1 && *entry == i);
         present[i] = 1;
@@ -44,6 +49,11 @@ int main(void)
         } else if (op < 13) {
             cdt_edge_erase(&table, key(i));
             present[i] = 0;
+        } else if (op == 13) {
+            const uint32_t value = next(&seed);
+            CHECK(cdt_edge_assign(&table, key(i), value));
+            present[i] = 1;
+            values[i] = value;
         } else if (step % 233 == 0) {
             cdt_edge_clear(&table);
             memset(present, 0, sizeof present);
@@ -68,7 +78,11 @@ int main(void)
     uint32_t *before = entry;
     CHECK(cdt_edge_insert(&short_table, key(4), 4, &entry) == -1 && entry == before && short_table.count == 4);
     CHECK(cdt_edge_reserve(&short_table, 4) && !cdt_edge_reserve(&short_table, SIZE_MAX));
+    CHECK(!cdt_edge_assign(&short_table, key(4), 5));
     CHECK(short_scratch.used == short_scratch.capacity && !cdt_edge_find(short_table, key(4)));
+    CHECK(cdt_edge_assign(&short_table, key(0), 37));
+    CHECK(cdt_edge_insert(&short_table, key(0), 0, &entry) == 0 && *entry == 37);
+    *entry = 0;
     for (unsigned i = 0; i < 4; ++i) {
         entry = cdt_edge_find(short_table, key(i));
         CHECK(entry && *entry == i);

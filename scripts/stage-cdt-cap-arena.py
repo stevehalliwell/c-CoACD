@@ -20,7 +20,7 @@ def replace(text, old, new, count=1):
 def cavity_signatures(text):
     text = replace(text, 'const std::vector<VertInd>& poly', 'const cdt_arena_rows<VertInd>& poly', 3)
     text = replace(text, 'std::vector<TriInd>& trianglesToReuse', 'cdt_arena_rows<TriInd>& trianglesToReuse', 2)
-    return replace(text, 'unordered_map<Edge, TriInd>& outerTris', 'cdt_arena_edges<Edge>& outerTris', 2)
+    return replace(text, 'unordered_map<Edge, TriInd>& outerTris', 'cdt_edge_table& outerTris', 2)
 
 
 def task_signatures(text):
@@ -46,7 +46,7 @@ def implementation(text):
                          '               fixedEdges.find(flippedEdge) != fixedEdges.end())',
                    '            if(fixedEdges.contains(flippedEdge))')
     text = replace(text, '    unordered_map<Edge, TriInd> outerTris;',
-                   '    auto& outerTris = m_outerTriangles;\n    outerTris.clear();')
+                   '    auto& outerTris = m_outerTriangles;\n    cdt_edge_clear(&outerTris);')
     text = replace(text, 'outerTris.insert(std::make_pair(e, outer)).second', 'outerTris.insert(e, outer)', 2)
     text = replace(text, '    std::vector<TriInd> intersected(1, iT);\n    std::vector<VertInd> polyL, polyR;',
                    '    auto& intersected = m_cavityTriangles;\n'
@@ -178,21 +178,25 @@ def storage_status(text):
     text = replace(text, '\n    m_nearPtLocator.initialize(vertices);',
                    '\n    if(!m_nearPtLocator.initialize(vertices)) m_capStatus = DEPS_OUT_OF_MEMORY;')
     text = replace(text, '    fixedEdges.insert(edge);',
-                   '    if(fixedEdges.insert(edge) < 0) m_capStatus = DEPS_OUT_OF_MEMORY;')
-    for lhs, rhs in [('Edge(iA, iVL)', 'iA, iVL'), ('Edge(iA, iVR)', 'iA, iVR'),
-                     ('Edge(polyL.back(), iB)', 'polyL.back(), iB'), ('Edge(polyR.back(), iB)', 'polyR.back(), iB')]:
-        text = replace(text, f'    outerTris[{lhs}] = edgeNeighbor(t, {rhs});',
-                       f'    if(!outerTris.assign({lhs}, edgeNeighbor(t, {rhs})))\n'
+                   '    uint32_t* slot;\n'
+                   '    if(cdt_edge_insert(&fixedEdges, cdt_edge_pair_key(edge), 0, &slot) < 0)\n'
+                   '        m_capStatus = DEPS_OUT_OF_MEMORY;')
+    for ends in ('iA, iVL', 'iA, iVR', 'polyL.back(), iB', 'polyR.back(), iB'):
+        text = replace(text, f'    outerTris[Edge({ends})] = edgeNeighbor(t, {ends});',
+                       f'    if(!cdt_edge_assign(&outerTris, cdt_edge_key({ends}), edgeNeighbor(t, {ends})))\n'
                        '    { m_capStatus = DEPS_OUT_OF_MEMORY; return; }')
     text = replace(text, '            if(!outerTris.insert(e, outer))\n'
                          '                outerTris.at(e) = noNeighbor; // hanging edge detected',
-                   '            const int inserted = outerTris.insert(e, outer);\n'
+                   '            uint32_t* slot;\n'
+                   '            const int inserted = cdt_edge_insert(&outerTris, cdt_edge_pair_key(e), outer, &slot);\n'
                    '            if(inserted < 0) { m_capStatus = DEPS_OUT_OF_MEMORY; return; }\n'
-                   '            if(!inserted) *outerTris.find(e) = noNeighbor; // hanging edge detected', 2)
-    text = replace(text, '        const TriInd outerTri = outerTris.at(outerEdge);',
-                   '        auto* const outer = outerTris.find(outerEdge);\n'
-                   '        if(!outer) { m_capStatus = DEPS_ERROR; return; }\n'
-                   '        const TriInd outerTri = *outer;', 2)
+                   '            if(!inserted) *slot = noNeighbor; // hanging edge detected', 2)
+    for ends in ('b, c', 'c, a'):
+        text = replace(text, f'        const Edge outerEdge({ends});\n'
+                       '        const TriInd outerTri = outerTris.at(outerEdge);',
+                       f'        auto* const outer = cdt_edge_find(outerTris, cdt_edge_key({ends}));\n'
+                       '        if(!outer) { m_capStatus = DEPS_ERROR; return; }\n'
+                       '        const TriInd outerTri = *outer;')
     text = replace(text, '            outerTris.at(outerEdge) = iT;', '            *outer = iT;', 2)
     for side, tri, other in [('L', 'iTL', 'iTR'), ('R', 'iTR', 'iTL')]:
         text = check_call(text, f'poly{side}, outerTris, {tri}, {other}, intersected, tppIterations);', continuation=True)
@@ -365,18 +369,19 @@ def cap_header(text):
     start = edges.index('    if(isFinalized())')
     end = edges.index('    for(; first != last; ++first)', start)
     edges = edges[:start] + '''    cdt_arena_rows<TriangulatePseudoPolygonTask> tppIterations{vertices.arena};
-    cdt_arena_rows<Edge> remaining{vertices.arena};
+    cdt_arena_rows<cdt_edge_pair> remaining{vertices.arena};
 ''' + edges[end:]
     edges = replace(edges, ' + m_nTargetVerts)', ' + nSuperTriangleVertices)', 2)
     edges = replace(edges, '        insertEdge(edge, edge, remaining, tppIterations);',
                     '        insertEdge(edge, remaining, tppIterations);\n'
                     '        if(m_capStatus != DEPS_OK) return;')
+    edges = replace(edges, '        const Edge edge(', '        const cdt_edge_pair edge = cdt_edge_pair_make(')
     notice = text.split('#ifndef', 1)[0]
     return notice + '''#ifndef COACD_STAGED_CAP_TRIANGULATION_H
 #define COACD_STAGED_CAP_TRIANGULATION_H
 
 #include "CDTUtils.h"
-#include "cdt_arena_edges.h"
+#include "cdt_edge_table.h"
 #include "cdt_arena_rows.h"
 #include "cdt_triangle_rows.h"
 #include "deps.h"
@@ -390,14 +395,14 @@ class Triangulation {
 public:
     cdt_arena_rows<V2d<T>> vertices;
     cdt_arena_rows<Triangle> triangles;
-    cdt_arena_edges<Edge> fixedEdges;
+    cdt_edge_table fixedEdges{nullptr, nullptr, 0, 0, 1};
 
     void setCapScratch(cdt_flip_stack& flip, cdt_cap_scratch& arena)
     {
         m_flipScratch = &flip;
         vertices.arena = triangles.arena = m_vertTris.arena = &arena;
         m_cavityTriangles.arena = m_cavityLeft.arena = m_cavityRight.arena = &arena;
-        fixedEdges.table.arena = m_outerTriangles.table.arena = &arena;
+        fixedEdges.arena = m_outerTriangles.arena = &arena;
     }
     deps_status capStatus() const { return m_capStatus; }
 
@@ -428,15 +433,15 @@ private:
     void changeNeighbor(TriInd iT, VertInd iVedge1, VertInd iVedge2, TriInd newNeighbor);
     void setAdjacentTriangle(VertInd v, TriInd t);
 
-    void insertEdge(Edge edge, cdt_arena_rows<Edge>& remaining, Tasks& tppIterations);
-    void insertEdgeIteration(Edge edge, cdt_arena_rows<Edge>& remaining, Tasks& tppIterations);
-    void fixEdge(const Edge& edge);
-    void splitFixedEdge(const Edge& edge, VertInd iSplitVert);
+    void insertEdge(cdt_edge_pair edge, cdt_arena_rows<cdt_edge_pair>& remaining, Tasks& tppIterations);
+    void insertEdgeIteration(cdt_edge_pair edge, cdt_arena_rows<cdt_edge_pair>& remaining, Tasks& tppIterations);
+    void fixEdge(cdt_edge_pair edge);
+    void splitFixedEdge(cdt_edge_pair edge, VertInd iSplitVert);
     VertInd addSplitEdgeVertex(const V2d<T>& splitVert, TriInd iT, TriInd iTopo);
-    VertInd splitFixedEdgeAt(const Edge& edge, const V2d<T>& splitVert, TriInd iT, TriInd iTopo);
-    void triangulatePseudoPolygon(const cdt_arena_rows<VertInd>& poly, cdt_arena_edges<Edge>& outerTris,
+    VertInd splitFixedEdgeAt(cdt_edge_pair edge, const V2d<T>& splitVert, TriInd iT, TriInd iTopo);
+    void triangulatePseudoPolygon(const cdt_arena_rows<VertInd>& poly, cdt_edge_table& outerTris,
                                   TriInd iT, TriInd iN, cdt_arena_rows<TriInd>& trianglesToReuse, Tasks& iterations);
-    void triangulatePseudoPolygonIteration(const cdt_arena_rows<VertInd>& poly, cdt_arena_edges<Edge>& outerTris,
+    void triangulatePseudoPolygonIteration(const cdt_arena_rows<VertInd>& poly, cdt_edge_table& outerTris,
                                            cdt_arena_rows<TriInd>& trianglesToReuse, Tasks& iterations);
     IndexSizeType findDelaunayPoint(const cdt_arena_rows<VertInd>& poly, IndexSizeType iA, IndexSizeType iB) const;
 
@@ -452,7 +457,7 @@ private:
     static_assert(offsetof(Triangle, neighbors) == offsetof(cdt_triangle_row, neighbors));
     cdt_arena_rows<TriInd> m_cavityTriangles, m_vertTris;
     cdt_arena_rows<VertInd> m_cavityLeft, m_cavityRight;
-    cdt_arena_edges<Edge> m_outerTriangles;
+    cdt_edge_table m_outerTriangles{nullptr, nullptr, 0, 0, 1};
 };
 
 ''' + one_type(vertices + '\n' + edges) + '''
@@ -517,7 +522,12 @@ triangulatePseudoPolygonIteration findDelaunayPoint insertVertices_KDTreeBFS set
     keep = body.index('            // split edge at the intersection of two constraint edges', start)
     end = body.index('        case IntersectingConstraintEdges::DontCheck:', keep)
     end_switch = body.index('\n\n        const PtLineLocation', end)
-    body = body[:start] + '        if(fixedEdges.contains(Edge(iVL, iVR)))\n        {\n' + body[keep:end] + body[end_switch:]
+    body = body[:start] + ('        const Edge crossed = cdt_edge_pair_make(iVL, iVR);\n'
+                           '        if(cdt_edge_find(fixedEdges, cdt_edge_pair_key(crossed)))\n'
+                           '        {\n') + body[keep:end] + body[end_switch:]
+    body = replace(body, 'splitFixedEdgeAt(Edge(iVL, iVR), newV, iT, iTopo);',
+                   'splitFixedEdgeAt(crossed, newV, iT, iTopo);')
+    body = replace(body, 'fixedEdges.erase(edge);', 'cdt_edge_erase(&fixedEdges, cdt_edge_pair_key(edge));')
     body = replace(body, '    const Edge originalEdge,\n', '', 2)
     body = replace(body, ', originalEdge)', ')', 4)
     body = replace(body, 'insertEdgeIteration(edge, originalEdge, remaining, tppIterations);',
@@ -534,9 +544,9 @@ triangulatePseudoPolygonIteration findDelaunayPoint insertVertices_KDTreeBFS set
     end = body.index('\n}\n', start)
     body = body[:start] + '''
 {
-    assert(KeepConstraints || fixedEdges.table.count == 0);
+    assert(KeepConstraints || fixedEdges.count == 0);
     if(!cdt_flip_delaunay(topologyView(), reinterpret_cast<const unsigned char*>(vertices.begin()),
-                         KeepConstraints ? &fixedEdges.table : nullptr, iV1, &triStack))
+                         KeepConstraints ? &fixedEdges : nullptr, iV1, &triStack))
         m_capStatus = DEPS_OUT_OF_MEMORY;''' + body[end:]
     preamble = replace(preamble, '#include "cdt_bulk_order.h"',
                        '#include "cdt_bulk_order.h"\n#include "cdt_constraint_fan.h"\n'
@@ -566,6 +576,13 @@ triangulatePseudoPolygonIteration findDelaunayPoint insertVertices_KDTreeBFS set
         start = body.index(marker, body.index(f'::{method}('))
         end = body.index('\n}\n', start)
         body = body[:start] + replacement + body[end:]
+    body, count = re.subn(r'\bconst Edge (\w+)\(([^;\n]+)\);', r'const Edge \1 = cdt_edge_pair_make(\2);', body)
+    if count != 6:
+        raise ValueError('staged cap edge constructor inventory changed')
+    body = replace(body, 'const Edge& edge', 'cdt_edge_pair edge', 3)
+    body = re.sub(r'\bEdge\(', 'cdt_edge_pair_make(', body)
+    body = re.sub(r'\bEdge\b', 'cdt_edge_pair', body)
+    body = re.sub(r'\.(v[12])\(\)', r'.\1', body)
     return preamble + 'namespace CDT {\n\n' + one_type(body) + '\n} // namespace CDT\n'
 
 
@@ -582,8 +599,7 @@ def utils_header(text):
         ('/// X- coordinate getter for V2d', '#ifdef CDT_USE_64_BIT_INDEX_TYPE'),
         ('    /// Envelop box around a point\n', '    /// Envelop box around a point with given coordinates'),
         ('    /// Envelop box around a collection of points\n', '};\n\n/// Edge connecting'),
-        ('/// Edges\' vertices', 'private:\n    std::pair<VertInd, VertInd>'),
-        ('/// Get edge first vertex', '/// Triangulation triangle'),
+        ('/// Edge connecting two vertices', '/// Triangulation triangle'),
         ('    /// Next triangle adjacent to a vertex', '    /// Check if triangle contains a vertex'),
         ('typedef std::vector<Triangle> TriangleVec;', '/// Relative location of point to a line'),
         ('/// Check if point a lies inside of, outside of, or on an edge of a triangle',
@@ -594,7 +610,6 @@ def utils_header(text):
         ('//*****************************************************************************\n// Specialize hash functions', '#endif // header guard'),
     ):
         text = cut(text, first, last)
-    text = replace(text, '/// @note: hash Edge is specialized at the bottom\n', '')
     text = replace(text, 'typedef std::vector<TriInd> TriIndVec;  ///< Vector of triangle indices\n', '')
     for namespace in ('std', 'boost'):
         for name in ('get', 'make_tuple', 'tie', 'tuple', 'unordered_map', 'unordered_set'):
@@ -603,7 +618,7 @@ def utils_header(text):
                    '<boost/functional/hash.hpp>', '<boost/tuple/tuple.hpp>',
                    '<boost/unordered_map.hpp>', '<boost/unordered_set.hpp>'):
         text = replace(text, f'#include {header}\n', '')
-    return replace(text, '#include <limits>\n', '#include <limits>\n#include <utility>\n')
+    return text
 
 
 def utils(text):

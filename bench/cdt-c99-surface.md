@@ -116,3 +116,11 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - 161,376 ordered fan queries, 240 edge checks and 24 pivots match pinned CDT on Windows and Linux, including exact and one-ULP-below tolerance ties. Exact replay for 17,251 captured caps and 71 synthetics per platform. Windows ReleaseFast build/test 61/61; sixteen fresh cold processes match frozen hulls and probes.
 - Warm vs `27179a5`: five of six medians 1.3–3.1% lower; one +0.2% (28/36 paired wins). Shortcut alone: 1.3–3.0% lower (31/36 wins). Cold frame/teapot wall −4.0%/+0.7%, CPU flat/+1.6%. Both frame wall blocks improved; no general cold gain. Peak working set and private commit within 0.3%.
 - Local evidence: `build/bench/cdt-arena/c99-constraint-fan/`.
+
+## C99 constraint edges
+
+- Store sorted `cdt_edge_pair` values in the constraint stack and call the C99 fixed/outer tables directly. Keep endpoint and split order, key bits, and assign vs insert behavior. Reuse the returned value slot when a duplicate cavity edge marks a hanging boundary. Delete staged `Edge` and the 28-line C++ table adapter.
+- Staged CDT headers 1,288 → 1,253 lines. Optimized Windows kernel code 31,774 → 31,403 B (−1.2%). Replay arena and flip peaks unchanged.
+- 40,000 strict-C99 table operations, canonical limit keys, duplicate/assign and shortage checks passed on Windows Debug/Fast and Linux. Exact 17,251 captures and 71 synthetics per platform. Windows build/test 59/59; sixteen cold processes match frozen hulls and probes.
+- Warm vs `4fdcc4d`: two capture orders plus a confirmation, 30/54 wins, paired medians −2.2% to +8.9%. Public frame medians +0.6%, +8.9%, +3.8%; no warm gain from the port. Cold frame/teapot wall +2.6%/−1.2%, CPU +1.0%/−0.3%. Peak working set and private commit within 0.4%. Keep this benchmark-only; revisit frame cost before adoption.
+- Local evidence: `build/bench/cdt-arena/c99-constraint-edges/`.
