@@ -173,3 +173,11 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - Eight direct growth, alignment, shortage and reuse cases pass on Windows Debug/ReleaseFast and Linux. All 17,251 captures and 71 synthetics per platform exact, with unchanged arena and flip peaks. Windows ReleaseFast 73/73. Sixteen fresh Windows processes match frozen hulls and probes.
 - Contended host vs `495dac3`: warm paired medians −1.2% to −5.8%, 27/36 wins. Cold frame/teapot wall −1.8%/+3.9%, CPU −2.9%/−0.6%, process peaks within 1.2%. No clean latency claim. Retest this and the initial-row checkpoint without concurrent host work.
 - Local evidence: `build/bench/cdt-arena/c99-row-growth/`.
+
+## C99 vertex insertion and fixed-edge repair
+
+- Port the FIFO bulk driver, initial walk/split/flip, and fixed crossing repair. Preserve starts, triangle IDs, LIFO flips, guarded rewind and statuses. Initial flips skip the fixed table. Repair keeps it live through flips, then erases the crossed edge and inserts halves in order. Publish the split ID only on success.
+- Staging script 511 → 184 lines. Generated headers 367 → 156 lines in one header; add 108 C99 lines. Optimized Windows kernel code 29,802 → 29,747 B; benchmark executable 1,593,856 → 1,593,344 B. Staged constraint scheduling remains.
+- Eight direct cases pass on Windows Debug/ReleaseFast and Linux, including both insertion paths, short flip/table spans and rewind with or without growth. All 17,251 captured caps and 71 synthetics per platform exact; arena and flip peaks unchanged. Windows ReleaseFast 75/75. Sixteen fresh Windows processes match frozen hulls and probes.
+- Contended host vs `a3491a7`: warm paired medians −1.3% to −2.9%, 28/36 wins. Cold frame/teapot wall +2.7%/−0.5%, CPU −3.1%/−1.3%, process peaks within 0.6%. Cold blocks disagree on wall direction. No clean latency claim.
+- Local evidence: `build/bench/cdt-arena/c99-vertex-insertion/`.

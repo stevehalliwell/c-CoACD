@@ -50,9 +50,10 @@ deps_status cdt_arena_prepare(const deps_xy *xy, size_t point_count,
         if (hull.capStatus() != DEPS_OK) return hull.capStatus();
     }
     size_t count = 0;
-    const auto *rows = static_cast<const cdt_triangle_row *>(hull.triangles.items);
-    for (size_t i = 0; i < hull.triangles.count; ++i) count += !touches_super_triangle(rows[i]);
-    *prepared = {rows, hull.triangles.count, count};
+    const auto &triangles = hull.mesh.triangles;
+    const auto *rows = static_cast<const cdt_triangle_row *>(triangles.items);
+    for (size_t i = 0; i < triangles.count; ++i) count += !touches_super_triangle(rows[i]);
+    *prepared = {rows, triangles.count, count};
     if (usage) *usage = {work.peak, arena.peak};
     return DEPS_OK;
 }

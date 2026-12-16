@@ -273,6 +273,14 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&row_growth_check.step);
     b.step("test-cdt-row-growth", "Check strict-C99 cap row growth, shortage and reuse").dependOn(&row_growth_check.step);
 
+    const cdt_insert = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    cdt_insert.addIncludePath(b.path("bench/probes"));
+    cdt_insert.addIncludePath(b.path("src"));
+    cdt_insert.addCSourceFiles(.{ .files = &.{ "tests/check_cdt_cap_insert.c", "bench/probes/cdt_predicates.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+    const insert_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-cap-insert", .root_module = cdt_insert }));
+    test_step.dependOn(&insert_check.step);
+    b.step("test-cdt-vertex-insertion", "Check strict-C99 vertex insertion, split repair and scratch rewind").dependOn(&insert_check.step);
+
     const cdt_bench_step = b.step("build-bench-cdt-arena", "Install the benchmark-only arena CDT solver");
     const cdt_check_step = b.step("test-cdt-arena-solver", "Check the benchmark-only CDT caller and output contract");
     if (cdt_arena_overlay == null or phase_timing or gate_capture or cdt_capture or experimental_hulls) {
