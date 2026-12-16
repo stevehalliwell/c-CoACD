@@ -3,7 +3,7 @@
 #define COACD_DEFINE_NEW_PROBE
 #include "allocation_scope.h"
 #include "cdt_cap_arena.h"
-#include "cdt_cap_capture.h"
+#include "cdt_cap_input.h"
 #include "deps_buffers.h"
 
 #include <algorithm>
@@ -11,21 +11,14 @@
 #include <cmath>
 #include <memory>
 #include <random>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace {
-using Triangle = std::array<int, 3>;
+using coacd::cdt_capture::Cap;
+using coacd::cdt_capture::Triangle;
+using coacd::cdt_capture::read_capture;
 constexpr Triangle sentinel{-91, -92, -93};
-using coacd::cdt_capture::Header;
-
-struct Cap {
-    std::vector<deps_xy> points;
-    std::vector<deps_edge> edges;
-    std::vector<Triangle> expected;
-    deps_status status = DEPS_OK;
-};
 
 struct Stats {
     size_t calls = 0, points = 0, edges = 0, triangles = 0, declines = 0;
@@ -143,45 +136,6 @@ struct Replay {
     }
 };
 
-bool read_capture(std::FILE *file, Replay &replay, Stats &stats)
-{
-    if (std::fseek(file, 0, SEEK_END)) return false;
-    const long length = std::ftell(file);
-    if (length < long(sizeof(coacd::cdt_capture::magic)) || length > long(coacd::cdt_capture::limit) ||
-        std::fseek(file, 0, SEEK_SET)) return false;
-    size_t left = static_cast<size_t>(length);
-    auto read = [&](void *data, size_t width, size_t count) {
-        if (count > left / width || (count && std::fread(data, width, count, file) != count)) return false;
-        left -= count * width;
-        return true;
-    };
-    constexpr auto &expected_magic = coacd::cdt_capture::magic;
-    char magic[sizeof expected_magic];
-    if (!read(magic, 1, sizeof magic) || std::memcmp(magic, expected_magic, sizeof magic)) return false;
-
-    Cap cap;
-    while (left) {
-        Header header;
-        if (!read(&header, sizeof header, 1) || (header.status != DEPS_OK && header.status != DEPS_NO_RESULT) ||
-            (header.status == DEPS_NO_RESULT && header.triangles)) return false;
-        auto read_rows = [&](auto &rows, size_t count) {
-            const size_t width = sizeof(typename std::remove_reference_t<decltype(rows)>::value_type);
-            if (count > left / width) return false;
-            rows.resize(count);
-            return read(rows.data(), width, count);
-        };
-        if (!read_rows(cap.points, header.points) || !read_rows(cap.edges, header.edges) ||
-            !read_rows(cap.expected, header.triangles)) return false;
-        for (const auto &p : cap.points) if (!std::isfinite(p.x) || !std::isfinite(p.y)) return false;
-        for (const auto &edge : cap.edges)
-            if (edge.first < 1 || uint32_t(edge.first) > header.points ||
-                edge.second < 1 || uint32_t(edge.second) > header.points) return false;
-        cap.status = static_cast<deps_status>(header.status);
-        if (!replay.check(cap, stats, false)) return false;
-    }
-    return stats.calls != 0;
-}
-
 bool synthetic(Replay &replay, Stats &stats)
 {
     const std::vector<deps_xy> square{{0, 0}, {1, 0}, {1, 1}, {0, 1}};
@@ -258,7 +212,7 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; ++i) {
         const std::unique_ptr<std::FILE, decltype(&std::fclose)> file(std::fopen(argv[i], "rb"), std::fclose);
         stats = {};
-        if (!file || !read_capture(file.get(), replay, stats)) {
+        if (!file || !read_capture(file.get(), [&](const Cap &cap) { return replay.check(cap, stats, false); })) {
             std::fprintf(stderr, "CDT capture %d: invalid input or exact replay failed near cap %zu\n", i, stats.calls);
             return 1;
         }
