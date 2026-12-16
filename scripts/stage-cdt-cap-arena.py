@@ -371,7 +371,6 @@ def cap_header(text):
     edges = replace(edges, '        insertEdge(edge, edge, remaining, tppIterations);',
                     '        insertEdge(edge, remaining, tppIterations);\n'
                     '        if(m_capStatus != DEPS_OK) return;')
-    rng = text[text.index('/// SplitMix64'):text.index('template <class RandomIt>')].rstrip()
     notice = text.split('#ifndef', 1)[0]
     return notice + '''#ifndef COACD_STAGED_CAP_TRIANGULATION_H
 #define COACD_STAGED_CAP_TRIANGULATION_H
@@ -385,10 +384,6 @@ def cap_header(text):
 #include <type_traits>
 
 namespace CDT {
-
-namespace detail {
-''' + rng + '''
-}
 
 template<typename T>
 class Triangulation {
@@ -425,7 +420,6 @@ private:
     void insertVertexInsideTriangle(VertInd v, TriInd iT, cdt_flip_stack& newTriangles);
     void insertVertexOnEdge(VertInd v, TriInd iT1, TriInd iT2, cdt_flip_stack& newTriangles);
     array<TriInd, 2> walkingSearchTrianglesAt(VertInd iV, VertInd startVertex) const;
-    TriInd walkTriangles(VertInd startVertex, const V2d<T>& pos) const;
     template<bool KeepConstraints> void ensureDelaunayByEdgeFlips(VertInd iV1, cdt_flip_stack& triStack);
     void edgeFlipInfo(TriInd iT, VertInd iV1, TriInd& iTopo, VertInd& iV2,
                       VertInd& iV3, VertInd& iV4, TriInd& n1, TriInd& n2, TriInd& n3, TriInd& n4);
@@ -473,7 +467,7 @@ def cap_implementation(text):
     live = '''addTriangle fixEdge splitFixedEdge addSplitEdgeVertex splitFixedEdgeAt
 insertEdgeIteration insertEdge intersectedTriangle addSuperTriangle addNewVertex insertVertex
 ensureDelaunayByEdgeFlips edgeFlipInfo isFlipNeeded flipEdge insertVertexInsideTriangle
-insertVertexOnEdge walkTriangles walkingSearchTrianglesAt changeNeighbor triangulatePseudoPolygon
+insertVertexOnEdge walkingSearchTrianglesAt changeNeighbor triangulatePseudoPolygon
 triangulatePseudoPolygonIteration findDelaunayPoint insertVertices_KDTreeBFS edgeTriangles
 hasEdge setAdjacentTriangle pivotVertexTriangleCW'''.split()
     expected = Counter(live + ['addTriangle', 'changeNeighbor'])
@@ -546,7 +540,38 @@ hasEdge setAdjacentTriangle pivotVertexTriangleCW'''.split()
     start = body.index('    if(iV1 < 3) // flip-candidate edge touches super-triangle')
     end = body.index('    if(iV3 < 3) // flip-candidate edge touches super-triangle', start)
     body = body[:start] + body[end:]
+    preamble = replace(preamble, '#include "cdt_bulk_order.h"', '#include "cdt_bulk_order.h"\n#include "cdt_walk.h"')
+    start = body.index('\n{\n', body.index('::walkingSearchTrianglesAt('))
+    end = body.index('\n}\n', start)
+    body = body[:start] + '''
+{
+    static_assert(std::is_same_v<T, double>);
+    static_assert(std::is_same_v<TriInd, unsigned> && std::is_same_v<VertInd, unsigned>);
+    static_assert(noNeighbor == UINT_MAX);
+    static_assert(std::is_standard_layout_v<Triangle> && std::is_trivially_copyable_v<Triangle>);
+    static_assert(sizeof(Triangle) == sizeof(cdt_walk_row));
+    static_assert(sizeof(VerticesArr3) == sizeof(cdt_walk_row::vertices));
+    static_assert(sizeof(NeighborsArr3) == sizeof(cdt_walk_row::neighbors));
+    static_assert(offsetof(Triangle, vertices) == offsetof(cdt_walk_row, vertices));
+    static_assert(offsetof(Triangle, neighbors) == offsetof(cdt_walk_row, neighbors));
+    static_assert(std::is_standard_layout_v<V2d<T>> && sizeof(V2d<T>) == sizeof(cdt_walk_point));
+    static_assert(offsetof(V2d<T>, x) == offsetof(cdt_walk_point, x));
+    static_assert(offsetof(V2d<T>, y) == offsetof(cdt_walk_point, y));
+    const auto& v = vertices[iV];
+    const cdt_walk_hit hit = cdt_walk_locate(
+        reinterpret_cast<const unsigned char*>(vertices.begin()),
+        reinterpret_cast<const unsigned char*>(triangles.begin()), m_vertTris[startVertex], {v.x, v.y});
+    return {hit.first, hit.second};''' + body[end:]
     return preamble + 'namespace CDT {\n\n' + one_type(body) + '\n} // namespace CDT\n'
+
+
+def utils_header(text):
+    start = text.index('/// Location of point on a triangle')
+    end = text.index('/// Relative location of point to a line', start)
+    text = text[:start] + text[end:]
+    start = text.index('/// Check if point a lies inside of, outside of, or on an edge of a triangle')
+    end = text.index('/// Opposed neighbor index from vertex index', start)
+    return text[:start] + text[end:]
 
 
 def utils(text):
@@ -563,7 +588,12 @@ def utils(text):
     text = replace(text, '    using namespace predicates::adaptive;\n', '', 2)
     for name in ('vertex', 'neighbor'):
         text = replace(text, f'throw std::runtime_error("Invalid {name} index");', 'std::abort();')
-    return text
+    start = text.index('CDT_INLINE_IF_HEADER_ONLY bool isOnEdge(')
+    end = text.index('template <typename T>\nT orient2D', start)
+    text = text[:start] + text[end:]
+    start = text.index('template <typename T>\nPtTriLocation::Enum locatePointTriangle(')
+    end = text.index('CDT_INLINE_IF_HEADER_ONLY Index opoNbr(', start)
+    return text[:start] + text[end:]
 
 
 def main():
@@ -581,7 +611,7 @@ def main():
             raise ValueError('expected clean CDT headers at ' + PIN)
         results = {}
         for name, transform in [('Triangulation.h', cap_header), ('Triangulation.hpp', cap_implementation),
-                                ('CDTUtils.h', None), ('CDTUtils.hpp', utils)]:
+                                ('CDTUtils.h', utils_header), ('CDTUtils.hpp', utils)]:
             text = (CDT / 'CDT/include' / name).read_text(encoding='utf-8')
             results[name] = transform(text) if transform else text
         out.mkdir(parents=True)

@@ -190,6 +190,15 @@ pub fn build(b: *std.Build) void {
     const predicate_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-predicates", .root_module = cdt_predicates }));
     b.step("test-cdt-predicates", "Compare strict-C99 cap predicates against pinned CDT").dependOn(&predicate_check.step);
 
+    const cdt_walk = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+    cdt_walk.addIncludePath(b.path("bench/probes"));
+    cdt_walk.addIncludePath(b.path("3rd/cdt/CDT/include"));
+    cdt_walk.addCSourceFiles(.{ .files = &.{ "bench/probes/cdt_predicates.c", "tests/cdt_walk_c99.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+    cdt_walk.addCSourceFiles(.{ .files = &.{"tests/check_cdt_walk.cpp"}, .flags = &.{"-std=c++20"} });
+    const walk_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-walk", .root_module = cdt_walk }));
+    test_step.dependOn(&walk_check.step);
+    b.step("test-cdt-walk", "Compare strict-C99 cap walk hits against pinned CDT").dependOn(&walk_check.step);
+
     const cdt_bench_step = b.step("build-bench-cdt-arena", "Install the benchmark-only arena CDT solver");
     const cdt_check_step = b.step("test-cdt-arena-solver", "Check the benchmark-only CDT caller and output contract");
     if (cdt_arena_overlay == null or phase_timing or gate_capture or cdt_capture or experimental_hulls) {

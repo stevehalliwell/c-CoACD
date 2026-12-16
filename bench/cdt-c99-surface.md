@@ -75,3 +75,11 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - 17,251 captured caps and 71 synthetic cases per platform matched on Windows and Linux. Debug Windows public capture and synthetics passed. Four frozen hulls, eight probes, and Windows ReleaseFast build/test 52/52 passed. Arena and flip peaks unchanged.
 - Against `11b23c0`, two warmed runs give 3.0–5.6% lower paired medians across three Windows captures (26/36 paired wins). Against pruning alone, medians 1.5–5.1% lower (14/18 wins). Sixteen cold Windows runs across public frame and teapot stayed exact. Wall medians +1.4%/−0.2%; CPU medians −2.6%/−5.5%. Peak working set and private commit median differences below 1%. No cold wall-time gain established.
 - Local evidence: `build/bench/cdt-arena/cap-topology-specialization/`.
+
+## C99 triangle walk
+
+- Borrow points and triangle rows without allocation. Verify C++ member types, sizes and offsets. Keep the pinned per-walk SplitMix offsets and first matching neighbor. Classify the final triangle from its three already-computed determinants instead of evaluating them again. Remove the unused staged C++ walk, RNG, and point-in-triangle helpers.
+- Staged CDT headers 1,996 → 1,950 lines; 85 new C99 lines. Windows optimized kernel code 32,218 → 31,453 B (−2.4%). Arena and flip peaks unchanged.
+- 100,000 ordered grid hits matched the pinned walk in Windows Debug/ReleaseFast and Linux. 17,251 captured caps and 71 synthetics per platform stayed exact. Windows ReleaseFast build/test 55/55; sixteen Windows fresh processes passed frozen hull and probe checks.
+- Warm vs `43cd373`: five of six capture medians 3.8–7.0% lower; one +0.3% (26/36 paired wins). Cold public frame/teapot wall medians +4.4%/−11.8%, CPU −1.0%/−0.7%. Teapot wall delta varied by block (−9.6%/−2.8%). No general cold gain. Peak working set and private commit medians within 0.7%.
+- Local evidence: `build/bench/cdt-arena/c99-walk/`.
