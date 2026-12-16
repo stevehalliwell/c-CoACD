@@ -132,3 +132,11 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - Direct C99 tests pass ordered splits, all external edge slots, cocircular ties, missing boundaries, and task shortage. 17,251 captures and 71 synthetics per platform exact on Windows and Linux. Windows ReleaseFast build/test 63/63; sixteen fresh processes pass frozen hulls and probes.
 - Warm vs `a686b8c`: paired medians −7.0% to +8.9% (18/36 wins), no repeatable gain. Cold frame/teapot wall +0.7%/+0.6%, CPU +2.8%/−0.5%. Working set and private commit medians within 0.1%. No cold gain established.
 - Local evidence: `build/bench/cdt-arena/c99-cavity-fill/`.
+
+## C99 crossing geometry
+
+- Port constraint tolerance, line-side classification, and crossing interpolation. Keep shorter projection per axis, second-segment ties, determinant magnitude and interpolation grouping. Evaluate two determinants instead of four when both axes choose the same segment. Remove staged generic geometry and dead cavity stager rewrites.
+- Staged CDT headers 1,040 → 918 lines; add 63 C99 lines. Optimized Windows kernel code 31,656 → 31,936 B. Arena and flip peaks unchanged.
+- 120,000 proper crossings match coordinate and tolerance bits and side classification. 80,255 same-segment cases skip two determinants; 39,745 mixed cases evaluate all four. Include side limits at one ULP and near-parallel lines. Windows Debug/ReleaseFast and Linux Dekker/FMA pass. 17,251 captures and 71 synthetics per platform exact, including synthetic intersection repair. Windows ReleaseFast 65/65; sixteen fresh cold processes pass frozen hulls and probes.
+- Warm vs `d20554d`: paired medians −0.7% to +1.6% (15/36 wins). Real cap captures have no inserted crossing vertices; these batches do not measure the skipped determinants. Cold frame/teapot wall −0.8%/+0.9%, CPU −0.5%/+0.5%, working set and private commit medians within 0.1%. No general speedup.
+- Local evidence: `build/bench/cdt-arena/c99-crossing-geometry/`.

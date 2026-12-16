@@ -86,27 +86,6 @@ def implementation(text):
         old = '    std::stack<TriInd> newTriangles;\n' + ''.join(f'    newTriangles.push({i});\n' for i in order)
         new = '\n'.join(f'    if(!cdt_flip_push(&newTriangles, {i})) throw std::bad_alloc();' for i in order)
         text = replace(text, old + '    return newTriangles;', new)
-    text = replace(text, 'iterations.push_back(make_tuple(\n'
-                         '        IndexSizeType(0),\n'
-                         '        static_cast<IndexSizeType>(poly.size() - 1),\n'
-                         '        iT,\n        iN,\n        Index(0)));',
-                   'iterations.push_back({0, static_cast<IndexSizeType>(poly.size() - 1), iT, iN, Index(0)});')
-    text = replace(text, '    IndexSizeType iA, iB;\n    TriInd iT, iParent;\n    Index iInParent;\n'
-                         '    assert(!iterations.empty());\n'
-                         '    tie(iA, iB, iT, iParent, iInParent) = iterations.back();',
-                   '    assert(!iterations.empty());\n'
-                   '    const auto task = iterations.back();\n'
-                   '    const IndexSizeType iA = task.first, iB = task.last;\n'
-                   '    const TriInd iT = task.triangle, iParent = task.parent;\n'
-                   '    const Index iInParent = task.parentSide;')
-    for first, last, side in [('iC', 'iB', 1), ('iA', 'iC', 2)]:
-        text = replace(text, f'iterations.push_back(make_tuple({first}, {last}, iNext, iT, Index({side})));',
-                       f'iterations.push_back({{{first}, {last}, iNext, iT, Index({side})}});')
-    text = replace(text, '    using namespace predicates::adaptive;\n\n'
-                         '    // note: for better accuracy',
-                   '    static_assert(std::is_same_v<T, double>);\n\n'
-                   '    // note: for better accuracy')
-    text = replace(text, ' = orient2d(', ' = cdt_orient2d(', 4)
     return bulk_order(storage_status(decline_status(cap_only_metadata(text))))
 
 
@@ -453,21 +432,23 @@ insertVertexOnEdge walkingSearchTrianglesAt insertVertices_KDTreeBFS'''.split()
         blocks.append((name, block))
     if Counter(name for name, _ in blocks) != expected:
         raise ValueError('staged cap method inventory changed')
-    helper_start = text.rindex('namespace detail', 0, text.index('T lerp('))
-    helper_end = text.index('} // namespace detail', helper_start) + len('} // namespace detail')
     preamble = text[:text.index('namespace CDT')]
     for include in ('deque', 'stdexcept'):
         preamble = replace(preamble, f'#include <{include}>\n', '')
-    body = text[helper_start:helper_end] + '\n\n' + '\n'.join(block for _, block in blocks)
+    body = '\n'.join(block for _, block in blocks)
     body = replace(body, '    tryAddVertexToLocator(iSplitVert);\n    if(m_capStatus != DEPS_OK) return noVertex;\n', '')
     body = replace(body, '    m_nTargetVerts = nSuperTriangleVertices;\n    m_superGeomType = SuperGeometryType::SuperTriangle;\n\n', '')
     body = replace(body, '    if(m_vertexInsertionOrder != VertexInsertionOrder::Auto)\n'
                    '    {\n        if(!m_nearPtLocator.initialize(vertices)) m_capStatus = DEPS_OUT_OF_MEMORY;\n    }\n', '')
-    body = replace(body, '    const T distanceTolerance =\n'
+    body = replace(body, '    const V2d<T>& a = vertices[iA];\n'
+                   '    const V2d<T>& b = vertices[iB];\n'
+                   '    const T distanceTolerance =\n'
                    '        m_minDistToConstraintEdge == T(0)\n'
                    '            ? T(0)\n'
                    '            : m_minDistToConstraintEdge * distance(a, b);',
-                   '    const T distanceTolerance = T(5e-17) * distance(a, b);')
+                   '    const auto* points = reinterpret_cast<const unsigned char*>(vertices.begin());\n'
+                   '    const cdt_point2 a = cdt_point_read(points, iA), b = cdt_point_read(points, iB);\n'
+                   '    const double distanceTolerance = cdt_segment_tolerance(a, b);')
     body = replace(body, '    if(hasEdge(iA, iB))',
                    '    const auto* rows = reinterpret_cast<const unsigned char*>(triangles.begin());\n'
                    '    if(cdt_fan_has_edge(rows, m_vertTris[iA], iA, iB))')
@@ -476,8 +457,7 @@ insertVertexOnEdge walkingSearchTrianglesAt insertVertices_KDTreeBFS'''.split()
                    '    VertInd iVL, iVR;\n'
                    '    tie(iT, iVL, iVR) = intersectedTriangle(iA, a, b, distanceTolerance);',
                    '    const cdt_fan_hit hit = cdt_fan_intersect(\n'
-                   '        rows, reinterpret_cast<const unsigned char*>(vertices.begin()),\n'
-                   '        m_vertTris[iA], iA, {a.x, a.y}, {b.x, b.y}, distanceTolerance);\n'
+                   '        rows, points, m_vertTris[iA], iA, a, b, distanceTolerance);\n'
                    '    TriInd iT = hit.triangle;\n'
                    '    VertInd iVL = hit.left, iVR = hit.right;')
     for vertex in ('iA', 'iB'):
@@ -489,8 +469,19 @@ insertVertexOnEdge walkingSearchTrianglesAt insertVertices_KDTreeBFS'''.split()
     body = body[:start] + ('        const Edge crossed = cdt_edge_pair_make(iVL, iVR);\n'
                            '        if(cdt_edge_find(fixedEdges, cdt_edge_pair_key(crossed)))\n'
                            '        {\n') + body[keep:end] + body[end_switch:]
-    body = replace(body, 'splitFixedEdgeAt(Edge(iVL, iVR), newV, iT, iTopo);',
-                   'splitFixedEdgeAt(crossed, newV, iT, iTopo);')
+    body = replace(body, '            const V2d<T> newV = detail::intersectionPosition(\n'
+                   '                vertices[iA], vertices[iB], vertices[iVL], vertices[iVR]);\n'
+                   '            const VertInd iNewVert =\n'
+                   '                splitFixedEdgeAt(Edge(iVL, iVR), newV, iT, iTopo);',
+                   '            const cdt_point2 hit = cdt_segment_intersection(\n'
+                   '                a, b, cdt_point_read(points, iVL), cdt_point_read(points, iVR));\n'
+                   '            const VertInd iNewVert = splitFixedEdgeAt(crossed, {hit.x, hit.y}, iT, iTopo);')
+    body = replace(body, '        const PtLineLocation::Enum loc =\n'
+                   '            locatePointLine(vertices[iVopo], a, b, distanceTolerance);',
+                   '        const cdt_segment_side loc =\n'
+                   '            cdt_segment_classify(a, b, cdt_point_read(points, iVopo), distanceTolerance);')
+    for side in ('Left', 'Right'):
+        body = replace(body, f'loc == PtLineLocation::{side}', f'loc == CDT_SEGMENT_{side.upper()}')
     body = replace(body, 'fixedEdges.erase(edge);', 'cdt_edge_erase(&fixedEdges, cdt_edge_pair_key(edge));')
     body = replace(body, '    const Edge originalEdge,\n', '', 2)
     body = replace(body, ', originalEdge)', ')', 4)
@@ -522,7 +513,7 @@ insertVertexOnEdge walkingSearchTrianglesAt insertVertices_KDTreeBFS'''.split()
         m_capStatus = DEPS_OUT_OF_MEMORY;''' + body[end:]
     preamble = replace(preamble, '#include "cdt_bulk_order.h"',
                        '#include "cdt_bulk_order.h"\n#include "cdt_constraint_fan.h"\n'
-                       '#include "cdt_flips.h"\n#include "cdt_walk.h"')
+                       '#include "cdt_flips.h"\n#include "cdt_segment.h"\n#include "cdt_walk.h"')
     start = body.index('\n{\n', body.index('::walkingSearchTrianglesAt('))
     end = body.index('\n}\n', start)
     body = body[:start] + '''
@@ -573,13 +564,10 @@ def utils_header(text):
         ('    /// Envelop box around a collection of points\n', '};\n\n/// Edge connecting'),
         ('/// Edge connecting two vertices', '/// Triangulation triangle'),
         ('    /// Next triangle adjacent to a vertex', '    /// Check if triangle contains a vertex'),
-        ('typedef std::vector<Triangle> TriangleVec;', '/// Relative location of point to a line'),
-        ('/// Check if point a lies inside of, outside of, or on an edge of a triangle',
-         "/// Index of triangle's neighbor opposed to a vertex"),
+        ('typedef std::vector<Triangle> TriangleVec;', "/// Index of triangle's neighbor opposed to a vertex"),
         ("/// Index of triangle's neighbor opposed to an edge", "/// Index of triangle's vertex opposed to a triangle"),
         ('/// If triangle has a given vertex return vertex-index', '/// Given triangle and a vertex'),
-        ('/// Test if point lies in a circumscribed circle of a triangle', '/// Distance between two 2D points'),
-        ('/// Squared distance between two 2D points', "/// Check if any of triangle's vertices"),
+        ('/// Test if point lies in a circumscribed circle of a triangle', "/// Check if any of triangle's vertices"),
         ('//*****************************************************************************\n// Specialize hash functions', '#endif // header guard'),
     ):
         text = cut(text, first, last)
@@ -596,22 +584,15 @@ def utils_header(text):
 
 def utils(text):
     text = replace(text, '#include "predicates.h" // robust predicates: orient, in-circle',
-                   '#include "cdt_predicates.h"\n#include "cdt_triangle_rows.h"\n#include <type_traits>')
-    text = replace(text, '    return predicates::adaptive::orient2d(v1.x, v1.y, v2.x, v2.y, p.x, p.y);',
-                   '    static_assert(std::is_same_v<T, double>);\n'
-                   '    return cdt_orient2d(v1.x, v1.y, v2.x, v2.y, p.x, p.y);')
-    text = replace(text, '    using namespace predicates::adaptive;\n', '', 2)
+                   '#include "cdt_triangle_rows.h"')
     text = replace(text, 'tri.neighbors[edgeNeighborInd(tri.vertices, iVedge1, iVedge2)]',
                    'tri.neighbors[cdt_triangle_edge_slot(tri.vertices.data(), iVedge1, iVedge2)]')
     text = replace(text, '\n#include <stdexcept>\n', '')
     for first, last in (
-        ('CDT_INLINE_IF_HEADER_ONLY Index ccw(', 'template <typename T>\nT orient2D'),
-        ('template <typename T>\nPtTriLocation::Enum locatePointTriangle(',
-         'CDT_INLINE_IF_HEADER_ONLY Index\nopposedTriangleInd('),
+        ('CDT_INLINE_IF_HEADER_ONLY Index ccw(', 'CDT_INLINE_IF_HEADER_ONLY Index\nopposedTriangleInd('),
         ('CDT_INLINE_IF_HEADER_ONLY Index edgeNeighborInd(', 'CDT_INLINE_IF_HEADER_ONLY Index\nopposedVertexInd('),
         ('CDT_INLINE_IF_HEADER_ONLY Index\nvertexInd(', 'CDT_INLINE_IF_HEADER_ONLY TriInd\nopposedTriangle('),
-        ('template <typename T>\nbool isInCircumcircle(', 'template <typename T>\nT distanceSquared(const T ax'),
-        ('template <typename T>\nT distanceSquared(const V2d<T>&', 'bool touchesSuperTriangle('),
+        ('template <typename T>\nbool isInCircumcircle(', 'bool touchesSuperTriangle('),
     ):
         text = cut(text, first, last)
     return text

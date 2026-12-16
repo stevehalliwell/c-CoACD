@@ -230,6 +230,15 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&cavity_check.step);
     b.step("test-cdt-cavity", "Check strict-C99 cavity filling order and scratch contract").dependOn(&cavity_check.step);
 
+    const cdt_segment = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+    cdt_segment.addIncludePath(b.path("bench/probes"));
+    cdt_segment.addIncludePath(b.path("3rd/cdt/CDT/include"));
+    cdt_segment.addCSourceFiles(.{ .files = &.{ "tests/cdt_segment_c99.c", "bench/probes/cdt_predicates.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+    cdt_segment.addCSourceFiles(.{ .files = &.{"tests/check_cdt_segment.cpp"}, .flags = &.{"-std=c++20"} });
+    const segment_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-segment", .root_module = cdt_segment }));
+    test_step.dependOn(&segment_check.step);
+    b.step("test-cdt-segment", "Compare strict-C99 constraint geometry bits against pinned CDT").dependOn(&segment_check.step);
+
     const cdt_bench_step = b.step("build-bench-cdt-arena", "Install the benchmark-only arena CDT solver");
     const cdt_check_step = b.step("test-cdt-arena-solver", "Check the benchmark-only CDT caller and output contract");
     if (cdt_arena_overlay == null or phase_timing or gate_capture or cdt_capture or experimental_hulls) {
