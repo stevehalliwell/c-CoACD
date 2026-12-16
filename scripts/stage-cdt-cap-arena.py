@@ -385,116 +385,28 @@ def bulk_queue(text):
 
 
 def locator(text):
-    text = replace(text, 'const std::vector<V2d<TCoordType> >& points',
-                   'const cdt_arena_rows<V2d<TCoordType> >& points', 3)
-    text = replace(text, 'typename std::vector<V2d_t>::const_iterator Cit',
-                   'typename cdt_arena_rows<V2d_t>::const_iterator Cit')
-    text = replace(text, '        m_kdTree = KDTree_t(min, max);',
-                   '        m_kdTree = KDTree_t(min, max, *points.arena);')
-    for name in ('initialize', 'addPoint'):
-        text = replace(text, f'    void {name}(', f'    bool {name}(')
-    text = replace(text, '            m_kdTree.insert(i, points);\n        }\n    }',
-                   '            if(!m_kdTree.insert(i, points)) return false;\n        }\n        return true;\n    }')
-    text = replace(text, '        m_kdTree.insert(i, points);', '        return m_kdTree.insert(i, points);')
-    return replace(text, '        return m_kdTree.nearest(pos, points).second;',
-                   '        typename KDTree_t::value_type result;\n'
-                   '        return m_kdTree.nearest(pos, points, result) ? result.second : noVertex;')
+    # First bulk insertion walks from BFS parents. TryResolve splits on a
+    # known triangle edge, then follows adjacency. Neither queries a locator.
+    # ponytail: keep the template shape until the cap no longer uses CDT headers.
+    notice = text.split('\n\n', 1)[0]
+    return notice + '''
 
-
-def kd_tree(text):
-    # Change node and stack storage, not walk order, splits, or tie handling.
-    text = replace(text, '#include "CDTUtils.h"', '#include "CDTUtils.h"\n#include "cdt_arena_rows.h"')
-    text = replace(text, 'const std::vector<point_type>& points',
-                   'const cdt_arena_rows<point_type>& points', 3)
-    text = replace(text, '    typedef std::vector<point_index> point_data_vec;',
-                   '    struct LeafIds {\n'
-                   '        static_assert(NumVerticesInLeaf > 0);\n'
-                   '        point_index ids[NumVerticesInLeaf]{};\n'
-                   '        size_t count = 0;\n'
-                   '        using const_iterator = const point_index*;\n'
-                   '        size_t size() const { return count; }\n'
-                   '        point_index front() const { return ids[0]; }\n'
-                   '        const_iterator begin() const { return ids; }\n'
-                   '        const_iterator end() const { return ids + count; }\n'
-                   '        void push_back(point_index id) {\n'
-                   '            if(count == NumVerticesInLeaf) std::abort(); // Split moves at most one leaf.\n'
-                   '            ids[count++] = id;\n'
-                   '        }\n'
-                   '    };')
-    text = replace(text, 'point_data_vec', 'LeafIds', 7)
-    text = replace(text, '#include <limits>', '#include <limits>\n#include <cstdlib>')
-    text = replace(text, '            data.reserve(NumVerticesInLeaf);\n', '')
-    text = replace(text, '                n.data = LeafIds();\n', '')
-    start = text.index('    /// Default constructor\n    KDTree()')
-    end = text.index('    CDT::VertInd size() const', start)
-    text = text[:start] + '''    // No root or stack until the cap initializes its locator.
-    KDTree() = default;
-
-    KDTree(const point_type& min, const point_type& max, cdt_cap_scratch& arena)
-        : m_nodes{&arena}, m_min(min), m_max(max), m_isRootBoxInitialized(true), m_tasksStack{&arena}
-    {}
-
-''' + text[end:]
-    text = replace(text, '    node_index m_root;\n    std::vector<Node> m_nodes;\n'
-                         '    NodeSplitDirection::Enum m_rootDir;\n    point_type m_min;\n'
-                         '    point_type m_max;\n    CDT::VertInd m_size;\n\n    bool m_isRootBoxInitialized;',
-                   '    node_index m_root = 0;\n    cdt_arena_rows<Node> m_nodes;\n'
-                   '    NodeSplitDirection::Enum m_rootDir = NodeSplitDirection::X;\n'
-                   '    point_type m_min{0, 0}, m_max{0, 0};\n'
-                   '    CDT::VertInd m_size = 0;\n    bool m_isRootBoxInitialized = false;')
-    text = replace(text, '        const node_index newNodeIndex = static_cast<node_index>(m_nodes.size());',
-                   '        if(m_nodes.size() == CDT::noVertex) return CDT::noVertex;\n'
-                   '        const node_index newNodeIndex = static_cast<node_index>(m_nodes.size());')
-    text = replace(text, '        m_nodes.push_back(Node());\n        return newNodeIndex;',
-                   '        return m_nodes.push_back(Node()) ? newNodeIndex : CDT::noVertex;')
-    text = replace(text, '    void\n    insert(', '    bool\n    insert(')
-    text = replace(text, '        ++m_size;',
-                   '        if(m_nodes.empty() && addNewNode() == CDT::noVertex) return false;\n        ++m_size;')
-    text = replace(text, '            extendTree(pos);', '            if(!extendTree(pos)) return false;')
-    text = replace(text, '                    pd.push_back(iPoint);\n                    return;',
-                   '                    pd.push_back(iPoint);\n                    return true;')
-    text = replace(text, '                const node_index c1 = addNewNode(), c2 = addNewNode();',
-                   '                const node_index c1 = addNewNode();\n'
-                   '                if(c1 == CDT::noVertex) return false;\n'
-                   '                const node_index c2 = addNewNode();\n'
-                   '                if(c2 == CDT::noVertex) return false;')
-    text = replace(text, '    void extendTree(', '    bool extendTree(')
-    text = replace(text, '        const node_index newRoot = addNewNode();\n        const node_index newLeaf = addNewNode();',
-                   '        const node_index newRoot = addNewNode();\n'
-                   '        if(newRoot == CDT::noVertex) return false;\n'
-                   '        const node_index newLeaf = addNewNode();\n'
-                   '        if(newLeaf == CDT::noVertex) return false;')
-    text = replace(text, '        m_root = newRoot;', '        m_root = newRoot;\n        return true;')
-    text = replace(text, '    value_type nearest(\n        const point_type& point,\n'
-                         '        const cdt_arena_rows<point_type>& points) const\n    {\n        value_type out;',
-                   '    bool nearest(\n        const point_type& point,\n'
-                   '        const cdt_arena_rows<point_type>& points, value_type& out) const\n    {\n'
-                   '        m_tasksStack.clear();\n        out.second = CDT::noVertex;')
-    text = replace(text, '        return out;', '        return true;')
-    text = replace(text, '    mutable std::vector<NearestTask> m_tasksStack;',
-                   '    mutable cdt_arena_rows<NearestTask> m_tasksStack;')
-    text = replace(text, '        int iTask = -1;\n'
-                         '        coord_type minDistSq = std::numeric_limits<coord_type>::max();\n'
-                         '        m_tasksStack[++iTask] =\n'
-                         '            NearestTask(m_root, m_min, m_max, m_rootDir, minDistSq);\n'
-                         '        while(iTask != -1)\n'
-                         '        {\n'
-                         '            const NearestTask t = m_tasksStack[iTask--];',
-                   '        if(!m_tasksStack.reserve(InitialStackDepth)) return false;\n'
-                   '        coord_type minDistSq = std::numeric_limits<coord_type>::max();\n'
-                   '        if(!m_tasksStack.push_back(NearestTask(m_root, m_min, m_max, m_rootDir, minDistSq))) return false;\n'
-                   '        while(!m_tasksStack.empty())\n'
-                   '        {\n'
-                   '            const NearestTask t = m_tasksStack.back();\n'
-                   '            m_tasksStack.pop_back();')
-    text = replace(text, '                if(iTask + 2 >= static_cast<int>(m_tasksStack.size()))\n'
-                         '                {\n                    m_tasksStack.resize(\n'
-                         '                        m_tasksStack.size() + StackDepthIncrement);\n                }\n', '')
-    for child, low, high in [(1, 'newMin', 't.max'), (0, 't.min', 'newMax')]:
-        old = f'm_tasksStack[++iTask] = NearestTask(\n                        n.children[{child}], {low}, {high}, newDir, toMidSq);'
-        text = replace(text, old, f'if(!m_tasksStack.push_back(NearestTask(\n'
-                                  f'                        n.children[{child}], {low}, {high}, newDir, toMidSq))) return false;', 2)
-    return text
+#ifndef CDT_POINTKDTREE_H
+#define CDT_POINTKDTREE_H
+#include "CDTUtils.h"
+#include "cdt_arena_rows.h"
+#include <cstdlib>
+namespace CDT {
+template<class T> struct LocatorKDTree {
+    bool initialized = false;
+    bool initialize(const cdt_arena_rows<V2d<T>> &) { initialized = true; return true; }
+    bool addPoint(VertInd, const cdt_arena_rows<V2d<T>> &) { return true; }
+    bool empty() const { return !initialized; }
+    VertInd nearPoint(const V2d<T> &, const cdt_arena_rows<V2d<T>> &) const { std::abort(); }
+};
+}
+#endif
+'''
 
 
 def utils(text):
@@ -521,8 +433,7 @@ def main():
             raise ValueError('expected clean CDT headers at ' + PIN)
         results = {}
         for name, transform in [('Triangulation.h', header), ('Triangulation.hpp', implementation),
-                                ('LocatorKDTree.h', locator), ('KDTree.h', kd_tree),
-                                ('CDTUtils.h', None), ('CDTUtils.hpp', utils)]:
+                                ('LocatorKDTree.h', locator), ('CDTUtils.h', None), ('CDTUtils.hpp', utils)]:
             text = (CDT / 'CDT/include' / name).read_text(encoding='utf-8')
             results[name] = transform(text) if transform else text
         out.mkdir(parents=True)

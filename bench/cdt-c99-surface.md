@@ -1,0 +1,32 @@
+# CDT cap surface for a C99 port
+
+Scope: one projected cap, one bulk vertex batch, ordered constraints in `TryResolve` mode. Keep projection, post-filtering, stitching, output growth, and scratch retention outside the kernel. Production still uses pinned CDT. Reference: verified arena solver at `1743a58`, plus ordered cap captures from the pinned solver.
+
+## What to omit
+
+- **No point locator.** Bulk insertion partitions point IDs, then inserts in FIFO order using each queued parent as its walk start. Constraint traversal starts from vertex-to-triangle adjacency; intersection repair inserts directly on a known triangle edge. Locator initialization and updates ran, but nearest-point results never fed this path. The benchmark overlay now replaces the locator with no-op maintenance and traps any nearest-point query. The stub keeps the generic CDT headers compilable; do not port it to C.
+- **No general triangulation API.** Omit custom super geometry, later/randomized batches, as-provided insertion, conforming-edge refinement, depth peeling, polygon/domain classification, finalization, and renumbering. Scan raw triangle slots in order and skip super-triangle rows.
+- **No generic constraint modes or metadata.** Keep `TryResolve`, fixed-edge membership, and cavity neighbors. Overlap counts and original-edge lists only serve other modes or finalization; the arena reference already omits them. Keep duplicate-edge and split semantics.
+- **No unused predicates.** The cap needs double adaptive `orient2d` and `incircle`, including their relevant expansion paths. It does not use `orient3d`, `insphere`, or general float/template dispatch. Some omitted paths already compiled out; source reduction does not imply a speed gain.
+
+## What must survive
+
+- **Ordered insertion:** preserve the vendor [`portable_nth_element`](../3rd/cdt/CDT/include/portable_nth_element.hpp) partition and full tied-ID permutation, dimension tie choice, and FIFO child order. `qsort` or a different median partition changes the input to subsequent walks. Keep each triangle walk's local SplitMix sequence and restart behavior; it is not the solver's RNG.
+- **Numeric behavior:** preserve super-triangle construction, tolerance `5e-17` multiplied by segment length, intersection interpolation order, and flip tests. `orient2d` magnitude matters to both tolerance and interpolation; matching only signs is insufficient. Keep expansion order, error bounds, and the reference target's explicit FMA/Dekker choice. Match compiler FP behavior; do not mix a predicate rewrite with a new contraction policy.
+- **Topology and output:** keep vertex/triangle IDs, neighbors, left/right cavity order, existing triangle-slot reuse, LIFO flips and follow-up tasks, winding, and inserted intersection IDs. Output stays one-based and may reference intersection vertices beyond the original border. The clip caller still filters them.
+- **Ownership and failure:** use fixed caller-owned arena/output spans, exact prepare/emit counts, immutable backing during emit, and explicit decline or resource status. Keep shortage retry and output growth in the adapter. Reuse the existing C99 arena, edge table, ring, and flip stack rather than port their C++ views.
+
+## Port order and gates
+
+1. Specialize the local C99 state to 2D double points and integer triangle/edge IDs. Port the pinned ID partition and BFS order first; compare full permutations and emitted `(vertex, parent)` pairs on lattice, equal-axis and duplicate inputs.
+2. Port the two live predicate families behind a small internal C interface. Compare same-target determinant bits and tolerance decisions against the overlay on near-collinear, near-cocircular and intersection cases. Keep an oracle wrapper until this gate passes.
+3. Port flip/topology and constraint cavity routines with the same processing order. Compile the kernel as strict `-std=c99 -pedantic-errors`; keep the solver adapter C++. Compare statuses and ordered rows against both pinned and the verified arena reference. Check no allocator or C++ runtime references. Repeat shortage/retry/guard, frozen whole-solver, and collision checks before proposing adoption.
+
+Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/CDT/include/predicates.h), and [LLVM selection notices](../3rd/cdt/CDT/include/portable_nth_element.hpp). Document the pinned source for each ported block. Do not change the submodule.
+
+## Checks at the locator cut
+
+- 15,694 Windows and 1,557 same-platform Linux captured caps matched pinned status and ordered triples. 71 synthetic cases on both platforms, including 64 proper crossings in one cap, ran without a nearest-point query. Short scratch and retry still pass.
+- Four Windows cold solver fixtures matched frozen ordered hulls. All eight collision probes passed. Default and arena adapter checks passed.
+- Optimized Windows candidate object: 48,003 → 44,304 B of COFF code sections (7.7% less). Public frame peak used arena: 161,136 → 160,992 B, separate from flip scratch. These are not binary footprint, process memory, or timing claims. No cold retiming for the locator cut.
+- Local evidence: `build/bench/cdt-arena/c99-audit/`.

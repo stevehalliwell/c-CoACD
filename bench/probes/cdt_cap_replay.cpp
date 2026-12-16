@@ -183,7 +183,22 @@ bool synthetic(Replay &replay, Stats &stats)
     for (int y = 0; y < 11; ++y)
         for (int x = 0; x < 11; ++x) grid.points.push_back({double(x), double(y)});
     grid.edges = {{1, 121}, {11, 111}, {23, 109}, {2, 45}};
-    return verify(std::move(grid), false, true);
+    if (!verify(std::move(grid), false, true)) return false;
+
+    // Eight constraints per axis, 64 proper crossings. Constraint repair
+    // starts with known triangles; it does not ask for a near point.
+    Cap crossed;
+    for (int i = 1; i <= 8; ++i) {
+        crossed.points.push_back({double(i), 0.0});
+        crossed.points.push_back({double(i), 9.0});
+        crossed.edges.push_back({2*i-1, 2*i});
+    }
+    for (int i = 1; i <= 8; ++i) {
+        crossed.points.push_back({0.0, double(i)});
+        crossed.points.push_back({9.0, double(i)});
+        crossed.edges.push_back({16+2*i-1, 16+2*i});
+    }
+    return verify(std::move(crossed), false, true);
 }
 
 void report(int file, const Stats &stats)
