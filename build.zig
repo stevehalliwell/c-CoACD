@@ -222,6 +222,14 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&fan_check.step);
     b.step("test-cdt-constraint-fan", "Compare strict-C99 constraint fan decisions against pinned CDT").dependOn(&fan_check.step);
 
+    const cdt_cavity = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    cdt_cavity.addIncludePath(b.path("bench/probes"));
+    cdt_cavity.addIncludePath(b.path("src"));
+    cdt_cavity.addCSourceFiles(.{ .files = &.{ "tests/check_cdt_cavity.c", "bench/probes/cdt_predicates.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+    const cavity_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-cavity", .root_module = cdt_cavity }));
+    test_step.dependOn(&cavity_check.step);
+    b.step("test-cdt-cavity", "Check strict-C99 cavity filling order and scratch contract").dependOn(&cavity_check.step);
+
     const cdt_bench_step = b.step("build-bench-cdt-arena", "Install the benchmark-only arena CDT solver");
     const cdt_check_step = b.step("test-cdt-arena-solver", "Check the benchmark-only CDT caller and output contract");
     if (cdt_arena_overlay == null or phase_timing or gate_capture or cdt_capture or experimental_hulls) {

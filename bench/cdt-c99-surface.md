@@ -124,3 +124,11 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - 40,000 strict-C99 table operations, canonical limit keys, duplicate/assign and shortage checks passed on Windows Debug/Fast and Linux. Exact 17,251 captures and 71 synthetics per platform. Windows build/test 59/59; sixteen cold processes match frozen hulls and probes.
 - Warm vs `4fdcc4d`: two capture orders plus a confirmation, 30/54 wins, paired medians −2.2% to +8.9%. Public frame medians +0.6%, +8.9%, +3.8%; no warm gain from the port. Cold frame/teapot wall +2.6%/−1.2%, CPU +1.0%/−0.3%. Peak working set and private commit within 0.4%. Keep this benchmark-only; revisit frame cost before adoption.
 - Local evidence: `build/bench/cdt-arena/c99-constraint-edges/`.
+
+## C99 cavity fill
+
+- Retriangulate both cavity sides in C99. Keep arena stack growth, triangle reuse, later-child-first pushes, Delaunay determinant order (including the first self-test), and boundary/parent write order. Remove staged task, Delaunay selector, and adjacency-write methods.
+- Staged CDT headers 1,253 → 1,040 lines (−17%). Add 122 C99 fill lines and share C99 edge slot lookup with constraint discovery. Optimized Windows kernel code 31,403 → 31,656 B. Sharing the two child branches and borrowing the outer table removed 695 B versus the first C99 variant. Used arena and flip peaks unchanged.
+- Direct C99 tests pass ordered splits, all external edge slots, cocircular ties, missing boundaries, and task shortage. 17,251 captures and 71 synthetics per platform exact on Windows and Linux. Windows ReleaseFast build/test 63/63; sixteen fresh processes pass frozen hulls and probes.
+- Warm vs `a686b8c`: paired medians −7.0% to +8.9% (18/36 wins), no repeatable gain. Cold frame/teapot wall +0.7%/+0.6%, CPU +2.8%/−0.5%. Working set and private commit medians within 0.1%. No cold gain established.
+- Local evidence: `build/bench/cdt-arena/c99-cavity-fill/`.

@@ -51,6 +51,25 @@ static inline unsigned cdt_triangle_slot(const unsigned ids[3], unsigned id)
     return ids[0] == id ? 0 : ids[1] == id ? 1 : 2;
 }
 
+/* Slot of an undirected edge in the triangle's ordered vertex row. */
+static inline unsigned cdt_triangle_edge_slot(const unsigned vertices[3], unsigned a, unsigned b)
+{
+    assert(vertices[0] == a || vertices[1] == a || vertices[2] == a);
+    assert(vertices[0] == b || vertices[1] == b || vertices[2] == b);
+    assert((vertices[0] != a && vertices[0] != b) || (vertices[1] != a && vertices[1] != b) ||
+           (vertices[2] != a && vertices[2] != b));
+    if (vertices[0] == a) return vertices[1] == b ? 0 : 2;
+    if (vertices[0] == b) return vertices[1] == a ? 0 : 2;
+    return 1;
+}
+
+static inline void cdt_triangle_set_neighbor(cdt_topology_view mesh, unsigned id, unsigned slot, unsigned next)
+{
+    assert(id != UINT_MAX && slot < 3);
+    unsigned char *base = mesh.triangles + id * sizeof(cdt_triangle_row) + offsetof(cdt_triangle_row, neighbors);
+    memcpy(base + slot * sizeof(next), &next, sizeof(next));
+}
+
 static inline void cdt_triangle_redirect(cdt_topology_view mesh, unsigned id, unsigned old, unsigned next)
 {
     if (id == UINT_MAX) return;
