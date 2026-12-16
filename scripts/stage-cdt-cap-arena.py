@@ -18,13 +18,14 @@ def replace(text, old, new, count=1):
 
 
 def task_signatures(text):
-    text = replace(text, 'EdgeVec& remaining,', 'cdt_arena_rows<Edge>& remaining,', 2)
-    return replace(text, 'std::vector<TriangulatePseudoPolygonTask>&', 'cdt_cavity_tasks&', 4)
+    text = replace(text, 'EdgeVec& remaining,', 'cdt_arena_rows<Edge>& remaining,')
+    return replace(text, 'std::vector<TriangulatePseudoPolygonTask>&', 'cdt_cavity_tasks&', 3)
 
 
 def implementation(text):
-    # Keep indices and all push orders. Reuse the three cavity lists for
-    # sequential constraints, retaining each list's largest slice.
+    # Constraint discovery and its C++ handoff replace the pinned method.
+    start_method = 'template <typename T, typename TNearPointLocator>\nvoid Triangulation<T, TNearPointLocator>::'
+    text = cut(text, start_method + 'insertEdgeIteration(', start_method + 'insertEdge(')
     text = task_signatures(text)
     text = replace(text, 'TriIndVec& Triangulation<T, TNearPointLocator>::VertTrisInternal()',
                    'cdt_arena_rows<TriInd>& Triangulation<T, TNearPointLocator>::VertTrisInternal()', 2)
@@ -34,22 +35,11 @@ def implementation(text):
     end = text.index('\n}\n\ntemplate <typename T, typename TNearPointLocator>\n'
                      'void Triangulation<T, TNearPointLocator>::initializedWithCustomSuperGeometry()', start)
     text = text[:start] + '    throw std::logic_error("cap arena does not finalize triangulations");' + text[end:]
-    text = replace(text, 'fixedEdges.count(', 'fixedEdges.contains(', 9)
+    text = replace(text, 'fixedEdges.count(', 'fixedEdges.contains(', 6)
     text = replace(text, 'fixedEdges.insert(edge).second', 'fixedEdges.insert(edge)')
     text = replace(text, '            if(!fixedEdges.empty() &&\n'
                          '               fixedEdges.find(flippedEdge) != fixedEdges.end())',
                    '            if(fixedEdges.contains(flippedEdge))')
-    text = replace(text, '    unordered_map<Edge, TriInd> outerTris;',
-                   '    auto& outerTris = m_outerTriangles;\n    cdt_edge_clear(&outerTris);')
-    text = replace(text, 'outerTris.insert(std::make_pair(e, outer)).second', 'outerTris.insert(e, outer)', 2)
-    text = replace(text, '    std::vector<TriInd> intersected(1, iT);\n    std::vector<VertInd> polyL, polyR;',
-                   '    auto& intersected = m_cavityTriangles;\n'
-                   '    auto& polyL = m_cavityLeft;\n'
-                   '    auto& polyR = m_cavityRight;\n'
-                   '    intersected.clear();\n'
-                   '    polyL.clear();\n'
-                   '    polyR.clear();\n'
-                   '    intersected.push_back(iT);')
     text = replace(text, '    std::stack<TriInd> triStack = insertVertexOnEdge(iSplitVert, iT, iTopo);',
                    '    cdt_flip_stack& triStack = *m_flipScratch;\n'
                    '    triStack.size = 0;\n'
@@ -89,11 +79,10 @@ def implementation(text):
     return bulk_order(storage_status(decline_status(cap_only_metadata(text))))
 
 
-def check_call(text, code, failure='return;', count=1, continuation=False):
+def check_call(text, code, failure='return;'):
     pattern = re.compile(r'^([ ]+)' + re.escape(code) + r'$', re.M)
-    text, found = pattern.subn(lambda m: f'{m[0]}\n{m[1][4:] if continuation else m[1]}'
-                                        f'if(m_capStatus != DEPS_OK) {failure}', text)
-    if found != count:
+    text, found = pattern.subn(lambda m: f'{m[0]}\n{m[1]}if(m_capStatus != DEPS_OK) {failure}', text)
+    if found != 1:
         raise ValueError(f'overlay call count mismatch: {code}')
     return text
 
@@ -113,7 +102,7 @@ def storage_status(text):
     start = text.index('\n{\n', text.index('::insertVertex_FlipFixedEdges('))
     end = text.index('\n}\n', start)
     text = text[:start] + '\n{\n    std::abort(); // Only used by unsupported conform-to-edge mode.' + text[end:]
-    for message in ('cap arena does not finalize triangulations', 'cap arena requires TryResolve', 'unsupported in cap arena'):
+    for message in ('cap arena does not finalize triangulations', 'unsupported in cap arena'):
         text = replace(text, f'throw std::logic_error("{message}");', 'std::abort();', 2 if message == 'unsupported in cap arena' else 1)
     text = replace(text, '    throw Error("No triangle was found at position", CDT_SOURCE_LOCATION);', '    return out;')
     text = replace(text, 'throw std::bad_alloc();', '{ m_capStatus = DEPS_OUT_OF_MEMORY; return; }', 9)
@@ -129,8 +118,8 @@ def storage_status(text):
                    '    if(vertices.size() >= static_cast<size_t>(std::numeric_limits<int>::max()) || !vertices.push_back(pos))\n'
                    '    { m_capStatus = DEPS_OUT_OF_MEMORY; return; }')
     for code in ('addNewVertex(posV1, TriInd(0));', 'addNewVertex(posV2, TriInd(0));', 'addNewVertex(posV3, TriInd(0));',
-                 'fixEdge(half1);', 'fixEdge(edgePart, originalEdge);'):
-        text = check_call(text, code, count=2 if code.endswith(', originalEdge);') else 1)
+                 'fixEdge(half1);'):
+        text = check_call(text, code)
     for code in ('addNewVertex(splitVert, noNeighbor);', 'insertVertexOnEdge(iSplitVert, iT, iTopo, triStack);',
                  'tryAddVertexToLocator(iSplitVert);', 'ensureDelaunayByEdgeFlips(iSplitVert, triStack);',
                  'const VertInd iSplitVert = addSplitEdgeVertex(splitVert, iT, iTopo);'):
@@ -138,7 +127,6 @@ def storage_status(text):
     text = replace(text, '    return iSplitVert;\n}\n\ntemplate <typename T, typename TNearPointLocator>\nvoid Triangulation<T, TNearPointLocator>::fixEdge(',
                    '    return m_capStatus == DEPS_OK ? iSplitVert : noVertex;\n}\n\n'
                    'template <typename T, typename TNearPointLocator>\nvoid Triangulation<T, TNearPointLocator>::fixEdge(')
-    text = check_call(text, 'splitFixedEdgeAt(Edge(iVL, iVR), newV, iT, iTopo);', continuation=True)
     text = replace(text, '    ensureDelaunayByEdgeFlips(iVert, triStack);',
                    '    if(m_capStatus == DEPS_OK) ensureDelaunayByEdgeFlips(iVert, triStack);')
     text = replace(text, '    const VertInd walkStart = m_nearPtLocator.nearPoint(v, vertices);',
@@ -154,24 +142,7 @@ def storage_status(text):
                    '    uint32_t* slot;\n'
                    '    if(cdt_edge_insert(&fixedEdges, cdt_edge_pair_key(edge), 0, &slot) < 0)\n'
                    '        m_capStatus = DEPS_OUT_OF_MEMORY;')
-    for ends in ('iA, iVL', 'iA, iVR', 'polyL.back(), iB', 'polyR.back(), iB'):
-        text = replace(text, f'    outerTris[Edge({ends})] = edgeNeighbor(t, {ends});',
-                       f'    if(!cdt_edge_assign(&outerTris, cdt_edge_key({ends}), edgeNeighbor(t, {ends})))\n'
-                       '    { m_capStatus = DEPS_OUT_OF_MEMORY; return; }')
-    text = replace(text, '            if(!outerTris.insert(e, outer))\n'
-                         '                outerTris.at(e) = noNeighbor; // hanging edge detected',
-                   '            uint32_t* slot;\n'
-                   '            const int inserted = cdt_edge_insert(&outerTris, cdt_edge_pair_key(e), outer, &slot);\n'
-                   '            if(inserted < 0) { m_capStatus = DEPS_OUT_OF_MEMORY; return; }\n'
-                   '            if(!inserted) *slot = noNeighbor; // hanging edge detected', 2)
-    return check_allocations(text, [
-        'm_vertTris.push_back(iT)', 'remaining.push_back(Edge(iVL, iB))', 'intersected.push_back(iT)',
-        'polyL.reserve(2)', 'polyR.reserve(2)', 'polyL.push_back(iA)', 'polyL.push_back(iVL)',
-        'polyR.push_back(iA)', 'polyR.push_back(iVR)', 'remaining.push_back(Edge(iA, iNewVert))',
-        'remaining.push_back(Edge(iNewVert, iB))', 'polyL.push_back(iVopo)', 'polyR.push_back(iVopo)',
-        'intersected.push_back(iTopo)', 'polyL.push_back(iB)', 'polyR.push_back(iB)',
-        'remaining.push_back(Edge(iB, edge.v2()))', 'remaining.push_back(edge)',
-    ])
+    return check_allocations(text, ['m_vertTris.push_back(iT)', 'remaining.push_back(edge)'])
 
 
 def decline_status(text):
@@ -181,9 +152,6 @@ def decline_status(text):
                          '        "Could not find vertex triangle intersected by an edge.",\n'
                          '        CDT_SOURCE_LOCATION);',
                    '    return make_tuple(noNeighbor, noVertex, noVertex);')
-    text = replace(text, '    tie(iT, iVL, iVR) = intersectedTriangle(iA, a, b, distanceTolerance);',
-                   '    tie(iT, iVL, iVR) = intersectedTriangle(iA, a, b, distanceTolerance);\n'
-                   '    if(iVL == noVertex) { m_capStatus = DEPS_NO_RESULT; return; }')
     text = replace(text, '        insertEdgeIteration(edge, originalEdge, remaining, tppIterations);',
                    '        insertEdgeIteration(edge, originalEdge, remaining, tppIterations);\n'
                    '        if(m_capStatus != DEPS_OK) return;')
@@ -214,10 +182,6 @@ def cap_only_metadata(text):
                          '    if(edge != originalEdge)\n'
                          '        detail::insert_unique(pieceToOriginals[edge], originalEdge);',
                    '    const Edge&)\n{\n    fixEdge(edge);')
-    start = text.index('        case IntersectingConstraintEdges::NotAllowed:')
-    end = text.index('        case IntersectingConstraintEdges::TryResolve:', start)
-    text = text[:start] + ('        case IntersectingConstraintEdges::NotAllowed:\n'
-                           '            throw std::logic_error("cap arena requires TryResolve");\n') + text[end:]
     for name in ('conformToEdgeIteration', 'peelLayer'):
         start = text.index('\n{\n', text.index(f'::{name}('))
         end = text.index('\n}\n', start)
@@ -343,6 +307,7 @@ def cap_header(text):
 
 #include "CDTUtils.h"
 #include "cdt_arena_rows.h"
+#include "cdt_cavity_discovery.h"
 #include "cdt_cavity_fill.h"
 #include <iterator>
 #include <type_traits>
@@ -360,8 +325,7 @@ public:
     {
         m_flipScratch = &flip;
         vertices.arena = triangles.arena = m_vertTris.arena = &arena;
-        m_cavityTriangles.arena = m_cavityLeft.arena = m_cavityRight.arena = &arena;
-        fixedEdges.arena = m_outerTriangles.arena = &arena;
+        fixedEdges.arena = m_cavity.outer.arena = m_cavity.arena = &arena;
     }
     deps_status capStatus() const { return m_capStatus; }
 
@@ -401,9 +365,8 @@ private:
     static_assert(sizeof(NeighborsArr3) == sizeof(cdt_triangle_row::neighbors));
     static_assert(offsetof(Triangle, vertices) == offsetof(cdt_triangle_row, vertices));
     static_assert(offsetof(Triangle, neighbors) == offsetof(cdt_triangle_row, neighbors));
-    cdt_arena_rows<TriInd> m_cavityTriangles, m_vertTris;
-    cdt_arena_rows<VertInd> m_cavityLeft, m_cavityRight;
-    cdt_edge_table m_outerTriangles{nullptr, nullptr, 0, 0, 1};
+    cdt_arena_rows<TriInd> m_vertTris;
+    cdt_cavity_path m_cavity{nullptr, {}, {}, {}, {nullptr, nullptr, 0, 0, 1}};
 };
 
 ''' + one_type(vertices + '\n' + edges) + '''
@@ -414,10 +377,76 @@ private:
 '''
 
 
+def edge_iteration():
+    return '''
+template <typename T>
+void Triangulation<T>::insertEdgeIteration(
+    const cdt_edge_pair edge, cdt_arena_rows<cdt_edge_pair>& remaining, cdt_cavity_tasks& tasks)
+{
+    const VertInd start = edge.v1, end = edge.v2;
+    if(start == end) return;
+    const auto mesh = topologyView();
+    if(cdt_fan_has_edge(mesh.triangles, m_vertTris[start], start, end))
+    {
+        fixEdge(edge);
+        return;
+    }
+
+    const auto* points = reinterpret_cast<const unsigned char*>(vertices.begin());
+    const cdt_point2 a = cdt_point_read(points, start), b = cdt_point_read(points, end);
+    const double tolerance = cdt_segment_tolerance(a, b);
+    const auto hit = cdt_fan_intersect(mesh.triangles, points, m_vertTris[start], start, a, b, tolerance);
+    if(hit.left == noVertex) { m_capStatus = DEPS_NO_RESULT; return; }
+    if(hit.triangle == noNeighbor)
+    {
+        fixEdge(cdt_edge_pair_make(start, hit.left));
+        if(m_capStatus == DEPS_OK && !remaining.push_back(cdt_edge_pair_make(hit.left, end)))
+            m_capStatus = DEPS_OUT_OF_MEMORY;
+        return;
+    }
+
+    cdt_cavity_exit pathEnd;
+    m_capStatus = cdt_cavity_discover(&m_cavity, mesh.triangles, points, &fixedEdges, edge, hit,
+                                     a, b, tolerance, &pathEnd);
+    if(m_capStatus != DEPS_OK) return;
+    if(pathEnd.after != noNeighbor)
+    {
+        const VertInd split = splitFixedEdgeAt(pathEnd.edge, {pathEnd.point.x, pathEnd.point.y},
+                                              pathEnd.before, pathEnd.after);
+        if(m_capStatus == DEPS_OK && (!remaining.push_back(cdt_edge_pair_make(start, split)) ||
+                                     !remaining.push_back(cdt_edge_pair_make(split, end))))
+            m_capStatus = DEPS_OUT_OF_MEMORY;
+        return;
+    }
+
+    auto& reuse = m_cavity.triangles;
+    assert(reuse.count >= 2);
+    if(m_vertTris[start] == reuse.items[0]) cdt_fan_pivot(mesh, start);
+    if(m_vertTris[pathEnd.end] == reuse.items[reuse.count - 1]) cdt_fan_pivot(mesh, pathEnd.end);
+    const auto& left = m_cavity.left;
+    const auto& right = m_cavity.right;
+    std::reverse(right.items, right.items + right.count);
+    const TriInd rootLeft = reuse.items[--reuse.count];
+    const TriInd rootRight = reuse.items[--reuse.count];
+    m_capStatus = cdt_cavity_fill(mesh, points, left.items, static_cast<unsigned>(left.count),
+                                 rootLeft, rootRight, &m_cavity.outer, reuse.items, &reuse.count, &tasks);
+    if(m_capStatus != DEPS_OK) return;
+    m_capStatus = cdt_cavity_fill(mesh, points, right.items, static_cast<unsigned>(right.count),
+                                 rootRight, rootLeft, &m_cavity.outer, reuse.items, &reuse.count, &tasks);
+    if(m_capStatus != DEPS_OK) return;
+    assert(reuse.count == 0);
+
+    fixEdge(cdt_edge_pair_make(start, pathEnd.end));
+    if(m_capStatus == DEPS_OK && pathEnd.end != end && !remaining.push_back(cdt_edge_pair_make(pathEnd.end, end)))
+        m_capStatus = DEPS_OUT_OF_MEMORY;
+}
+'''
+
+
 def cap_implementation(text):
     text = implementation(text)
     live = '''addTriangle fixEdge splitFixedEdge addSplitEdgeVertex splitFixedEdgeAt
-insertEdgeIteration insertEdge addSuperTriangle addNewVertex insertVertex
+insertEdge addSuperTriangle addNewVertex insertVertex
 ensureDelaunayByEdgeFlips insertVertexInsideTriangle
 insertVertexOnEdge walkingSearchTrianglesAt insertVertices_KDTreeBFS'''.split()
     expected = Counter(live + ['addTriangle'])
@@ -440,61 +469,10 @@ insertVertexOnEdge walkingSearchTrianglesAt insertVertices_KDTreeBFS'''.split()
     body = replace(body, '    m_nTargetVerts = nSuperTriangleVertices;\n    m_superGeomType = SuperGeometryType::SuperTriangle;\n\n', '')
     body = replace(body, '    if(m_vertexInsertionOrder != VertexInsertionOrder::Auto)\n'
                    '    {\n        if(!m_nearPtLocator.initialize(vertices)) m_capStatus = DEPS_OUT_OF_MEMORY;\n    }\n', '')
-    body = replace(body, '    const V2d<T>& a = vertices[iA];\n'
-                   '    const V2d<T>& b = vertices[iB];\n'
-                   '    const T distanceTolerance =\n'
-                   '        m_minDistToConstraintEdge == T(0)\n'
-                   '            ? T(0)\n'
-                   '            : m_minDistToConstraintEdge * distance(a, b);',
-                   '    const auto* points = reinterpret_cast<const unsigned char*>(vertices.begin());\n'
-                   '    const cdt_point2 a = cdt_point_read(points, iA), b = cdt_point_read(points, iB);\n'
-                   '    const double distanceTolerance = cdt_segment_tolerance(a, b);')
-    body = replace(body, '    if(hasEdge(iA, iB))',
-                   '    const auto* rows = reinterpret_cast<const unsigned char*>(triangles.begin());\n'
-                   '    if(cdt_fan_has_edge(rows, m_vertTris[iA], iA, iB))')
-    body = replace(body, '    TriInd iT;\n'
-                   "    // Note: 'L' is left and 'R' is right of the inserted constraint edge\n"
-                   '    VertInd iVL, iVR;\n'
-                   '    tie(iT, iVL, iVR) = intersectedTriangle(iA, a, b, distanceTolerance);',
-                   '    const cdt_fan_hit hit = cdt_fan_intersect(\n'
-                   '        rows, points, m_vertTris[iA], iA, a, b, distanceTolerance);\n'
-                   '    TriInd iT = hit.triangle;\n'
-                   '    VertInd iVL = hit.left, iVR = hit.right;')
-    for vertex in ('iA', 'iB'):
-        body = replace(body, f'pivotVertexTriangleCW({vertex});', f'cdt_fan_pivot(topologyView(), {vertex});')
-    start = body.index('        switch(m_intersectingEdgesStrategy)')
-    keep = body.index('            // split edge at the intersection of two constraint edges', start)
-    end = body.index('        case IntersectingConstraintEdges::DontCheck:', keep)
-    end_switch = body.index('\n\n        const PtLineLocation', end)
-    body = body[:start] + ('        const Edge crossed = cdt_edge_pair_make(iVL, iVR);\n'
-                           '        if(cdt_edge_find(fixedEdges, cdt_edge_pair_key(crossed)))\n'
-                           '        {\n') + body[keep:end] + body[end_switch:]
-    body = replace(body, '            const V2d<T> newV = detail::intersectionPosition(\n'
-                   '                vertices[iA], vertices[iB], vertices[iVL], vertices[iVR]);\n'
-                   '            const VertInd iNewVert =\n'
-                   '                splitFixedEdgeAt(Edge(iVL, iVR), newV, iT, iTopo);',
-                   '            const cdt_point2 hit = cdt_segment_intersection(\n'
-                   '                a, b, cdt_point_read(points, iVL), cdt_point_read(points, iVR));\n'
-                   '            const VertInd iNewVert = splitFixedEdgeAt(crossed, {hit.x, hit.y}, iT, iTopo);')
-    body = replace(body, '        const PtLineLocation::Enum loc =\n'
-                   '            locatePointLine(vertices[iVopo], a, b, distanceTolerance);',
-                   '        const cdt_segment_side loc =\n'
-                   '            cdt_segment_classify(a, b, cdt_point_read(points, iVopo), distanceTolerance);')
-    for side in ('Left', 'Right'):
-        body = replace(body, f'loc == PtLineLocation::{side}', f'loc == CDT_SEGMENT_{side.upper()}')
     body = replace(body, 'fixedEdges.erase(edge);', 'cdt_edge_erase(&fixedEdges, cdt_edge_pair_key(edge));')
-    body = replace(body, '    const Edge originalEdge,\n', '', 2)
-    body = replace(body, ', originalEdge)', ')', 4)
+    body = replace(body, '    const Edge originalEdge,\n', '')
     body = replace(body, 'insertEdgeIteration(edge, originalEdge, remaining, tppIterations);',
                    'insertEdgeIteration(edge, remaining, tppIterations);')
-    for side, root, parent in [('L', 'iTL', 'iTR'), ('R', 'iTR', 'iTL')]:
-        body = replace(body, f'        triangulatePseudoPolygon(\n'
-                       f'            poly{side}, outerTris, {root}, {parent}, intersected, tppIterations);',
-                       '        m_capStatus = cdt_cavity_fill(topologyView(),\n'
-                       '            reinterpret_cast<const unsigned char*>(vertices.begin()),\n'
-                       f'            poly{side}.begin(), static_cast<unsigned>(poly{side}.size()), {root}, {parent},\n'
-                       '            &outerTris, intersected.begin(), &intersected.count, &tppIterations);\n'
-                       '        if(m_capStatus != DEPS_OK) return;')
     # The first bulk batch cannot have any fixed edges. Repair is not the
     # same phase: it must keep the table lookup before the geometry test.
     body = replace(body, 'ensureDelaunayByEdgeFlips(iVert, triStack);',
@@ -512,8 +490,7 @@ insertVertexOnEdge walkingSearchTrianglesAt insertVertices_KDTreeBFS'''.split()
                          KeepConstraints ? &fixedEdges : nullptr, iV1, &triStack))
         m_capStatus = DEPS_OUT_OF_MEMORY;''' + body[end:]
     preamble = replace(preamble, '#include "cdt_bulk_order.h"',
-                       '#include "cdt_bulk_order.h"\n#include "cdt_constraint_fan.h"\n'
-                       '#include "cdt_flips.h"\n#include "cdt_segment.h"\n#include "cdt_walk.h"')
+                       '#include "cdt_bulk_order.h"\n#include "cdt_flips.h"\n#include "cdt_walk.h"')
     start = body.index('\n{\n', body.index('::walkingSearchTrianglesAt('))
     end = body.index('\n}\n', start)
     body = body[:start] + '''
@@ -540,13 +517,13 @@ insertVertexOnEdge walkingSearchTrianglesAt insertVertices_KDTreeBFS'''.split()
         end = body.index('\n}\n', start)
         body = body[:start] + replacement + body[end:]
     body, count = re.subn(r'\bconst Edge (\w+)\(([^;\n]+)\);', r'const Edge \1 = cdt_edge_pair_make(\2);', body)
-    if count != 6:
+    if count != 2:
         raise ValueError('staged cap edge constructor inventory changed')
     body = replace(body, 'const Edge& edge', 'cdt_edge_pair edge', 3)
     body = re.sub(r'\bEdge\(', 'cdt_edge_pair_make(', body)
     body = re.sub(r'\bEdge\b', 'cdt_edge_pair', body)
     body = re.sub(r'\.(v[12])\(\)', r'.\1', body)
-    return preamble + 'namespace CDT {\n\n' + one_type(body) + '\n} // namespace CDT\n'
+    return preamble + 'namespace CDT {\n\n' + one_type(body) + edge_iteration() + '\n} // namespace CDT\n'
 
 
 def cut(text, start, end):
@@ -563,11 +540,8 @@ def utils_header(text):
         ('    /// Envelop box around a point\n', '    /// Envelop box around a point with given coordinates'),
         ('    /// Envelop box around a collection of points\n', '};\n\n/// Edge connecting'),
         ('/// Edge connecting two vertices', '/// Triangulation triangle'),
-        ('    /// Next triangle adjacent to a vertex', '    /// Check if triangle contains a vertex'),
-        ('typedef std::vector<Triangle> TriangleVec;', "/// Index of triangle's neighbor opposed to a vertex"),
-        ("/// Index of triangle's neighbor opposed to an edge", "/// Index of triangle's vertex opposed to a triangle"),
-        ('/// If triangle has a given vertex return vertex-index', '/// Given triangle and a vertex'),
-        ('/// Test if point lies in a circumscribed circle of a triangle', "/// Check if any of triangle's vertices"),
+        ('    /// Next triangle adjacent to a vertex', '};\n\ntypedef std::vector<Triangle>'),
+        ('typedef std::vector<Triangle> TriangleVec;', "/// Check if any of triangle's vertices"),
         ('//*****************************************************************************\n// Specialize hash functions', '#endif // header guard'),
     ):
         text = cut(text, first, last)
@@ -583,19 +557,9 @@ def utils_header(text):
 
 
 def utils(text):
-    text = replace(text, '#include "predicates.h" // robust predicates: orient, in-circle',
-                   '#include "cdt_triangle_rows.h"')
-    text = replace(text, 'tri.neighbors[edgeNeighborInd(tri.vertices, iVedge1, iVedge2)]',
-                   'tri.neighbors[cdt_triangle_edge_slot(tri.vertices.data(), iVedge1, iVedge2)]')
+    text = replace(text, '#include "predicates.h" // robust predicates: orient, in-circle\n', '')
     text = replace(text, '\n#include <stdexcept>\n', '')
-    for first, last in (
-        ('CDT_INLINE_IF_HEADER_ONLY Index ccw(', 'CDT_INLINE_IF_HEADER_ONLY Index\nopposedTriangleInd('),
-        ('CDT_INLINE_IF_HEADER_ONLY Index edgeNeighborInd(', 'CDT_INLINE_IF_HEADER_ONLY Index\nopposedVertexInd('),
-        ('CDT_INLINE_IF_HEADER_ONLY Index\nvertexInd(', 'CDT_INLINE_IF_HEADER_ONLY TriInd\nopposedTriangle('),
-        ('template <typename T>\nbool isInCircumcircle(', 'bool touchesSuperTriangle('),
-    ):
-        text = cut(text, first, last)
-    return text
+    return cut(text, 'CDT_INLINE_IF_HEADER_ONLY Index ccw(', 'bool touchesSuperTriangle(')
 
 
 def main():

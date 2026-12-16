@@ -230,6 +230,14 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&cavity_check.step);
     b.step("test-cdt-cavity", "Check strict-C99 cavity filling order and scratch contract").dependOn(&cavity_check.step);
 
+    const cdt_discovery = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    cdt_discovery.addIncludePath(b.path("bench/probes"));
+    cdt_discovery.addIncludePath(b.path("src"));
+    cdt_discovery.addCSourceFiles(.{ .files = &.{ "tests/check_cdt_cavity_discovery.c", "bench/probes/cdt_predicates.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+    const discovery_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-cavity-discovery", .root_module = cdt_discovery }));
+    test_step.dependOn(&discovery_check.step);
+    b.step("test-cdt-cavity-discovery", "Check strict-C99 cavity discovery order and scratch contract").dependOn(&discovery_check.step);
+
     const cdt_segment = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
     cdt_segment.addIncludePath(b.path("bench/probes"));
     cdt_segment.addIncludePath(b.path("3rd/cdt/CDT/include"));

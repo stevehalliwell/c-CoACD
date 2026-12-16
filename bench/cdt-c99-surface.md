@@ -140,3 +140,11 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - 120,000 proper crossings match coordinate and tolerance bits and side classification. 80,255 same-segment cases skip two determinants; 39,745 mixed cases evaluate all four. Include side limits at one ULP and near-parallel lines. Windows Debug/ReleaseFast and Linux Dekker/FMA pass. 17,251 captures and 71 synthetics per platform exact, including synthetic intersection repair. Windows ReleaseFast 65/65; sixteen fresh cold processes pass frozen hulls and probes.
 - Warm vs `d20554d`: paired medians −0.7% to +1.6% (15/36 wins). Real cap captures have no inserted crossing vertices; these batches do not measure the skipped determinants. Cold frame/teapot wall −0.8%/+0.9%, CPU −0.5%/+0.5%, working set and private commit medians within 0.1%. No general speedup.
 - Local evidence: `build/bench/cdt-arena/c99-crossing-geometry/`.
+
+## C99 cavity discovery
+
+- Walk immutable point and triangle spans. Retain ordered triangle IDs, left/right chains, hanging-edge marks, fixed-edge precedence and the first on-line endpoint. Return a fixed crossing before topology changes; the caller still repairs, pivots and retriangulates in the same order.
+- Staged CDT headers 918 → 742 lines; add 146 C99 lines. Seed each two-ID chain after one checked reserve instead of two checked appends. This retains arena growth order and reduces optimized Windows kernel code: 31,936 B baseline, 32,557 B with checked appends, 31,570 B with direct seeds. Benchmark executable remains 1,595,904 B.
+- Windows Debug/ReleaseFast and Linux pass 729 rotated walks with reuse and 1,168 short spans. Cover complete cavity with a hanging boundary, on-line truncation, and first fixed crossing taking precedence. All 17,251 captures and 71 synthetics per platform exact; arena and flip peaks unchanged. Windows ReleaseFast 67/67. Sixteen fresh cold processes pass frozen hulls and probes.
+- Warm vs `9c81485`: −1.6% to +1.5% paired medians, 25/36 wins. Cold frame/teapot wall −0.3%/+0.4%, CPU −0.5%/+0.5%; process peaks within 0.1%. No repeatable latency gain.
+- Local evidence: `build/bench/cdt-arena/c99-cavity-discovery/`.
