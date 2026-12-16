@@ -161,7 +161,7 @@ zig c++ -std=c++20 -DNDEBUG -O3 -march=native -Isrc -Ibench/probes -I3rd/cdt/CDT
 "$out/check-cdt-locator"
 ```
 
-On Windows, add `.exe` to executable paths. With no capture arguments, replay runs only synthetic contract checks. Use the capture platform and CPU target so floating-point results are comparable. Replay compares both implementations to each captured status and ordered triangle row. It reports peak used arena bytes and flip IDs and checks short-span recovery, not latency. The replay reserves 4 MiB and 4,096 flip IDs, plus guards. Topology, cap work lists and queues, fixed-edge and cavity neighbor tables, and locator storage use caller scratch. Overlap/original-edge metadata still uses vendor containers. Production uses pinned CDT.
+On Windows, add `.exe` to executable paths. With no capture arguments, replay runs only synthetic contract checks. Use the capture platform and CPU target so floating-point results are comparable. Replay compares both implementations to each captured status and ordered triangle row. It reports peak used arena bytes and flip IDs and checks short-span recovery, not latency. The replay reserves 4 MiB and 4,096 flip IDs, plus guards. The `TryResolve` candidate omits overlap and original-edge metadata because raw caps do not classify layers, conform constraints, or diagnose forbidden intersections. With output preallocated, replay rejects any successful candidate call that requests ordinary C++ `new` or `new[]`. `successful_vendor_new` counts the same requests for the successful pinned-oracle calls. This does not measure exception-runtime allocations, C allocation, or process memory. Production uses pinned CDT.
 
 ## Experimental hull builders
 

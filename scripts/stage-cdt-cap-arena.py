@@ -30,6 +30,9 @@ def header(text):
                    '    typedef cdt_arena_rows<V2d<T> > V2dVec;')
     text = replace(text, '    TriangleVec triangles;', '    cdt_arena_rows<Triangle> triangles;')
     text = replace(text, '    EdgeUSet fixedEdges;', '    cdt_arena_edges<Edge> fixedEdges;')
+    start = text.index('    /** Stores count of overlapping boundaries')
+    end = text.index('    /*____ API _____*/', start)
+    text = text[:start] + text[end:]
     text = replace(text, '    TriIndVec m_vertTris;', '    cdt_arena_rows<TriInd> m_vertTris;')
     text = replace(text, 'TriIndVec& VertTrisInternal()', 'cdt_arena_rows<TriInd>& VertTrisInternal()', 2)
     text = replace(text, '    TNearPointLocator m_nearPtLocator;',
@@ -47,6 +50,8 @@ def header(text):
                    '        Index parentSide;\n'
                    '    };')
     text = replace(text, '    std::vector<TriangulatePseudoPolygonTask> tppIterations;\n    EdgeVec remaining;',
+                   '    if(m_intersectingEdgesStrategy != IntersectingConstraintEdges::TryResolve)\n'
+                   '        throw std::logic_error("cap arena requires TryResolve");\n'
                    '    cdt_arena_rows<TriangulatePseudoPolygonTask> tppIterations{vertices.arena};\n'
                    '    cdt_arena_rows<Edge> remaining{vertices.arena};')
     text = replace(text, 'std::stack<TriInd>& triStack', 'cdt_flip_stack& triStack')
@@ -152,7 +157,34 @@ def implementation(text):
     for first, last, side in [('iC', 'iB', 1), ('iA', 'iC', 2)]:
         text = replace(text, f'iterations.push_back(make_tuple({first}, {last}, iNext, iT, Index({side})));',
                        f'iterations.push_back({{{first}, {last}, iNext, iT, Index({side})}});')
-    return bulk_queue(text)
+    return bulk_queue(cap_only_metadata(text))
+
+
+def cap_only_metadata(text):
+    # The cap only uses TryResolve and scans raw triangles. Overlap counts
+    # feed layer classification; originals feed conformance and NotAllowed
+    # diagnostics. Neither gets read for cap geometry, including edge splits.
+    text = replace(text, '    if(!fixedEdges.insert(edge))\n    {\n'
+                         '        ++overlapCount[edge]; // if edge is already fixed increment the counter\n    }',
+                   '    fixedEdges.insert(edge);')
+    start = text.index('    // maintain overlaps\n')
+    end = text.index('\n}', start)
+    text = text[:start].rstrip('\n') + text[end:]
+    text = replace(text, '    const Edge& originalEdge)\n{\n    fixEdge(edge);\n'
+                         '    if(edge != originalEdge)\n'
+                         '        detail::insert_unique(pieceToOriginals[edge], originalEdge);',
+                   '    const Edge&)\n{\n    fixEdge(edge);')
+    start = text.index('        case IntersectingConstraintEdges::NotAllowed:')
+    end = text.index('        case IntersectingConstraintEdges::TryResolve:', start)
+    text = text[:start] + ('        case IntersectingConstraintEdges::NotAllowed:\n'
+                           '            throw std::logic_error("cap arena requires TryResolve");\n') + text[end:]
+    for name in ('conformToEdgeIteration', 'peelLayer'):
+        start = text.index('\n{\n', text.index(f'::{name}('))
+        end = text.index('\n}\n', start)
+        text = text[:start] + '\n{\n    throw std::logic_error("unsupported in cap arena");' + text[end:]
+    if 'overlapCount' in text or 'pieceToOriginals' in text:
+        raise ValueError('unexpected cap metadata use')
+    return text
 
 
 def bulk_queue(text):

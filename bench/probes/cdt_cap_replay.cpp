@@ -1,5 +1,7 @@
 // Verify exact cap status and ordered rows against pinned CDT and a local
 // capture. No timing: validation also exercises short-span failure and retry.
+#define COACD_DEFINE_NEW_PROBE
+#include "allocation_scope.h"
 #include "cdt_cap_arena.h"
 #include "cdt_cap_capture.h"
 #include "deps_buffers.h"
@@ -28,8 +30,22 @@ struct Cap {
 struct Stats {
     size_t calls = 0, points = 0, edges = 0, triangles = 0, declines = 0;
     size_t largest = 0, split = 0, flip_retries = 0, arena_retries = 0;
+    unsigned long long successful_vendor_new = 0;
     cdt_cap_usage peak{};
 };
+
+// Keep harness allocations, output sizing, and retries out of the vendor
+// total. Ordinary operator new does not count C++ exception-runtime malloc.
+template<class Call> auto count_new(Call call, unsigned long long &requests)
+{
+    using namespace allocation_probe;
+    totals[other] = {};
+    active = true;
+    const auto result = call();
+    active = false;
+    requests = totals[other].requests;
+    return result;
+}
 
 struct Replay {
     static constexpr size_t flip_capacity = 4096, arena_capacity = 4u << 20;
@@ -46,7 +62,12 @@ struct Replay {
         output.assign(cap.expected.size() + 2, sentinel);
         const deps_output descriptor{output.data(), 1, output.size(), nullptr, nullptr};
         auto out = descriptor;
-        const auto oracle = deps_cdt_cap(xy, np, edges, ne, &out);
+        unsigned long long vendor_new = 0;
+        const auto oracle = count_new([&] { return deps_cdt_cap(xy, np, edges, ne, &out); }, vendor_new);
+        if (oracle == DEPS_OK) {
+            if (vendor_new == 0) return false; // Positive control: interposition is live.
+            stats.successful_vendor_new += vendor_new;
+        }
         auto matches = [&] {
             return out.size == cap.expected.size() + 1 && output.front() == sentinel && output.back() == sentinel &&
                 std::equal(cap.expected.begin(), cap.expected.end(), output.begin()+1);
@@ -56,7 +77,15 @@ struct Replay {
         auto run = [&](size_t flip_cap, size_t arena_bytes, cdt_cap_usage &used) {
             std::fill(output.begin(), output.end(), sentinel);
             out = descriptor;
-            return cdt_arena_cap(xy, np, edges, ne, {flips.data(), flip_cap, arena.get(), arena_bytes}, &used, &out);
+            unsigned long long arena_new = 0;
+            const auto status = count_new([&] {
+                return cdt_arena_cap(xy, np, edges, ne, {flips.data(), flip_cap, arena.get(), arena_bytes}, &used, &out);
+            }, arena_new);
+            if (status == DEPS_OK && arena_new) {
+                std::fprintf(stderr, "Successful CDT arena call made %llu ordinary new requests\n", arena_new);
+                return DEPS_ERROR;
+            }
+            return status;
         };
         cdt_cap_usage peak{};
         if (run(flip_capacity, arena_capacity, peak) != oracle || !matches()) return false;
@@ -185,9 +214,10 @@ bool synthetic(Replay &replay, Stats &stats)
 
 void report(int file, const Stats &stats)
 {
-    std::printf("%d\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\n", file, stats.calls,
+    std::printf("%d\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%llu\n", file, stats.calls,
                 stats.points, stats.edges, stats.triangles, stats.declines, stats.split, stats.largest,
-                stats.peak.flip_ids, stats.peak.arena_bytes, stats.flip_retries, stats.arena_retries);
+                stats.peak.flip_ids, stats.peak.arena_bytes, stats.flip_retries, stats.arena_retries,
+                stats.successful_vendor_new);
 }
 }
 
@@ -203,7 +233,7 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "CDT synthetic comparison failed at case %zu\n", stats.calls);
         return 1;
     }
-    std::puts("file\tcalls\tpoints\tedges\ttriangles\tdeclines\tcaps_with_inserted_vertices\tmax_points\tpeak_flip_ids\tpeak_arena_bytes\tshort_flip_checks\tshort_arena_checks");
+    std::puts("file\tcalls\tpoints\tedges\ttriangles\tdeclines\tcaps_with_inserted_vertices\tmax_points\tpeak_flip_ids\tpeak_arena_bytes\tshort_flip_checks\tshort_arena_checks\tsuccessful_vendor_new");
     report(0, stats);
     for (int i = 1; i < argc; ++i) {
         const std::unique_ptr<std::FILE, decltype(&std::fclose)> file(std::fopen(argv[i], "rb"), std::fclose);
