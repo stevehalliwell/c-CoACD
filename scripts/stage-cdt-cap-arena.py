@@ -18,7 +18,7 @@ def replace(text, old, new, count=1):
 def header(text):
     text = replace(text, '#include "LocatorKDTree.h"',
                    '#include "LocatorKDTree.h"\n#include "cdt_arena_edges.h"\n'
-                   '#include "cdt_arena_queue.h"\n#include "cdt_flip_stack.h"')
+                   '#include "cdt_arena_queue.h"\n#include "cdt_flip_stack.h"\n#include "deps.h"')
     text = replace(text, '    typedef std::vector<V2d<T> > V2dVec;',
                    '    void setCapScratch(cdt_flip_stack& flip, cdt_cap_scratch& arena)\n'
                    '    {\n'
@@ -27,6 +27,7 @@ def header(text):
                    '        m_cavityTriangles.arena = m_cavityLeft.arena = m_cavityRight.arena = &arena;\n'
                    '        fixedEdges.table.arena = m_outerTriangles.table.arena = &arena;\n'
                    '    }\n\n'
+                   '    deps_status capStatus() const { return m_capStatus; }\n\n'
                    '    typedef cdt_arena_rows<V2d<T> > V2dVec;')
     text = replace(text, '    TriangleVec triangles;', '    cdt_arena_rows<Triangle> triangles;')
     text = replace(text, '    EdgeUSet fixedEdges;', '    cdt_arena_edges<Edge> fixedEdges;')
@@ -36,6 +37,7 @@ def header(text):
     text = replace(text, '    TriIndVec m_vertTris;', '    cdt_arena_rows<TriInd> m_vertTris;')
     text = replace(text, 'TriIndVec& VertTrisInternal()', 'cdt_arena_rows<TriInd>& VertTrisInternal()', 2)
     text = replace(text, '    TNearPointLocator m_nearPtLocator;',
+                   '    deps_status m_capStatus = DEPS_OK;\n'
                    '    cdt_flip_stack* m_flipScratch = nullptr;\n'
                    '    cdt_arena_rows<TriInd> m_cavityTriangles;\n'
                    '    cdt_arena_rows<VertInd> m_cavityLeft, m_cavityRight;\n'
@@ -54,6 +56,11 @@ def header(text):
                    '        throw std::logic_error("cap arena requires TryResolve");\n'
                    '    cdt_arena_rows<TriangulatePseudoPolygonTask> tppIterations{vertices.arena};\n'
                    '    cdt_arena_rows<Edge> remaining{vertices.arena};')
+    text = replace(text, '    // make sure pre-allocation was correct',
+                   '    if(m_capStatus != DEPS_OK) return;\n\n    // make sure pre-allocation was correct')
+    text = replace(text, '        insertEdge(edge, edge, remaining, tppIterations);',
+                   '        insertEdge(edge, edge, remaining, tppIterations);\n'
+                   '        if(m_capStatus != DEPS_OK) return;')
     text = replace(text, 'std::stack<TriInd>& triStack', 'cdt_flip_stack& triStack')
     text = replace(text, '    std::stack<TriInd> insertVertexInsideTriangle(VertInd v, TriInd iT);',
                    '    void insertVertexInsideTriangle(VertInd v, TriInd iT, cdt_flip_stack& newTriangles);')
@@ -157,7 +164,36 @@ def implementation(text):
     for first, last, side in [('iC', 'iB', 1), ('iA', 'iC', 2)]:
         text = replace(text, f'iterations.push_back(make_tuple({first}, {last}, iNext, iT, Index({side})));',
                        f'iterations.push_back({{{first}, {last}, iNext, iT, Index({side})}});')
-    return bulk_queue(cap_only_metadata(text))
+    return decline_status(bulk_queue(cap_only_metadata(text)))
+
+
+def decline_status(text):
+    # These sentinels are outside the valid vertex/triangle ID range. An
+    # on-constraint vertex already returns noNeighbor for the triangle alone.
+    text = replace(text, '    throw Error(\n'
+                         '        "Could not find vertex triangle intersected by an edge.",\n'
+                         '        CDT_SOURCE_LOCATION);',
+                   '    return make_tuple(noNeighbor, VertInd(noNeighbor), VertInd(noNeighbor));')
+    text = replace(text, '    tie(iT, iVL, iVR) = intersectedTriangle(iA, a, b, distanceTolerance);',
+                   '    tie(iT, iVL, iVR) = intersectedTriangle(iA, a, b, distanceTolerance);\n'
+                   '    if(iVL == VertInd(noNeighbor)) { m_capStatus = DEPS_NO_RESULT; return; }')
+    text = replace(text, '        insertEdgeIteration(edge, originalEdge, remaining, tppIterations);',
+                   '        insertEdgeIteration(edge, originalEdge, remaining, tppIterations);\n'
+                   '        if(m_capStatus != DEPS_OK) return;')
+    start = text.index('    if(loc == PtTriLocation::Outside)\n        throw Error')
+    end = text.index('\n    out[0] = iT;', start)
+    text = text[:start] + ('    if(loc == PtTriLocation::Outside || loc == PtTriLocation::OnVertex)\n'
+                           '        return out;\n') + text[end:]
+    for call in ('insertVertex(*first, parent);', 'insertVertex(mid, parent);',
+                 'insertVertex(iV);', 'insertVertex(*it);', 'insertVertex(iVert, walkStart);'):
+        text = replace(text, f'{call}\n', f'{call}\n        if(m_capStatus != DEPS_OK) return;\n')
+    text = replace(text, '            insertVertex(*first, parent);\n        if(m_capStatus != DEPS_OK) return;',
+                   '            insertVertex(*first, parent);\n            if(m_capStatus != DEPS_OK) return;')
+    text = replace(text, '    insertVertex(iVert, walkStart);\n        if(m_capStatus != DEPS_OK) return;',
+                   '    insertVertex(iVert, walkStart);\n    if(m_capStatus != DEPS_OK) return;')
+    return replace(text, '    const array<TriInd, 2> trisAt = walkingSearchTrianglesAt(iVert, walkStart);',
+                   '    const array<TriInd, 2> trisAt = walkingSearchTrianglesAt(iVert, walkStart);\n'
+                   '    if(trisAt[0] == noNeighbor) { m_capStatus = DEPS_NO_RESULT; return; }')
 
 
 def cap_only_metadata(text):
