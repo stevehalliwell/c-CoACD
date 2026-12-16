@@ -3,27 +3,24 @@
 #include "cdt_arena_rows.h"
 #include "cdt_ring.h"
 
-#include <stdexcept>
+#include <cstdlib>
 
 template<class T> struct cdt_arena_queue {
     cdt_arena_rows<T> rows;
     cdt_ring ring;
 
-    cdt_arena_queue(cdt_cap_scratch &arena, size_t capacity) : rows{&arena}, ring{capacity, 0, 0, 0}
-    {
-        rows.reserve(capacity);
-    }
     bool empty() const { return !ring.count; }
-    void push(const T &value)
+    [[nodiscard]] bool push(const T &value)
     {
         size_t slot;
-        if (!cdt_ring_push(&ring, &slot)) throw std::bad_alloc();
+        if (!cdt_ring_push(&ring, &slot)) return false;
         std::construct_at(rows.items + slot, value);
+        return true;
     }
     T pop()
     {
         size_t slot;
-        if (!cdt_ring_pop(&ring, &slot)) throw std::logic_error("CDT insertion queue is empty");
+        if (!cdt_ring_pop(&ring, &slot)) std::abort(); // Caller established !empty().
         return rows.items[slot];
     }
 };

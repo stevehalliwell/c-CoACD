@@ -74,15 +74,18 @@ struct Replay {
         };
         if (oracle != cap.status || !matches()) return false;
 
-        auto run = [&](size_t flip_cap, size_t arena_bytes, cdt_cap_usage &used) {
+        auto run = [&](size_t flip_cap, size_t arena_bytes, cdt_cap_usage &used, size_t capacity = SIZE_MAX) {
             std::fill(output.begin(), output.end(), sentinel);
             out = descriptor;
+            out.capacity = std::min(out.capacity, capacity);
+            // The fixed-output candidate must never ask the caller to grow.
+            out.grow = [](void *, size_t) -> void * { std::abort(); };
             unsigned long long arena_new = 0;
             const auto status = count_new([&] {
                 return cdt_arena_cap(xy, np, edges, ne, {flips.data(), flip_cap, arena.get(), arena_bytes}, &used, &out);
             }, arena_new);
-            if (status == DEPS_OK && arena_new) {
-                std::fprintf(stderr, "Successful CDT arena call made %llu ordinary new requests\n", arena_new);
+            if (arena_new) {
+                std::fprintf(stderr, "CDT arena call made %llu ordinary new requests\n", arena_new);
                 return DEPS_ERROR;
             }
             return status;
@@ -111,9 +114,19 @@ struct Replay {
                     arena[peak.arena_bytes-1] != 0xa6u) return false;
                 ++stats.arena_retries;
             }
+            if (check_short) {
+                // Cross multiple allocation sites, not just the final high-water request.
+                for (size_t bytes = 0; bytes < peak.arena_bytes; bytes = bytes ? 2*bytes : 1)
+                    if (run(flip_capacity, bytes, used) != DEPS_OUT_OF_MEMORY || !unchanged()) return false;
+                for (size_t ids = 0; ids < peak.flip_ids; ++ids)
+                    if (run(ids, arena_capacity, used) != DEPS_OUT_OF_MEMORY || !unchanged()) return false;
+                if (!cap.expected.empty() &&
+                    (run(peak.flip_ids, peak.arena_bytes, used, cap.expected.size()) != DEPS_OUT_OF_MEMORY || !unchanged()))
+                    return false;
+            }
             flips[peak.flip_ids] = 0x79e2c6b3u;
             arena[peak.arena_bytes] = 0xb9u;
-            if (run(peak.flip_ids, peak.arena_bytes, used) != DEPS_OK || !matches() ||
+            if (run(peak.flip_ids, peak.arena_bytes, used, cap.expected.size()+1) != DEPS_OK || !matches() ||
                 used.flip_ids != peak.flip_ids || used.arena_bytes != peak.arena_bytes ||
                 flips[peak.flip_ids] != 0x79e2c6b3u || arena[peak.arena_bytes] != 0xb9u) return false;
         }
@@ -178,6 +191,13 @@ bool synthetic(Replay &replay, Stats &stats)
     cdt_cap_usage used{43, 57};
     if (cdt_arena_cap(square.data(), square.size(), nullptr, 0,
         {replay.flips.data(), Replay::flip_capacity, replay.arena.get()+1, Replay::arena_capacity}, &used, &out) != DEPS_ERROR ||
+        used.flip_ids != 43 || used.arena_bytes != 57 || out.size || guard != sentinel) return false;
+    const deps_edge bad_edge{1, 5};
+    const cdt_cap_buffers scratch{replay.flips.data(), Replay::flip_capacity, replay.arena.get(), Replay::arena_capacity};
+    deps_xy bad_point[]{square[0], square[1], {INFINITY, 1.0}};
+    if (cdt_arena_cap(square.data(), square.size(), &bad_edge, 1, scratch, &used, &out) != DEPS_ERROR ||
+        cdt_arena_cap(bad_point, 3, nullptr, 0, scratch, &used, &out) != DEPS_ERROR ||
+        cdt_arena_cap(square.data(), SIZE_MAX, nullptr, 0, scratch, &used, &out) != DEPS_ERROR ||
         used.flip_ids != 43 || used.arena_bytes != 57 || out.size || guard != sentinel) return false;
     auto verify = [&](Cap cap, bool allow_decline, bool allow_success) {
         auto out = coacd::deps_detail::output(cap.expected);

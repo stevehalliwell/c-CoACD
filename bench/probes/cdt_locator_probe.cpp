@@ -14,28 +14,30 @@
 bool LOCATOR(const deps_xy *points, size_t count, size_t initial,
     const deps_xy *queries, size_t query_count, unsigned *ids, void *scratch, size_t bytes)
 {
-    try {
-        using Point = CDT::V2d<double>;
+    using Point = CDT::V2d<double>;
 #ifdef COACD_CDT_ARENA_LOCATOR
-        cdt_cap_scratch arena{static_cast<unsigned char *>(scratch), bytes, 0, 0};
-        cdt_arena_rows<Point> rows{&arena};
+    cdt_cap_scratch arena{static_cast<unsigned char *>(scratch), bytes, 0, 0};
+    cdt_arena_rows<Point> rows{&arena};
+    auto apply = [](auto operation) { return operation(); };
 #else
-        (void)scratch;
-        (void)bytes;
-        std::vector<Point> rows;
+    (void)scratch;
+    (void)bytes;
+    std::vector<Point> rows;
+    auto apply = [](auto operation) { operation(); return true; };
 #endif
-        rows.reserve(count);
-        for (size_t i = 0; i < initial; ++i) rows.push_back({points[i].x, points[i].y});
-        CDT::LocatorKDTree<double> locator;
-        locator.initialize(rows);
-        for (size_t i = initial; i < count; ++i) {
-            rows.push_back({points[i].x, points[i].y});
-            locator.addPoint(static_cast<CDT::VertInd>(i), rows);
-        }
-        for (size_t i = 0; i < query_count; ++i)
-            ids[i] = locator.nearPoint({queries[i].x, queries[i].y}, rows);
-        return true;
-    } catch (const std::bad_alloc &) {
-        return false;
+    if (!apply([&] { return rows.reserve(count); })) return false;
+    for (size_t i = 0; i < initial; ++i)
+        if (!apply([&] { return rows.push_back({points[i].x, points[i].y}); })) return false;
+    CDT::LocatorKDTree<double> locator;
+    if (!apply([&] { return locator.initialize(rows); })) return false;
+    for (size_t i = initial; i < count; ++i) {
+        if (!apply([&] { return rows.push_back({points[i].x, points[i].y}); }) ||
+            !apply([&] { return locator.addPoint(static_cast<CDT::VertInd>(i), rows); })) return false;
     }
+    for (size_t i = 0; i < query_count; ++i) {
+        const auto id = locator.nearPoint({queries[i].x, queries[i].y}, rows);
+        if (id == CDT::noVertex) return false;
+        ids[i] = id;
+    }
+    return true;
 }

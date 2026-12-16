@@ -4,7 +4,7 @@
 "created_at": "2026-12-16T06:02:58.831Z"
 "desc": "Return explicit cap decline and bounded-storage statuses in the CDT arena replay candidate."
 "tags": []
-"status": "doing"
+"status": "review"
 "priority": 0
 ---
 ## Outcome
@@ -19,3 +19,9 @@ Return explicit status for decline, scratch shortage, and fixed output shortage 
 ## Acceptance
 
 - Same-platform captures and synthetics match pinned CDT. Exercise duplicate decline, arena and flip shortage, short output, exact retry, and guards. Compile candidate with exceptions disabled and check for exception or allocation references. Benchmark timings separately.
+
+## Checks
+
+- Windows 15,694 and Linux 1,557 real caps exact. 70 synthetics on Windows ReleaseFast/Debug and Linux ReleaseFast. Includes zero and intermediate scratch cuts, short output with no growth callback, retry, and invalid input checks. Direct locator: 1,762 nearest IDs exact on Windows.
+- Candidate compiled with `-fno-exceptions -Werror=unused-result`. Optimized Windows IR had no allocator or exception-runtime references after making one-shot BFS insertion explicit. Replay observed no ordinary C++ allocations in arena calls, including failed tested calls. Programming-invariant aborts remain; ordinary decline and shortage do not abort.
+- Evidence: `build/bench/cdt-arena/explicit-status/`.

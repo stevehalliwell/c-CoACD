@@ -8,7 +8,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <new>
 #include <type_traits>
 
 template<class T> struct cdt_arena_rows {
@@ -33,25 +32,26 @@ template<class T> struct cdt_arena_rows {
     void clear() { count = 0; }
     void pop_back() { --count; }
 
-    void reserve(size_t n)
+    [[nodiscard]] bool reserve(size_t n)
     {
-        if (n <= capacity) return;
-        if (!arena) throw std::bad_alloc();
+        if (n <= capacity) return true;
+        if (!arena) return false;
         auto *next = static_cast<T *>(cdt_cap_take(arena, n, sizeof(T), alignof(T)));
-        if (!next) throw std::bad_alloc();
+        if (!next) return false;
         if (count) std::uninitialized_copy_n(items, count, next);
         items = next;
         capacity = n;
+        return true;
     }
-    void push_back(const T &value)
+    [[nodiscard]] bool push_back(const T &value)
     {
         if (count == capacity) {
             constexpr size_t limit = PTRDIFF_MAX / sizeof(T);
-            if (count == limit) throw std::bad_alloc();
-            reserve(count + std::min(count ? count : size_t(1), limit - count));
+            if (count == limit || !reserve(count + std::min(count ? count : size_t(1), limit - count))) return false;
         }
         std::construct_at(items + count, value);
         ++count;
+        return true;
     }
 
     // Only needed to compile CDT's unused finalization API in the overlay.
