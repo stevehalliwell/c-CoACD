@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage the pinned CDT flip-stack overlay for the cap replay probe."""
+"""Stage the pinned CDT cap arena overlay for the replay probe."""
 import argparse
 from pathlib import Path
 import subprocess
@@ -18,10 +18,22 @@ def replace(text, old, new, count=1):
 def header(text):
     text = replace(text, '#include "LocatorKDTree.h"', '#include "LocatorKDTree.h"\n#include "cdt_flip_stack.h"')
     text = replace(text, '    typedef std::vector<V2d<T> > V2dVec;',
-                   '    void setFlipScratch(cdt_flip_stack& scratch) { m_flipScratch = &scratch; }\n\n'
-                   '    typedef std::vector<V2d<T> > V2dVec;')
+                   '    void setCapScratch(cdt_flip_stack& flip, cdt_cap_scratch& arena)\n'
+                   '    {\n'
+                   '        m_flipScratch = &flip;\n'
+                   '        vertices.arena = triangles.arena = m_vertTris.arena = &arena;\n'
+                   '        m_cavityTriangles.arena = m_cavityLeft.arena = m_cavityRight.arena = &arena;\n'
+                   '    }\n\n'
+                   '    typedef cdt_arena_rows<V2d<T> > V2dVec;')
+    text = replace(text, '    TriangleVec triangles;', '    cdt_arena_rows<Triangle> triangles;')
+    text = replace(text, '    TriIndVec m_vertTris;', '    cdt_arena_rows<TriInd> m_vertTris;')
+    text = replace(text, 'TriIndVec& VertTrisInternal()', 'cdt_arena_rows<TriInd>& VertTrisInternal()', 2)
     text = replace(text, '    TNearPointLocator m_nearPtLocator;',
-                   '    cdt_flip_stack* m_flipScratch = nullptr;\n    TNearPointLocator m_nearPtLocator;')
+                   '    cdt_flip_stack* m_flipScratch = nullptr;\n'
+                   '    cdt_arena_rows<TriInd> m_cavityTriangles;\n'
+                   '    cdt_arena_rows<VertInd> m_cavityLeft, m_cavityRight;\n'
+                   '    TNearPointLocator m_nearPtLocator;')
+    text = cavity_signatures(text)
     text = replace(text, 'std::stack<TriInd>& triStack', 'cdt_flip_stack& triStack')
     text = replace(text, '    std::stack<TriInd> insertVertexInsideTriangle(VertInd v, TriInd iT);',
                    '    void insertVertexInsideTriangle(VertInd v, TriInd iT, cdt_flip_stack& newTriangles);')
@@ -29,9 +41,32 @@ def header(text):
                    '    void insertVertexOnEdge(VertInd v, TriInd iT1, TriInd iT2, cdt_flip_stack& newTriangles);')
 
 
+def cavity_signatures(text):
+    text = replace(text, 'const std::vector<VertInd>& poly', 'const cdt_arena_rows<VertInd>& poly', 3)
+    return replace(text, 'std::vector<TriInd>& trianglesToReuse', 'cdt_arena_rows<TriInd>& trianglesToReuse', 2)
+
+
 def implementation(text):
-    # Use the caller's span only for vertex insertion flips. Other vendor
-    # storage and both initial push orders are unchanged.
+    # Keep indices and all push orders. Reuse the three cavity lists for
+    # sequential constraints, retaining each list's largest slice.
+    text = cavity_signatures(text)
+    text = replace(text, 'TriIndVec& Triangulation<T, TNearPointLocator>::VertTrisInternal()',
+                   'cdt_arena_rows<TriInd>& Triangulation<T, TNearPointLocator>::VertTrisInternal()', 2)
+    text = replace(text, '    m_vertTris = TriIndVec();', '    m_vertTris.clear();')
+    text = replace(text, 'for(TriangleVec::iterator t = triangles.begin();', 'for(auto t = triangles.begin();')
+    text = replace(text, '    std::vector<TriInd> intersected(1, iT);\n    std::vector<VertInd> polyL, polyR;',
+                   '    auto& intersected = m_cavityTriangles;\n'
+                   '    auto& polyL = m_cavityLeft;\n'
+                   '    auto& polyR = m_cavityRight;\n'
+                   '    intersected.clear();\n'
+                   '    polyL.clear();\n'
+                   '    polyR.clear();\n'
+                   '    intersected.push_back(iT);')
+    text = replace(text, 'const std::vector<V2d<T> >& m_vertices;',
+                   'const cdt_arena_rows<V2d<T> >& m_vertices;', 2)
+    for axis in ('x', 'y'):
+        text = replace(text, f'less_than_{axis}(const std::vector<V2d<T> >& vertices)',
+                       f'less_than_{axis}(const cdt_arena_rows<V2d<T> >& vertices)')
     text = replace(text, '    std::stack<TriInd> triStack = insertVertexOnEdge(iSplitVert, iT, iTopo);',
                    '    cdt_flip_stack& triStack = *m_flipScratch;\n'
                    '    triStack.size = 0;\n'
@@ -71,6 +106,21 @@ def implementation(text):
     return text
 
 
+def locator(text):
+    text = replace(text, 'const std::vector<V2d<TCoordType> >& points',
+                   'const cdt_arena_rows<V2d<TCoordType> >& points', 3)
+    return replace(text, 'typename std::vector<V2d_t>::const_iterator Cit',
+                   'typename cdt_arena_rows<V2d_t>::const_iterator Cit')
+
+
+def kd_tree(text):
+    # Only the external point view changes; tree nodes and nearest traversal
+    # storage and decisions are still the vendor implementation.
+    text = replace(text, '#include "CDTUtils.h"', '#include "CDTUtils.h"\n#include "cdt_arena_rows.h"')
+    return replace(text, 'const std::vector<point_type>& points',
+                   'const cdt_arena_rows<point_type>& points', 3)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path, help='new overlay directory below build/')
@@ -85,7 +135,8 @@ def main():
         if commit != PIN or dirty:
             raise ValueError('expected clean CDT headers at ' + PIN)
         results = {}
-        for name, transform in [('Triangulation.h', header), ('Triangulation.hpp', implementation)]:
+        for name, transform in [('Triangulation.h', header), ('Triangulation.hpp', implementation),
+                                ('LocatorKDTree.h', locator), ('KDTree.h', kd_tree)]:
             text = (CDT / 'CDT/include' / name).read_text(encoding='utf-8')
             results[name] = transform(text)
         out.mkdir(parents=True)

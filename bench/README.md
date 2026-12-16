@@ -130,26 +130,26 @@ zig build build-bench --release=fast --prefix build/quickhull-comparison
 
 Installs `bin/coacd-bench` (`.exe` on Windows) linked to the default static library. The arena adapter emits to final vectors, retains a lazy 1 MiB slab per worker, and retries larger hulls in temporary storage. For the vendor baseline, build `build-quickhull-storage-comparison` at `b5c3be1` and use its `coacd-bench`. Run identical `--cold-only` fixtures in interleaved fresh processes. Check ordered hull hashes before comparing times. Do not enable allocation counters in clean timings.
 
-## CDT cap replay and flip-stack arena
+## CDT cap replay and arena
 
 Capture one cold mesh per process to a new file. The capture stores projected XY, submitted one-based edges, status, and ordered triangle triples before cap filtering. Limit: 512 MiB per process. Keep captures under ignored `build/`; do not use capture runs for timing.
 
 ```bash
-out=build/bench/cdt-flip-arena
+out=build/bench/cdt-cap-arena
 zig build build-bench -Dcapture-cdt-caps=true --release=fast --prefix "$out/capture"
 COACD_CDT_CAP_CAPTURE="$PWD/$out/frame.bin" "$out/capture/bin/coacd-bench" \
   --no-controls --cold-only --repeat 1 --mesh voron-frame-pamo-s123-r1 \
   build/pamo-setup/public/voron-drive-frame-weld-pamo-s123-r1.obj
 
-python scripts/stage-cdt-flip-arena.py "$out/overlay"
+python scripts/stage-cdt-cap-arena.py "$out/overlay"
 zig c++ -std=c++20 -DNDEBUG -O3 -march=native -Isrc -Ibench/probes \
-  -I"$out/overlay" -I3rd/cdt/CDT/include -c bench/probes/cdt_flip_arena.cpp -o "$out/flip.o"
+  -I"$out/overlay" -I3rd/cdt/CDT/include -c bench/probes/cdt_cap_arena.cpp -o "$out/cap.o"
 zig c++ -std=c++20 -DNDEBUG -O3 -march=native -I. -Isrc -I3rd/cdt/CDT/include \
-  bench/probes/cdt_cap_replay.cpp src/deps_cdt.cpp "$out/flip.o" -o "$out/cdt-cap-replay"
+  bench/probes/cdt_cap_replay.cpp src/deps_cdt.cpp "$out/cap.o" -o "$out/cdt-cap-replay"
 "$out/cdt-cap-replay" "$out/frame.bin"
 ```
 
-On Windows, add `.exe` to executable paths. With no capture arguments, replay runs only synthetic contract checks. Use the capture platform and CPU target so floating-point results are comparable. Replay compares both implementations to each captured status and ordered triangle row. It measures peak flip IDs and checks short-span failure and recovery, not latency. The candidate changes only the flip stack; CDT still allocates its other storage. Production uses the pinned oracle.
+On Windows, add `.exe` to executable paths. With no capture arguments, replay runs only synthetic contract checks. Use the capture platform and CPU target so floating-point results are comparable. Replay compares both implementations to each captured status and ordered triangle row. It reports peak used arena bytes and flip IDs and checks short-span recovery, not latency. The replay reserves 4 MiB and 4,096 flip IDs, plus guards. The candidate moves topology rows, cavity index lists, and the flip stack into caller scratch; locator internals and edge maps still use their vendor containers. Production uses pinned CDT.
 
 ## Experimental hull builders
 

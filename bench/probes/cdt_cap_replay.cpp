@@ -1,5 +1,6 @@
 // Verify exact cap status and ordered rows against pinned CDT and a local
 // capture. No timing: validation also exercises short-span failure and retry.
+#include "cdt_cap_arena.h"
 #include "cdt_cap_capture.h"
 #include "deps_buffers.h"
 
@@ -11,10 +12,6 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-
-deps_status cdt_flip_arena_cap(const deps_xy *xy, size_t point_count,
-                              const deps_edge *edges, size_t edge_count,
-                              unsigned *scratch, size_t capacity, size_t *peak, deps_output *triangles);
 
 namespace {
 using Triangle = std::array<int, 3>;
@@ -30,11 +27,14 @@ struct Cap {
 
 struct Stats {
     size_t calls = 0, points = 0, edges = 0, triangles = 0, declines = 0;
-    size_t largest = 0, peak = 0, split = 0, retries = 0;
+    size_t largest = 0, split = 0, flip_retries = 0, arena_retries = 0;
+    cdt_cap_usage peak{};
 };
 
 struct Replay {
-    std::array<unsigned, 4097> scratch; // One extra slot for the guard.
+    static constexpr size_t flip_capacity = 4096, arena_capacity = 4u << 20;
+    std::array<unsigned, flip_capacity+1> flips; // One extra slot for the guard.
+    std::unique_ptr<unsigned char[]> arena = std::make_unique_for_overwrite<unsigned char[]>(arena_capacity+1);
     std::vector<Triangle> output;
 
     bool check(const Cap &cap, Stats &stats, bool check_short)
@@ -53,26 +53,43 @@ struct Replay {
         };
         if (oracle != cap.status || !matches()) return false;
 
-        auto run = [&](size_t capacity, size_t &peak) {
+        auto run = [&](size_t flip_cap, size_t arena_bytes, cdt_cap_usage &used) {
             std::fill(output.begin(), output.end(), sentinel);
             out = descriptor;
-            return cdt_flip_arena_cap(xy, np, edges, ne, scratch.data(), capacity, &peak, &out);
+            return cdt_arena_cap(xy, np, edges, ne, {flips.data(), flip_cap, arena.get(), arena_bytes}, &used, &out);
         };
-        size_t peak = 0;
-        if (run(scratch.size()-1, peak) != oracle || !matches()) return false;
+        cdt_cap_usage peak{};
+        if (run(flip_capacity, arena_capacity, peak) != oracle || !matches()) return false;
         if (oracle == DEPS_NO_RESULT) ++stats.declines;
-        if (peak && (check_short || peak > stats.peak)) {
-            const size_t canary_index = peak - 1;
-            scratch[canary_index] = 0x7431da8fu;
-            size_t used = scratch.size()+1;
-            if (run(peak-1, used) != DEPS_OUT_OF_MEMORY || used != scratch.size()+1 ||
-                out.size != 1 || !std::all_of(output.begin(), output.end(), [](const auto &t) { return t == sentinel; }) ||
-                scratch[canary_index] != 0x7431da8fu) return false;
-            scratch[peak] = 0x79e2c6b3u;
-            if (run(peak, used) != DEPS_OK || used != peak || !matches() || scratch[peak] != 0x79e2c6b3u) return false;
-            ++stats.retries;
+        const bool test_flip = peak.flip_ids && (check_short || peak.flip_ids > stats.peak.flip_ids);
+        const bool test_arena = peak.arena_bytes && (check_short || peak.arena_bytes > stats.peak.arena_bytes);
+        if (test_flip || test_arena) {
+            constexpr cdt_cap_usage unused{flip_capacity+1, arena_capacity+1};
+            cdt_cap_usage used = unused;
+            const auto unchanged = [&] {
+                return used.flip_ids == unused.flip_ids && used.arena_bytes == unused.arena_bytes && out.size == 1 &&
+                       std::all_of(output.begin(), output.end(), [](const auto &t) { return t == sentinel; });
+            };
+            if (test_flip) {
+                flips[peak.flip_ids-1] = 0x7431da8fu;
+                if (run(peak.flip_ids-1, arena_capacity, used) != DEPS_OUT_OF_MEMORY || !unchanged() ||
+                    flips[peak.flip_ids-1] != 0x7431da8fu) return false;
+                ++stats.flip_retries;
+            }
+            if (test_arena) {
+                arena[peak.arena_bytes-1] = 0xa6u;
+                if (run(flip_capacity, peak.arena_bytes-1, used) != DEPS_OUT_OF_MEMORY || !unchanged() ||
+                    arena[peak.arena_bytes-1] != 0xa6u) return false;
+                ++stats.arena_retries;
+            }
+            flips[peak.flip_ids] = 0x79e2c6b3u;
+            arena[peak.arena_bytes] = 0xb9u;
+            if (run(peak.flip_ids, peak.arena_bytes, used) != DEPS_OK || !matches() ||
+                used.flip_ids != peak.flip_ids || used.arena_bytes != peak.arena_bytes ||
+                flips[peak.flip_ids] != 0x79e2c6b3u || arena[peak.arena_bytes] != 0xb9u) return false;
         }
-        stats.peak = std::max(stats.peak, peak);
+        stats.peak.flip_ids = std::max(stats.peak.flip_ids, peak.flip_ids);
+        stats.peak.arena_bytes = std::max(stats.peak.arena_bytes, peak.arena_bytes);
         stats.points += np;
         stats.edges += ne;
         stats.triangles += cap.expected.size();
@@ -127,6 +144,12 @@ bool synthetic(Replay &replay, Stats &stats)
 {
     const std::vector<deps_xy> square{{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     const std::vector<deps_edge> cross{{1, 2}, {2, 3}, {3, 4}, {4, 1}, {3, 1}, {4, 2}};
+    Triangle guard = sentinel;
+    deps_output out{&guard, 0, 1, nullptr, nullptr};
+    cdt_cap_usage used{43, 57};
+    if (cdt_arena_cap(square.data(), square.size(), nullptr, 0,
+        {replay.flips.data(), Replay::flip_capacity, replay.arena.get()+1, Replay::arena_capacity}, &used, &out) != DEPS_ERROR ||
+        used.flip_ids != 43 || used.arena_bytes != 57 || out.size || guard != sentinel) return false;
     auto verify = [&](Cap cap, bool allow_decline, bool allow_success) {
         auto out = coacd::deps_detail::output(cap.expected);
         cap.status = deps_cdt_cap(cap.points.data(), cap.points.size(), cap.edges.data(), cap.edges.size(), &out);
@@ -158,9 +181,9 @@ bool synthetic(Replay &replay, Stats &stats)
 
 void report(int file, const Stats &stats)
 {
-    std::printf("%d\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\n", file, stats.calls,
+    std::printf("%d\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\n", file, stats.calls,
                 stats.points, stats.edges, stats.triangles, stats.declines, stats.split, stats.largest,
-                stats.peak, stats.retries);
+                stats.peak.flip_ids, stats.peak.arena_bytes, stats.flip_retries, stats.arena_retries);
 }
 }
 
@@ -176,7 +199,7 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "CDT synthetic comparison failed at case %zu\n", stats.calls);
         return 1;
     }
-    std::puts("file\tcalls\tpoints\tedges\ttriangles\tdeclines\tcaps_with_inserted_vertices\tmax_points\tpeak_flip_ids\tshort_span_checks");
+    std::puts("file\tcalls\tpoints\tedges\ttriangles\tdeclines\tcaps_with_inserted_vertices\tmax_points\tpeak_flip_ids\tpeak_arena_bytes\tshort_flip_checks\tshort_arena_checks");
     report(0, stats);
     for (int i = 1; i < argc; ++i) {
         const std::unique_ptr<std::FILE, decltype(&std::fclose)> file(std::fopen(argv[i], "rb"), std::fclose);
