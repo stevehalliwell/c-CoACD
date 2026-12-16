@@ -22,7 +22,7 @@ namespace coacd::hull_experiment
     // this before solving; each trial/final slot falls back to its own baseline.
     struct Selection {
         Slot trial, final;
-        Work trial_bullet;
+        Work trial_ordered_fallback;
         std::uint64_t clip_calls = 0, searches = 0, applied_splits = 0;
         bool count = false;
     };

@@ -15,11 +15,12 @@ CDT = Path('3rd/cdt/CDT/include')
 
 def group(path):
     name = path.as_posix()
-    for prefix, label in [('src/btConvexHull/', 'Bullet'), ('src/quickhull/', 'QuickHull'),
+    for prefix, label in [('src/quickhull/', 'QuickHull'),
                           (CDT.as_posix() + '/', 'CDT'), ('public/', 'Public API')]:
         if name.startswith(prefix):
             return label
-    return {'src/score_kd3.h': 'KD3', 'src/sobol_2d.h': 'Sobol 2D', 'src/deps_sobol.cpp': 'Sobol 2D'}.get(name, 'Solver')
+    return {'src/deps_local_hull.cpp': 'Local hull', 'src/score_kd3.h': 'KD3',
+            'src/sobol_2d.h': 'Sobol 2D', 'src/deps_sobol.cpp': 'Sobol 2D'}.get(name, 'Solver')
 
 
 def main():

@@ -494,9 +494,9 @@ bool run_case(const Input &input, const Options &o, const Record *ref) {
             };
             emit("trial-candidate", selection.trial.candidate);
             emit("trial-quickhull", selection.trial.legacy);
-            emit("trial-bullet-fallback", selection.trial_bullet);
+            emit("trial-local-fallback", selection.trial_ordered_fallback);
             emit("final-candidate", selection.final.candidate);
-            emit("final-bullet", selection.final.legacy);
+            emit("final-local", selection.final.legacy);
         }
         if (!closed) fail("output hulls are not closed, nondegenerate, and outward wound");
     }

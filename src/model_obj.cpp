@@ -65,7 +65,7 @@ namespace coacd
     }
 #endif
 
-    void Model::ComputeAPX(Model &convex, const string &apx_mode)
+    void Model::ComputeAPX(Model &convex, const string &apx_mode, HullScratch &scratch)
     {
         // clean convex points and triangles
         convex.points.clear();
@@ -74,7 +74,7 @@ namespace coacd
         if (apx_mode == "box")
             ComputeBOX(convex);
         else
-            ComputeVCH(convex);
+            ComputeVCH(convex, scratch);
     }
 
     void Model::ComputeBOX(Model &convex)
@@ -122,13 +122,52 @@ namespace coacd
         return handle.get();
     }
 
-    static void compute_bullet_hull(deps_rows xyz, Model &convex)
+    static void compute_ordered_hull(deps_rows xyz, Model &convex, HullScratch &workspace)
     {
-        auto output_points = deps_detail::output(convex.points);
-        auto output_faces = deps_detail::output(convex.triangles);
-        deps_detail::require(deps_bullet_hull(xyz, &output_points, &output_faces));
-        convex.points.resize(output_points.size);
-        convex.triangles.resize(output_faces.size);
+        if (!xyz.count) return;
+        // Keep ordinary hull scratch across calls, not a large root hull's
+        // backing during MCTS. Output storage is sized separately, after build.
+        constexpr size_t retained_limit = 1024 * 1024;
+        constexpr size_t initial_scratch_per_point = 128; // Initial reservation, not an edge bound.
+        constexpr size_t limit = size_t(PTRDIFF_MAX);
+        if (xyz.count > INT32_MAX / 6 || xyz.count > limit / initial_scratch_per_point) throw std::bad_alloc{};
+        size_t requested = xyz.count * initial_scratch_per_point;
+        HullScratch temporary;
+        for (;;)
+        {
+            auto &slab = requested <= retained_limit ? workspace : temporary;
+            if (slab.bytes < requested)
+            {
+                slab.storage.reset(new unsigned char[requested]);
+                slab.bytes = requested;
+            }
+            deps_hull_counts counts;
+            const auto status = deps_local_hull_prepare(xyz, slab.storage.get(), slab.bytes, &counts, nullptr);
+            if (status == DEPS_OUT_OF_MEMORY && slab.bytes < limit)
+            {
+                requested = slab.bytes + std::min(slab.bytes, limit - slab.bytes);
+                continue;
+            }
+            deps_detail::require(status);
+            const size_t point_prefix = convex.points.size(), face_prefix = convex.triangles.size();
+            if (counts.points > convex.points.max_size() - point_prefix ||
+                counts.triangles > convex.triangles.max_size() - face_prefix) throw std::bad_alloc{};
+            try
+            {
+                convex.points.resize(point_prefix + counts.points);
+                convex.triangles.resize(face_prefix + counts.triangles);
+                deps_output points{convex.points.data(), point_prefix, convex.points.size(), nullptr, nullptr};
+                deps_output faces{convex.triangles.data(), face_prefix, convex.triangles.size(), nullptr, nullptr};
+                deps_detail::require(deps_local_hull_emit(slab.storage.get(), slab.bytes, &points, &faces));
+            }
+            catch (...)
+            {
+                convex.points.resize(point_prefix);
+                convex.triangles.resize(face_prefix);
+                throw;
+            }
+            return;
+        }
     }
 
     void Model::ComputeCH(Model &convex, QuickHullWorkspace &workspace)
@@ -150,9 +189,9 @@ namespace coacd
         if (result == DEPS_NO_RESULT)
         {
 #ifdef COACD_EXPERIMENTAL_HULLS
-            HullTimer timer(hull_experiment::selection.trial_bullet, points.size());
+            HullTimer timer(hull_experiment::selection.trial_ordered_fallback, points.size());
 #endif
-            compute_bullet_hull(deps_detail::borrow(points), convex);
+            compute_ordered_hull(deps_detail::borrow(points), convex, workspace.ordered);
             return;
         }
         deps_detail::require(result);
@@ -160,7 +199,7 @@ namespace coacd
         convex.triangles.resize(output_faces.size);
     }
 
-    void Model::ComputeVCH(Model &convex)
+    void Model::ComputeVCH(Model &convex, HullScratch &scratch)
     {
         const auto xyz = deps_detail::borrow(points);
 #ifdef COACD_EXPERIMENTAL_HULLS
@@ -169,7 +208,7 @@ namespace coacd
             return;
         HullTimer timer(slot.legacy, xyz.count);
 #endif
-        compute_bullet_hull(xyz, convex);
+        compute_ordered_hull(xyz, convex, scratch);
     }
 
     void Model::AlignToPrincipalAxes()

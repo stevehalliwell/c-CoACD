@@ -1,6 +1,7 @@
 // Link separately against reference and candidate static libraries. Compare stdout
 // byte-for-byte. stderr counts ordinary operator new only, not Bullet aligned blocks.
 #include "process.h"
+#include "hull_workspace.h"
 #include <bit>
 #include <cinttypes>
 #include <cstdio>
@@ -24,6 +25,7 @@ int main() {
     for (auto mode : {"box", "ch"}) {
         std::mt19937 rng(314159);
         coacd::Params params;
+        coacd::HullScratch scratch;
         params.apx_mode = mode;
         requests = bytes = 0;
         for (int trial = 0; trial < 128; ++trial) {
@@ -40,7 +42,7 @@ int main() {
                 if (k >= 2) m.triangles.push_back({0,k-1,k});
             }
             counting = true;
-            coacd::MergeCH(a, b, out, params);
+            coacd::MergeCH(a, b, out, params, scratch);
             counting = false;
             std::printf("%s %d %zu %zu\n", mode, trial, out.points.size(), out.triangles.size());
             for (const auto &p : out.points) for (double c : p)

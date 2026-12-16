@@ -100,7 +100,8 @@ def main():
 
     for source in sources:
         flags = ['-std=c99' if source.endswith('.c') else '-std=c++20', '-DWITH_3RD_PARTY_LIBS=0',
-                 '-DDISABLE_SPDLOG=1', '-DCOACD_STATIC=1', '-Isrc', '-Ipublic', '-I3rd/cdt/CDT/include',
+                 '-DDISABLE_SPDLOG=1', '-DCOACD_STATIC=1',
+                 '-I.', '-Isrc', '-Ipublic', '-I3rd/cdt/CDT/include',
                  '-DBENCH_CPU="index"', '-DBENCH_OPTIMIZE="index"', '-DBENCH_ZIG="index"']
         if args.gcc_graphs:
             directory = out / 'compiled'

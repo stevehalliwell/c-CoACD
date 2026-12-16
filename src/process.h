@@ -26,13 +26,13 @@ namespace coacd
   struct CutCache;
   extern thread_local std::mt19937 random_engine;
 
-  void DecimateCH(Model &ch, int tgt_pts, const std::string &apx_mode);
-  void DecimateConvexHulls(vector<Model> &cvxs, Params &params);
-  void MergeCH(Model &ch1, Model &ch2, Model &ch, Params &params);
+  void DecimateCH(Model &ch, int tgt_pts, const std::string &apx_mode, HullScratch &hull);
+  void DecimateConvexHulls(vector<Model> &cvxs, Params &params, HullScratch &hull);
+  void MergeCH(Model &ch1, Model &ch2, Model &ch, Params &params, HullScratch &hull);
   struct OutputRange;
-  void MergeConvexHulls(vector<Model> &part_meshes, vector<Model> &cvxs, Params &params, ScoreScratch &scratch, double threshold, OutputRange *output);
-  void ExtrudeCH(Model &ch, Plane overlap_plane, Params &params, double margin = 0.01);
-  void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, double eps = 1e-4);
+  void MergeConvexHulls(vector<Model> &part_meshes, vector<Model> &cvxs, Params &params, ScoreScratch &scratch, HullScratch &hull, double threshold, OutputRange *output);
+  void ExtrudeCH(Model &ch, Plane overlap_plane, Params &params, HullScratch &hull, double margin = 0.01);
+  void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, HullScratch &hull, double eps = 1e-4);
       // Consumes mesh storage; fills parts in decomposition order.
       void Compute(Model &&mesh, Params &params, CutCache *cuts, vector<Model> &parts);
   bool IsManifold(Model &input);

@@ -15,7 +15,7 @@ import re
 import struct
 import sys
 
-FINAL_VARIANTS = (("baseline", "Bullet baseline"), ("box3d", "Box3D final"), ("qhull", "Qhull final"))
+FINAL_VARIANTS = (("baseline", "Ordered hull baseline"), ("box3d", "Box3D final"), ("qhull", "Qhull final"))
 TRIAL_VARIANTS = (("baseline", "QuickHull trial"), ("qhull", "Qhull trial"), ("convhull", "convhull_3d trial"))
 COLORS = (
     (0.28, 0.76, 0.95, 1), (0.98, 0.62, 0.29, 1), (0.45, 0.83, 0.55, 1), (0.83, 0.49, 0.93, 1),
@@ -186,7 +186,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="existing export root with variant OBJ directories and TSVs")
     parser.add_argument("--fixtures", nargs="+", default=["cube", "l-prism", "torus", "tea-pot"])
-    final_names = {"bullet": "Bullet", "qhull": "Qhull"}
+    final_names = {"local": "Local hull", "bullet": "Bullet (historical)", "qhull": "Qhull"}
     parser.add_argument("--fixed-final", choices=final_names, help="compare trial libraries with this final library fixed")
     options = parser.parse_args(args)
     root = options.root.resolve()

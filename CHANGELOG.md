@@ -10,8 +10,9 @@
 ### Changed
 
 - Reduced work and allocation traffic in clipping, hull search, scoring, and merge. Default build remains serial.
-- Replaced vendored nearest-neighbor code with an allocation-free linear pair gate and a scratch-backed ordered 3D KD tree for face scoring. Retained original hull builders and frozen hull output.
-- Reduced vendored hull source and replaced the general Sobol sampler with the two-dimensional solver path.
+- Replaced vendored nearest-neighbor code with an allocation-free linear pair gate and a scratch-backed ordered 3D KD tree for face scoring.
+- Replace vendored Bullet with the fixed-scratch local hull port. Emit directly into final output buffers. QuickHull still handles trial hulls.
+- Replaced the general Sobol sampler with the two-dimensional solver path.
 
 ### Fixed
 

@@ -1,13 +1,11 @@
 const std = @import("std");
 
 const core_sources: []const []const u8 = &.{
-    "src/btConvexHull/btAlignedAllocator.cpp",
-    "src/btConvexHull/btConvexHullComputer.cpp",
     "src/bvh.cpp",
     "src/clip.cpp",
     "src/cost.cpp",
-    "src/deps_bullet.cpp",
     "src/deps_cdt.cpp",
+    "src/deps_local_hull.cpp",
     "src/deps_score.cpp",
     "src/deps_quickhull.cpp",
     "src/deps_sobol.cpp",
@@ -85,6 +83,17 @@ pub fn build(b: *std.Build) void {
     deps_check.addCSourceFiles(.{ .files = &.{"tests/check_deps_c99.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
     deps_check.linkLibrary(static);
     test_step.dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = "check_deps_c99", .root_module = deps_check })).step);
+
+    const hull_test = b.step("test-local-hull", "Check ordered hull output, fixed scratch, and QuickHull decline");
+    test_step.dependOn(hull_test);
+    for ([_][]const u8{ "check_local_hull", "check_local_hull_fallback" }) |name| {
+        const check = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+        configureCore(check);
+        check.addIncludePath(b.path("src"));
+        check.addCSourceFiles(.{ .files = &.{b.fmt("tests/{s}.cpp", .{name})}, .flags = &.{"-std=c++20"} });
+        check.linkLibrary(static);
+        hull_test.dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = name, .root_module = check })).step);
+    }
 
     const score_test = b.addRunArtifact(addScoreRunner(b, target, optimize, static, .test_runner));
     const score_checks = b.step("test-deps-score", "Check ordered neighbors, exact scores, and scratch ownership");
@@ -206,12 +215,6 @@ fn addScoreMemory(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
 }
 
 fn libraryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, linkage_macro: []const u8) *std.Build.Module {
-    const module = newLibraryModule(b, target, optimize, linkage_macro);
-    module.addCSourceFiles(.{ .files = core_sources, .flags = &.{"-std=c++20"} });
-    return module;
-}
-
-fn newLibraryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, linkage_macro: []const u8) *std.Build.Module {
     const module = b.createModule(.{
         .target = target,
         .optimize = optimize,
@@ -220,6 +223,7 @@ fn newLibraryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: s
     });
     module.addIncludePath(b.path("3rd/cdt/CDT/include"));
     configureCore(module);
+    module.addCSourceFiles(.{ .files = core_sources, .flags = &.{"-std=c++20"} });
     module.addCSourceFiles(.{ .files = public_sources, .flags = &.{ "-std=c++20", b.fmt("-D{s}", .{linkage_macro}) } });
     return module;
 }

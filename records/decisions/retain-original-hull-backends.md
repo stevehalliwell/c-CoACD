@@ -4,10 +4,12 @@
 "created_at": "2026-12-15T21:18:49.613Z"
 "desc": "Retain QuickHull for trials and Bullet for partition, merge, and final hulls."
 "tags": []
-"status": "accepted"
+"status": "superseded"
 "revisit_triggers": ["measured-quality-preserving-benefit"]
 ---
 ## Decision
+
+Superseded for Bullet's implementation by [the local ordered hull default](use-local-ordered-hull-by-default.md). The QuickHull and experimental-backend conclusions still apply.
 
 Keep vendored QuickHull for MCTS trials and Bullet for partition scoring, merge, final hulls, and trial fallback. Tests did not justify a production swap.
 

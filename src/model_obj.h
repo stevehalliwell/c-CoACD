@@ -55,6 +55,7 @@ namespace coacd
     };
 
     class QuickHullWorkspace;
+    struct HullScratch;
 
     class Model
     {
@@ -80,10 +81,10 @@ namespace coacd
         void AlignToPrincipalAxes();
         void ExtractPointSet(vector<vec3d> &samples, vector<int> &sample_tri_ids, size_t resolution);
         double *GetBBox() { return bbox; }
-        void ComputeAPX(Model &convex, const string &apx_mode);
+        void ComputeAPX(Model &convex, const string &apx_mode, HullScratch &scratch);
         void ComputeBOX(Model &convex);
         void ComputeCH(Model &convex, QuickHullWorkspace &workspace);
-        void ComputeVCH(Model &convex);
+        void ComputeVCH(Model &convex, HullScratch &scratch);
     };
 
     double MeshVolume(Model &mesh);

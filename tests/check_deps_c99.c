@@ -52,14 +52,35 @@ int main(void)
         deps_output faces = {triangles, 0, 16, NULL, NULL};
         deps_quickhull_workspace *workspace = NULL;
         CHECK(deps_quickhull_workspace_create(&workspace) == DEPS_OK && workspace != NULL);
-        CHECK(deps_bullet_hull(cloud, &points, &faces) == DEPS_OK);
+        union { void *pointer; double scalar; unsigned char bytes[1024]; } scratch;
+        const double invalid_xyz[1][3] = {{NAN, 0, 0}};
+        const deps_rows invalid = {invalid_xyz, 1, sizeof(invalid_xyz[0])};
+        size_t used = 0;
+        deps_hull_counts counts = {91, 92};
+        CHECK(deps_local_hull_prepare(cloud, NULL, 0, &counts, &used) == DEPS_OUT_OF_MEMORY);
+        CHECK(deps_local_hull_prepare(invalid, scratch.bytes, sizeof(scratch.bytes), &counts, &used) == DEPS_ERROR);
+        CHECK(counts.points == 91 && counts.triangles == 92 && used == 0);
+        {
+            double borrowed[4][4];
+            const deps_rows temporary_cloud = {borrowed, 4, sizeof(borrowed[0])};
+            for (size_t i = 0; i < 4; ++i)
+                for (size_t j = 0; j < 4; ++j) borrowed[i][j] = xyz[i][j];
+            CHECK(deps_local_hull_prepare(temporary_cloud, scratch.bytes, sizeof(scratch.bytes), &counts, &used) == DEPS_OK);
+        }
+        CHECK(counts.points == 4 && counts.triangles == 4 && used > 0 && used <= sizeof(scratch.bytes));
+        CHECK(deps_local_hull_emit(scratch.bytes, used - 1, &points, &faces) == DEPS_OUT_OF_MEMORY);
+        CHECK(deps_local_hull_emit(scratch.bytes, used, &points, &no_space) == DEPS_OUT_OF_MEMORY);
+        CHECK(points.size == 0 && faces.size == 0 && no_space.size == 0);
+        CHECK(deps_local_hull_emit(scratch.bytes, used, &points, &faces) == DEPS_OK);
+        CHECK(deps_local_hull_emit(scratch.bytes, used, &points, &faces) == DEPS_ERROR);
         CHECK(points.size == 4 && faces.size == 4 && valid_triangles((const int (*)[3])triangles, 4, 0, 3));
         points.size = faces.size = 0;
         CHECK(deps_quickhull(cloud, workspace, &no_space, &no_space) == DEPS_OUT_OF_MEMORY);
         CHECK(deps_quickhull(cloud, workspace, &points, &faces) == DEPS_OK);
         CHECK(points.size == 4 && faces.size == 4 && valid_triangles((const int (*)[3])triangles, 4, 0, 3));
         CHECK(deps_quickhull(empty, workspace, &no_space, &no_space) == DEPS_OK);
-        CHECK(deps_bullet_hull(empty, &no_space, &no_space) == DEPS_OK);
+        deps_output no_faces = no_space;
+        CHECK(deps_local_hull(empty, NULL, 0, &no_space, &no_faces, &used) == DEPS_OK && used == 0);
         deps_quickhull_workspace_destroy(workspace);
         deps_quickhull_workspace_destroy(NULL);
     }

@@ -73,10 +73,32 @@ deps_status deps_cdt_cap(const deps_xy *xy, size_t point_count,
 /* Hull builders append XYZ (three doubles) and triangles (three ints).
    Triangle indices are local to this hull, not offset by the output prefix. */
 
-/* Bullet: cast to btScalar (float in the default build), then quantize each
-   axis with nonzero span to an integer grid with step about axis span / 10216.
-   Output vertices are reconstructed from the grid, not copied from the input. */
-deps_status deps_bullet_hull(deps_rows xyz, deps_output *points, deps_output *triangles);
+/* Local unshrunk hull. Round XYZ to float and quantize each axis with nonzero
+   span to an integer grid with step about axis span / 10216. Reconstruct
+   output vertices from that grid. Borrow one caller-owned scratch span
+   aligned to deps_local_hull_scratch_alignment(). Scratch, inputs, and
+   outputs must not overlap. Use fixed output capacity; never call grow.
+   Empty input needs no scratch. Insufficient scratch or output returns
+   DEPS_OUT_OF_MEMORY. On failure leave outputs and scratch_used unchanged.
+   On success report peak bytes used if scratch_used is non-null. */
+size_t deps_local_hull_scratch_alignment(void);
+deps_status deps_local_hull(deps_rows xyz, void *scratch, size_t scratch_bytes,
+                           deps_output *points, deps_output *triangles, size_t *scratch_used);
+
+typedef struct deps_hull_counts {
+    size_t points, triangles;
+} deps_hull_counts;
+
+/* Nonempty input only. On success prepare publishes exact counts and keeps
+   the hull in scratch; the caller can release the input on return. On failure
+   counts and scratch_used are unchanged; do not emit after failed prepare.
+   After success, emit once from the same unmodified address (at least
+   scratch_used bytes), or discard. A failed emit leaves outputs and the prepared hull unchanged.
+   Neither call grows scratch or output. */
+deps_status deps_local_hull_prepare(deps_rows xyz, void *scratch, size_t scratch_bytes,
+                                   deps_hull_counts *counts, size_t *scratch_used);
+deps_status deps_local_hull_emit(void *scratch, size_t scratch_bytes,
+                                deps_output *points, deps_output *triangles);
 
 /* QuickHull: round input to float without a separate grid. The default
    outside-face tolerance is 1e-4 times the largest absolute input coordinate,
