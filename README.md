@@ -10,10 +10,9 @@ See the upstream [project](https://colin97.github.io/CoACD/), [paper](https://ar
 
 ## Build
 
-From the repository root, use Zig 0.17:
+From the repository root, use Zig 0.17. The default build needs no Git submodules or third-party geometry libraries:
 
 ```sh
-git submodule update --init
 zig build --release=fast
 zig build test --release=fast
 ```

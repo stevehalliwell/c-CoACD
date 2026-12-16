@@ -1,5 +1,5 @@
 // Adapted from CDT Triangulation.hpp at
-// ec03b309fd18102ab1da069f2edf3b37be5d1fb3. See ../../3rd/cdt/LICENSE.
+// ec03b309fd18102ab1da069f2edf3b37be5d1fb3. See cdt.license.txt.
 // SPDX-License-Identifier: MPL-2.0
 #ifndef COACD_CDT_FLIPS_H
 #define COACD_CDT_FLIPS_H

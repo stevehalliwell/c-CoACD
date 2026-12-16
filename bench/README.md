@@ -132,39 +132,38 @@ Installs `bin/coacd-bench` (`.exe` on Windows) linked to the default static libr
 
 ## CDT cap replay and arena
 
-Capture one cold mesh per process to a new file. The capture stores projected XY, submitted one-based edges, status, and ordered triangle triples before cap filtering. Limit: 512 MiB per process. Keep captures under ignored `build/`; do not use capture runs for timing.
+`zig build test-cdt --release=fast` checks the shipped kernel and adapter without vendor headers. For optional differential checks, use pinned CDT from the last vendor production revision, `bd5161e`:
 
 ```bash
-out=build/bench/cdt-cap-arena
-zig build build-bench -Dcapture-cdt-caps=true --release=fast --prefix "$out/capture"
-COACD_CDT_CAP_CAPTURE="$PWD/$out/frame.bin" "$out/capture/bin/coacd-bench" \
+out="$PWD/build/bench/cdt-cap-arena"
+pin="$out/pinned"
+mkdir -p "$out"
+git worktree add --detach "$pin" bd5161e
+git -C "$pin" submodule update --init 3rd/cdt
+oracle="$pin/3rd/cdt/CDT/include"
+zig build test-cdt-oracle -Dcdt-oracle-include="$oracle" --release=fast
+
+# One cold mesh per process. Use a new file under build/ (512 MiB limit).
+(cd "$pin" && zig build build-bench -Dcapture-cdt-caps=true --release=fast --prefix "$out/capture")
+COACD_CDT_CAP_CAPTURE="$out/frame.bin" "$out/capture/bin/coacd-bench" \
   --no-controls --cold-only --repeat 1 --mesh voron-frame-pamo-s123-r1 \
   build/pamo-setup/public/voron-drive-frame-weld-pamo-s123-r1.obj
 
 zig cc -std=c99 -pedantic-errors -DNDEBUG -O3 -march=native \
-  -c bench/probes/cdt_predicates.c -o "$out/predicates.o"
+  -c src/cdt/cdt_predicates.c -o "$out/predicates.o"
 zig cc -std=c99 -pedantic-errors -DNDEBUG -O3 -march=native -Isrc \
-  -c bench/probes/cdt_cap_arena.c -o "$out/cap.o"
-zig c++ -std=c++20 -DNDEBUG -O3 -march=native -I. -Isrc -I3rd/cdt/CDT/include \
-  bench/probes/cdt_cap_replay.cpp src/deps_cdt.cpp "$out/cap.o" "$out/predicates.o" -o "$out/cdt-cap-replay"
+  -c src/cdt/cdt_cap_arena.c -o "$out/cap.o"
+zig c++ -std=c++20 -DNDEBUG -O3 -march=native -I. -Isrc -Isrc/cdt -I"$oracle" \
+  bench/probes/cdt_cap_replay.cpp "$pin/src/deps_cdt.cpp" "$out/cap.o" "$out/predicates.o" -o "$out/cdt-cap-replay"
 "$out/cdt-cap-replay" "$out/frame.bin"
 
 # Clean warmed cap batches. Link no replay object or allocation counter.
-zig c++ -std=c++20 -DNDEBUG -O3 -march=native -I. -Isrc -I3rd/cdt/CDT/include \
-  bench/probes/cdt_cap_timing.cpp src/deps_cdt.cpp "$out/cap.o" "$out/predicates.o" -o "$out/cdt-cap-timing"
+zig c++ -std=c++20 -DNDEBUG -O3 -march=native -I. -Isrc -Isrc/cdt -I"$oracle" \
+  bench/probes/cdt_cap_timing.cpp "$pin/src/deps_cdt.cpp" "$out/cap.o" "$out/predicates.o" -o "$out/cdt-cap-timing"
 "$out/cdt-cap-timing" "$out/frame.bin" > "$out/cap-timing.tsv"
-
-zig cc -std=c99 -pedantic-errors -O2 -Ibench/probes tests/check_cdt_edge_table.c -o "$out/check-cdt-edge-table"
-"$out/check-cdt-edge-table"
-zig cc -std=c99 -pedantic-errors -O2 -Ibench/probes tests/check_cdt_ring.c -o "$out/check-cdt-ring"
-"$out/check-cdt-ring"
-zig build test-cdt-partition test-cdt-bulk-order test-cdt-predicates --release=fast
-zig build test-cdt-walk test-cdt-triangle-rows test-cdt-flips test-cdt-constraint-fan test-cdt-segment --release=fast
-zig build test-cdt-super-triangle test-cdt-cap-seed test-cdt-row-growth test-cdt-vertex-insertion --release=fast
-zig build test-cdt-cavity-discovery test-cdt-cavity test-cdt-cap-arena --release=fast
 ```
 
-On Windows, add `.exe` to executable paths. With no capture arguments, replay runs only synthetic contract checks. Use the capture platform and CPU target so floating-point results are comparable. Replay compares both implementations to each captured status and ordered triangle row. It reports peak used arena bytes and flip IDs and checks short-span recovery, not latency. The replay reserves 4 MiB and 4,096 flip IDs, plus guards. The `TryResolve` candidate omits overlap and original-edge metadata because raw caps do not classify layers, conform constraints, or diagnose forbidden intersections. Its one-shot cap path does not query a point locator; see [C99 cap surface audit](cdt-c99-surface.md). Candidate uses fixed output and returns explicit status for geometry decline and scratch or output shortage. It leaves output rows, size, and usage untouched on failure. Replay rejects ordinary C++ `new` or `new[]` in candidate calls, including decline and shortage. `successful_vendor_new` counts requests on successful pinned-oracle calls. These counts are not process memory. Production uses pinned CDT.
+On Windows, add `.exe` to executable paths. The capture stores projected XY, one-based edges, status, and ordered triangle triples before cap filtering. The same capture flag works on the current solver. Replay checks both kernels against captures from the same platform and CPU target. With no captures it runs synthetic checks only. It checks short-span recovery and zero ordinary `new`/`new[]` requests from the fixed-output kernel. Peak scratch usage and `successful_vendor_new` are not process memory or latency. See [C99 cap surface audit](cdt-c99-surface.md) for retained behavior and deliberate differences.
 
 `cdt-cap-timing` preallocates equal output spans, reuses arena scratch, and checks status and ordered rows before and after six alternating ABBA/BAAB blocks per capture. Timed batches replay in capture order without file I/O, row comparisons, or allocation counters. `wall_ns` is elapsed time for the complete batch. TSV can be partial on failure; require exit code 0. These are warmed cap-only timings, not cold decomposition timings.
 
@@ -175,18 +174,18 @@ To isolate an arena change, compile the reference revision's own source and head
 -Dcdt_arena_cap=cdt_reference_cap
 ```
 
-Compile `cdt_cap_timing.cpp` with `-DCOACD_CDT_REFERENCE_ARENA`. Replace `src/deps_cdt.cpp` with `reference.o` on the link line. Share `predicates.o` only if unchanged. Otherwise rename `cdt_incircle_refine` and `cdt_orient2d_refine` in both the reference kernel and its predicate object, then link both predicate objects. For historical staged references through `e297720`, generate the overlay with that revision's script, add `-DCoacdCdtCapArena=CoacdCdtReferenceArena` to its kernel build, and add `-DCOACD_CDT_REFERENCE_ARENA_CXX` to the timing harness. Both backends reuse the same scratch and output spans.
+Compile `cdt_cap_timing.cpp` with `-DCOACD_CDT_REFERENCE_ARENA`. Replace `"$pin/src/deps_cdt.cpp"` with `reference.o` on the link line. Share `predicates.o` only if unchanged. Otherwise rename `cdt_incircle_refine` and `cdt_orient2d_refine` in both the reference kernel and its predicate object, then link both predicate objects. For historical staged references through `e297720`, generate the overlay with that revision's script, add `-DCoacdCdtCapArena=CoacdCdtReferenceArena` to its kernel build, and add `-DCOACD_CDT_REFERENCE_ARENA_CXX` to the timing harness. Both backends reuse the same scratch and output spans.
 
 ### Whole-solver CDT comparison
 
 ```bash
-zig build build-bench build-bench-cdt-arena test-cdt-arena-solver \
-  --release=fast --prefix "$out/clean"
-python scripts/compare-cold-bench.py "$out/clean/bin/coacd-bench.exe" \
-  "$out/clean/bin/coacd-bench-cdt-arena.exe" bench/pamo-corpus.json "$out/compare"
+(cd "$pin" && zig build build-bench --release=fast --prefix "$out/baseline")
+zig build build-bench --release=fast --prefix "$out/current"
+python scripts/compare-cold-bench.py "$out/baseline/bin/coacd-bench.exe" \
+  "$out/current/bin/coacd-bench.exe" bench/pamo-corpus.json "$out/compare"
 ```
 
-The second executable links an uninstalled solver archive with the C99 cap and C++ arena adapter instead of pinned CDT. No normal build target uses it. The adapter retains a lazy 256 KiB slab per thread, retries scratch shortage in temporary backing, and grows caller output once after prepare. No generated overlay or vendor fallback.
+Both use the normal benchmark target at their respective revisions. The current adapter retains a lazy 256 KiB slab per thread, retries scratch shortage in temporary backing, and grows caller output once after prepare. No vendor fallback.
 
 The Windows runner checks manifest OBJ hashes, exact ordered hull output and collision probes, then summarizes fresh-process ABBA/BAAB blocks. Add optional `hullSha256` to pin output to an earlier run. Cold solve wall time is separate from whole-process CPU, peak working set, and peak private commit. For allocation diagnostics, build **both** executables separately with `-Dcount-cold-new=true` and pass `--allocation-diagnostic` to the runner. Ordinary C++ requests and cumulative payload are not peaks. Do not time diagnostic runs.
 

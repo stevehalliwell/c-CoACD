@@ -4,7 +4,7 @@
 "created_at": "2026-12-16T06:23:30.740Z"
 "desc": "Link an arena CDT override into a benchmark-only solver and compare exact output, collision probes, and cold resources."
 "tags": []
-"status": "review"
+"status": "done"
 "priority": 0
 ---
 ## Outcome

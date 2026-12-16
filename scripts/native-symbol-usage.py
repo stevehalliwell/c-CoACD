@@ -28,10 +28,11 @@ def main():
     os.chdir(ROOT)
     build = Path('build.zig').read_text(encoding='utf-8')
     sources = []
-    for key in ('core_sources', 'public_sources'):
-        sources += re.findall(r'"([^"]+\.cpp)"', re.search(r'const ' + key + r'\b[^;]+;', build)[0])
+    for key in ('core_sources', 'public_sources', 'cdt_sources', 'core_c_sources'):
+        sources += re.findall(r'"([^"]+\.(?:c|cpp))"', re.search(r'const ' + key + r'\b[^;]+;', build)[0])
     sources += ['main.cpp', 'bench/mesh_bench.cpp', 'bench/quality.cpp']
-    sources += sorted(p.as_posix() for p in Path('tests').rglob('*') if p.suffix in ('.cpp', '.c'))
+    sources += sorted(p.as_posix() for p in Path('tests').rglob('*')
+                      if p.suffix in ('.cpp', '.c') and not p.is_relative_to('tests/reference/cdt'))
     # Side-mask replay requires modifications to pinned CDT; not a current-tree TU.
     sources += sorted(p.as_posix() for p in Path('bench/probes').glob('*.cpp') if p.name != 'check_triangle_side_masks.cpp')
     functions = {K.FUNCTION_DECL, K.CXX_METHOD, K.FUNCTION_TEMPLATE, K.CONSTRUCTOR, K.DESTRUCTOR, K.CONVERSION_FUNCTION}
@@ -101,7 +102,7 @@ def main():
     for source in sources:
         flags = ['-std=c99' if source.endswith('.c') else '-std=c++20', '-DWITH_3RD_PARTY_LIBS=0',
                  '-DDISABLE_SPDLOG=1', '-DCOACD_STATIC=1',
-                 '-I.', '-Isrc', '-Ipublic', '-I3rd/cdt/CDT/include',
+                 '-I.', '-Isrc', '-Isrc/cdt', '-Ipublic',
                  '-DBENCH_CPU="index"', '-DBENCH_OPTIMIZE="index"', '-DBENCH_ZIG="index"']
         if args.gcc_graphs:
             directory = out / 'compiled'

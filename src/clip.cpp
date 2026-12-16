@@ -1,6 +1,9 @@
 #include "clip.h"
 #include "process.h"
 #include "deps_buffers.h"
+#ifdef COACD_CAPTURE_CDT_CAPS
+#include "bench/probes/cdt_cap_capture.h"
+#endif
 #ifdef COACD_EXPERIMENTAL_HULLS
 #include "hull_experiment.h"
 #endif
@@ -162,7 +165,15 @@ namespace coacd
         }
 
         auto triangles = deps_detail::output(border_triangles);
+#ifdef COACD_CAPTURE_CDT_CAPS
+        const size_t prefix = triangles.size;
+#endif
         const auto result = deps_cdt_cap(points.data(), points.size(), border_edges.data(), border_edges.size(), &triangles);
+#ifdef COACD_CAPTURE_CDT_CAPS
+        if (result == DEPS_OK || result == DEPS_NO_RESULT)
+            cdt_capture::record(points.data(), points.size(), border_edges.data(), border_edges.size(),
+                                triangles, prefix, result);
+#endif
         if (result == DEPS_NO_RESULT) return 2;
         deps_detail::require(result);
         border_triangles.resize(triangles.size);

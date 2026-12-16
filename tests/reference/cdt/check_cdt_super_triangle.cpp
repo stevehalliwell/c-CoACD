@@ -10,7 +10,7 @@
 #include <limits>
 
 extern "C" int cdt_super_bounds_c99(const deps_xy *, size_t, cdt_bulk_box *);
-extern "C" void cdt_super_triangle_c99(cdt_bulk_box, deps_xy *);
+extern "C" int cdt_super_triangle_c99(cdt_bulk_box, deps_xy *);
 
 namespace {
 struct SeedReady {};
@@ -53,7 +53,7 @@ bool check(const deps_xy *points, size_t count, unsigned &radius_growth)
         if (pin.vertices.size() != 3 || pin.triangles.size() != 1) return false;
     }
     deps_xy seed[3];
-    cdt_super_triangle_c99(box, seed);
+    if (!cdt_super_triangle_c99(box, seed)) return false;
     const double cy = (box.min[1] + box.max[1]) / 2.;
     const double initial_radius = std::max(1., 2. * std::max(box.max[0] - box.min[0], box.max[1] - box.min[1]));
     radius_growth += cy <= cy - initial_radius;
@@ -86,7 +86,7 @@ int main()
         {{-sub, sub}, {sub, -sub}, {-0., 0.}},
         {{0., 0.}, {down, 0.}, {0., down}}, {{0., 0.}, {0., .5}, {.5, 0.}}, {{0., 0.}, {up, 0.}, {0., up}},
         {{-1., 0x1p54}, {0., 0x1p54}, {1., 0x1p54}}, {{0., -0x1p1000}, {1., -0x1p1000}, {0., -0x1p1000}},
-        {{-0x1p1023, -1.}, {0x1p1023, 1.}, {0., 0.}},
+        {{-0x1p1019, -1.}, {0x1p1019, 1.}, {0., 0.}},
     };
     unsigned growth = 0;
     for (const auto &points : cases) {

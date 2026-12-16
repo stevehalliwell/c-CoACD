@@ -25,12 +25,12 @@ static int check_seed(size_t count)
     cdt_bulk_box box;
     CHECK(cdt_super_bounds(input, count, &box));
     deps_xy seed[CDT_SUPER_VERTICES];
-    cdt_super_triangle(box, seed);
+    CHECK(cdt_super_triangle(box, seed));
     memset(vertices, 0x63, sizeof(vertices));
     memset(adjacent, 0x63, sizeof(adjacent));
     memset(triangles, 0x63, sizeof(triangles));
     const cdt_topology_view mesh = {(unsigned char *)triangles, adjacent};
-    cdt_cap_seed_rows(mesh, vertices, input, count, box);
+    cdt_cap_seed_rows(mesh, vertices, input, count, seed);
     CHECK(memcmp(vertices, seed, sizeof(seed)) == 0);
     CHECK(memcmp(vertices + CDT_SUPER_VERTICES, input, count * sizeof(*input)) == 0);
     for (unsigned i = 0; i < CDT_SUPER_VERTICES; ++i) CHECK(adjacent[i] == 0);

@@ -4,7 +4,7 @@
 "created_at": "2026-12-16T21:54:58.982Z"
 "desc": "Port the constraint driver and cap seam to strict C99 and retire the benchmark CDT overlay."
 "tags": []
-"status": "review"
+"status": "done"
 "priority": 0
 ---
 ## Technical contract

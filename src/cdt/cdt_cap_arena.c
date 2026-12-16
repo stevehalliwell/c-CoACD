@@ -1,5 +1,5 @@
 // Adapted from CDT Triangulation.h and Triangulation.hpp at
-// ec03b309fd18102ab1da069f2edf3b37be5d1fb3. See ../../3rd/cdt/LICENSE.
+// ec03b309fd18102ab1da069f2edf3b37be5d1fb3. See cdt.license.txt.
 // SPDX-License-Identifier: MPL-2.0
 #include "cdt_cap_arena.h"
 #include "cdt_cap_insert.h"
@@ -126,13 +126,15 @@ deps_status cdt_arena_prepare(const deps_xy *xy, size_t point_count,
     for (size_t i = 0; i < edge_count; ++i)
         if (edges[i].first < 1 || (size_t)edges[i].first > point_count ||
             edges[i].second < 1 || (size_t)edges[i].second > point_count) return DEPS_ERROR;
+    deps_xy seed[CDT_SUPER_VERTICES];
+    if (!cdt_super_triangle(box, seed)) return DEPS_ERROR;
 
     cdt_flip_stack work = {scratch.flips, scratch.flip_capacity, 0, 0};
     cdt_cap_scratch arena = {(unsigned char *)scratch.arena, scratch.arena_bytes, 0, 0};
     cdt_cap_mesh mesh = {{0}, {0}, {0}};
     if (!cdt_cap_reserve_topology(&arena, &mesh.triangles, &mesh.points, &mesh.adjacent, cdt_cap_seed_size(point_count)))
         return DEPS_OUT_OF_MEMORY;
-    cdt_cap_seed_rows(cdt_cap_mesh_topology(&mesh), (deps_xy *)mesh.points.items, xy, point_count, box);
+    cdt_cap_seed_rows(cdt_cap_mesh_topology(&mesh), (deps_xy *)mesh.points.items, xy, point_count, seed);
     mesh.triangles.count = 1;
     mesh.adjacent.count = mesh.points.count = point_count + CDT_SUPER_VERTICES;
     deps_status status = cdt_cap_insert_bulk(&arena, &mesh, &work, box);

@@ -1,48 +1,71 @@
+#include "cdt/cdt_cap_arena.h"
 #include "deps_buffers.h"
-#include "Triangulation.h"
-#ifdef COACD_CAPTURE_CDT_CAPS
-#include "bench/probes/cdt_cap_capture.h"
-#endif
+
+#include <array>
+#include <memory>
+
+namespace {
+constexpr size_t retained_bytes = 256u << 10;
+struct CapSlab {
+    std::unique_ptr<unsigned char[]> bytes;
+    bool busy = false;
+};
+thread_local CapSlab slab;
+
+// A caller-provided grow callback can reenter this adapter. The nested cap
+// must not overwrite borrowed topology.
+struct Lease {
+    bool owns = !slab.busy;
+    Lease() { if (owns) slab.busy = true; }
+    ~Lease() { if (owns) slab.busy = false; }
+};
+}
 
 extern "C" deps_status deps_cdt_cap(const deps_xy *xy, size_t point_count,
                                     const deps_edge *edges, size_t edge_count, deps_output *triangles)
 {
-    using namespace coacd::deps_detail;
-#ifdef COACD_CAPTURE_CDT_CAPS
-    const size_t prefix = triangles->size;
-#endif
-    const auto result = status([&] {
-        if (point_count < 3) return DEPS_NO_RESULT;
-        // 5e-17 is 10x the threshold seen to prevent a near-coincident constraint error:
-        // https://gist.github.com/cstegel/d8dbadadb45567d61fcfa4bfa78c9150
-        CDT::Triangulation<double> cdt(CDT::detail::defaults::vertexInsertionOrder,
-                                      CDT::IntersectingConstraintEdges::TryResolve, 5e-17);
-        try
-        {
-            cdt.insertVertices(xy, xy + point_count, [](const deps_xy &p) { return p.x; },
-                                                     [](const deps_xy &p) { return p.y; });
-            if (edge_count != 0)
-                cdt.insertEdges(edges, edges + edge_count,
-                                [](const deps_edge &e) { return e.first - 1; },
-                                [](const deps_edge &e) { return e.second - 1; });
+    if (point_count < 3) return DEPS_NO_RESULT;
+    constexpr size_t output_limit = PTRDIFF_MAX / (3 * sizeof(int));
+    if (!triangles || triangles->size > triangles->capacity || triangles->capacity > output_limit ||
+        (triangles->capacity && !triangles->data)) return DEPS_ERROR;
+    return coacd::deps_detail::status([&] {
+        Lease lease;
+        std::unique_ptr<unsigned char[]> local;
+        auto &first = lease.owns ? slab.bytes : local;
+        if (!first) first = std::make_unique_for_overwrite<unsigned char[]>(retained_bytes);
+        std::array<unsigned, 256> initial_flips;
+        cdt_cap_buffers scratch{initial_flips.data(), initial_flips.size(), first.get(), retained_bytes};
+        cdt_cap_prepared prepared;
+        auto result = cdt_arena_prepare(xy, point_count, edges, edge_count, scratch, &prepared, nullptr);
+        // Scratch failure publishes nothing, so neither prior span is borrowed
+        // during growth. Preserve the small retained slab even on large caps.
+        std::unique_ptr<unsigned char[]> extra_arena;
+        std::unique_ptr<unsigned[]> extra_flips;
+        while (result == DEPS_OUT_OF_MEMORY) {
+            if (scratch.arena_bytes > size_t(PTRDIFF_MAX)/2 ||
+                scratch.flip_capacity > size_t(PTRDIFF_MAX)/(2*sizeof(unsigned))) return DEPS_OUT_OF_MEMORY;
+            scratch.arena_bytes *= 2;
+            scratch.flip_capacity *= 2;
+            local.reset();
+            extra_arena.reset();
+            extra_flips.reset();
+            extra_arena = std::make_unique_for_overwrite<unsigned char[]>(scratch.arena_bytes);
+            extra_flips = std::make_unique_for_overwrite<unsigned[]>(scratch.flip_capacity);
+            scratch.arena = extra_arena.get();
+            scratch.flips = extra_flips.get();
+            result = cdt_arena_prepare(xy, point_count, edges, edge_count, scratch, &prepared, nullptr);
         }
-        catch (const std::runtime_error &)
-        {
-            return DEPS_NO_RESULT;
+        if (result != DEPS_OK) return result;
+        auto out = *triangles;
+        if (prepared.output_rows > output_limit - out.size) return DEPS_OUT_OF_MEMORY;
+        const size_t need = out.size + prepared.output_rows;
+        if (need > out.capacity) {
+            out.data = out.grow ? out.grow(out.context, need) : nullptr;
+            if (!out.data) return DEPS_OUT_OF_MEMORY;
+            out.capacity = need;
         }
-
-        for (const auto &triangle : cdt.triangles)
-        {
-            if (CDT::touchesSuperTriangle(triangle)) continue;
-            const auto &v = triangle.vertices;
-            append(*triangles, std::array{int(v[0] - CDT::nSuperTriangleVertices) + 1,
-                                           int(v[1] - CDT::nSuperTriangleVertices) + 1,
-                                           int(v[2] - CDT::nSuperTriangleVertices) + 1});
-        }
-        return DEPS_OK;
+        result = cdt_arena_emit(&prepared, &out);
+        if (result == DEPS_OK) *triangles = out;
+        return result;
     });
-#ifdef COACD_CAPTURE_CDT_CAPS
-    coacd::cdt_capture::record(xy, point_count, edges, edge_count, *triangles, prefix, result);
-#endif
-    return result;
 }

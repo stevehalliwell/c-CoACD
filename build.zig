@@ -4,6 +4,7 @@ const core_sources: []const []const u8 = &.{
     "src/bvh.cpp",
     "src/clip.cpp",
     "src/cost.cpp",
+    "src/deps_cdt.cpp",
     "src/deps_local_hull.cpp",
     "src/deps_score.cpp",
     "src/deps_quickhull.cpp",
@@ -15,6 +16,8 @@ const core_sources: []const []const u8 = &.{
     "src/process.cpp",
     "src/shape.cpp",
 };
+const cdt_sources: []const []const u8 = &.{ "src/cdt/cdt_cap_arena.c", "src/cdt/cdt_predicates.c" };
+const core_c_sources: []const []const u8 = cdt_sources ++ &[_][]const u8{"src/deps_quickhull_arena.c"};
 const public_sources: []const []const u8 = &.{ "public/coacd.cpp", "public/coacd_c.cpp" };
 const public_headers = [_][]const u8{ "coacd.h", "coacd_c.h", "coacd_export.h" };
 
@@ -26,11 +29,12 @@ pub fn build(b: *std.Build) void {
     const phase_timing = b.option(bool, "profile-phases", "Print coarse static solver phase timings for diagnostics") orelse false;
     const gate_capture = b.option(bool, "profile-score-gates", "Enable serial gate capture via COACD_SCORE_GATE_CAPTURE") orelse false;
     const cdt_capture = b.option(bool, "capture-cdt-caps", "Enable serial CDT cap capture via COACD_CDT_CAP_CAPTURE") orelse false;
+    const cdt_oracle_include = b.option([]const u8, "cdt-oracle-include", "External pinned CDT include directory for differential tests only");
     const experimental_hulls = b.option(bool, "experimental-hulls", "Build the three experimental hull adapters into the static library and test them") orelse false;
 
     const static = b.addLibrary(.{
         .name = "coacd",
-        .root_module = libraryModule(b, target, optimize, "COACD_STATIC", true),
+        .root_module = libraryModule(b, target, optimize, "COACD_STATIC"),
     });
     if (phase_timing) static.root_module.addCMacro("COACD_PROFILE_PHASES", "1");
     if (gate_capture) {
@@ -57,7 +61,7 @@ pub fn build(b: *std.Build) void {
     const shared = b.addLibrary(.{
         .name = if (windows) "lib_coacd" else "_coacd",
         .linkage = .dynamic,
-        .root_module = libraryModule(b, target, optimize, "_coacd_EXPORTS", true),
+        .root_module = libraryModule(b, target, optimize, "_coacd_EXPORTS"),
     });
     if (windows) {
         b.getInstallStep().dependOn(&b.addInstallArtifact(shared, .{ .implib_dir = .disabled }).step);
@@ -71,6 +75,9 @@ pub fn build(b: *std.Build) void {
     }
 
     b.getInstallStep().dependOn(&b.addInstallFile(b.path("src/score_kd3.license.txt"), "share/licenses/CoACD/score-kd3.txt").step);
+    for ([_][]const u8{ "cdt", "cdt_partition", "cdt_predicates" }) |notice| {
+        b.getInstallStep().dependOn(&b.addInstallFile(b.path(b.fmt("src/cdt/{s}.license.txt", .{notice})), b.fmt("share/licenses/CoACD/{s}.txt", .{notice})).step);
+    }
 
     const test_step = b.step("test", "Run API, ownership, Sobol sequence, and workspace reuse checks");
     const static_check = addC99Check(b, target, optimize, static, "check_coacd_static");
@@ -155,172 +162,64 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = name, .root_module = check })).step);
     }
 
-    const mesh_bench = addMeshBench(b, target, optimize, static, cold_allocations, experimental_hulls, "coacd-bench");
+    const mesh_bench = addMeshBench(b, target, optimize, static, cold_allocations, experimental_hulls);
     const run_bench = b.addRunArtifact(mesh_bench);
     run_bench.addPassthruArgs();
     b.step("bench", "Measure decomposition, exact reuse, and hull fit").dependOn(&run_bench.step);
 
     b.step("build-bench", "Install the production decomposition benchmark binary").dependOn(&b.addInstallArtifact(mesh_bench, .{}).step);
 
-    const cdt_partition = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
-    cdt_partition.addIncludePath(b.path("src"));
-    cdt_partition.addIncludePath(b.path("bench/probes"));
-    cdt_partition.addIncludePath(b.path("3rd/cdt/CDT/include"));
-    cdt_partition.addCSourceFiles(.{ .files = &.{"tests/cdt_partition_c99.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    cdt_partition.addCSourceFiles(.{ .files = &.{"tests/check_cdt_partition.cpp"}, .flags = &.{"-std=c++20"} });
-    const partition_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-partition", .root_module = cdt_partition }));
-    b.step("test-cdt-partition", "Compare strict-C99 ID partition against pinned CDT").dependOn(&partition_check.step);
-
-    const cdt_bulk_order = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
-    cdt_bulk_order.addIncludePath(b.path("src"));
-    cdt_bulk_order.addIncludePath(b.path("bench/probes"));
-    cdt_bulk_order.addIncludePath(b.path("3rd/cdt/CDT/include"));
-    cdt_bulk_order.addCSourceFiles(.{ .files = &.{"tests/cdt_bulk_order_c99.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    cdt_bulk_order.addCSourceFiles(.{ .files = &.{"tests/check_cdt_bulk_order.cpp"}, .flags = &.{"-std=c++20"} });
-    const bulk_order_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-bulk-order", .root_module = cdt_bulk_order }));
-    b.step("test-cdt-bulk-order", "Compare strict-C99 bulk insertion order against pinned CDT").dependOn(&bulk_order_check.step);
-
-    const cdt_predicates = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
-    cdt_predicates.addIncludePath(b.path("bench/probes"));
-    cdt_predicates.addIncludePath(b.path("3rd/cdt/CDT/include"));
-    cdt_predicates.addCMacro("COACD_CDT_PREDICATE_TEST", "1");
-    cdt_predicates.addCSourceFiles(.{ .files = &.{ "bench/probes/cdt_predicates.c", "tests/cdt_predicates_c99.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    cdt_predicates.addCSourceFiles(.{ .files = &.{"tests/check_cdt_predicates.cpp"}, .flags = &.{"-std=c++20"} });
-    const predicate_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-predicates", .root_module = cdt_predicates }));
-    b.step("test-cdt-predicates", "Compare strict-C99 cap predicates against pinned CDT").dependOn(&predicate_check.step);
-
-    const cdt_walk = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
-    cdt_walk.addIncludePath(b.path("bench/probes"));
-    cdt_walk.addIncludePath(b.path("3rd/cdt/CDT/include"));
-    cdt_walk.addCSourceFiles(.{ .files = &.{ "bench/probes/cdt_predicates.c", "tests/cdt_walk_c99.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    cdt_walk.addCSourceFiles(.{ .files = &.{"tests/check_cdt_walk.cpp"}, .flags = &.{"-std=c++20"} });
-    const walk_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-walk", .root_module = cdt_walk }));
-    test_step.dependOn(&walk_check.step);
-    b.step("test-cdt-walk", "Compare strict-C99 cap walk hits against pinned CDT").dependOn(&walk_check.step);
-
-    const cdt_triangles = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
-    cdt_triangles.addIncludePath(b.path("bench/probes"));
-    cdt_triangles.addCSourceFiles(.{ .files = &.{"tests/check_cdt_triangle_rows.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    const triangle_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-triangle-rows", .root_module = cdt_triangles }));
-    test_step.dependOn(&triangle_check.step);
-    b.step("test-cdt-triangle-rows", "Check strict-C99 cap triangle writes").dependOn(&triangle_check.step);
-
-    const cdt_flips = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
-    cdt_flips.addIncludePath(b.path("bench/probes"));
-    cdt_flips.addCSourceFiles(.{ .files = &.{ "tests/check_cdt_flips.c", "bench/probes/cdt_predicates.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    const flip_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-flips", .root_module = cdt_flips }));
-    test_step.dependOn(&flip_check.step);
-    b.step("test-cdt-flips", "Check strict-C99 cap flip decisions and ordering").dependOn(&flip_check.step);
-
-    const cdt_fan = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
-    cdt_fan.addIncludePath(b.path("bench/probes"));
-    cdt_fan.addIncludePath(b.path("3rd/cdt/CDT/include"));
-    cdt_fan.addCSourceFiles(.{ .files = &.{ "tests/cdt_constraint_fan_c99.c", "bench/probes/cdt_predicates.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    cdt_fan.addCSourceFiles(.{ .files = &.{"tests/check_cdt_constraint_fan.cpp"}, .flags = &.{"-std=c++20"} });
-    const fan_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-constraint-fan", .root_module = cdt_fan }));
-    test_step.dependOn(&fan_check.step);
-    b.step("test-cdt-constraint-fan", "Compare strict-C99 constraint fan decisions against pinned CDT").dependOn(&fan_check.step);
-
-    const cdt_cavity = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
-    cdt_cavity.addIncludePath(b.path("bench/probes"));
-    cdt_cavity.addIncludePath(b.path("src"));
-    cdt_cavity.addCSourceFiles(.{ .files = &.{ "tests/check_cdt_cavity.c", "bench/probes/cdt_predicates.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    const cavity_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-cavity", .root_module = cdt_cavity }));
-    test_step.dependOn(&cavity_check.step);
-    b.step("test-cdt-cavity", "Check strict-C99 cavity filling order and scratch contract").dependOn(&cavity_check.step);
-
-    const cdt_discovery = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
-    cdt_discovery.addIncludePath(b.path("bench/probes"));
-    cdt_discovery.addIncludePath(b.path("src"));
-    cdt_discovery.addCSourceFiles(.{ .files = &.{ "tests/check_cdt_cavity_discovery.c", "bench/probes/cdt_predicates.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    const discovery_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-cavity-discovery", .root_module = cdt_discovery }));
-    test_step.dependOn(&discovery_check.step);
-    b.step("test-cdt-cavity-discovery", "Check strict-C99 cavity discovery order and scratch contract").dependOn(&discovery_check.step);
-
-    const cdt_segment = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
-    cdt_segment.addIncludePath(b.path("bench/probes"));
-    cdt_segment.addIncludePath(b.path("3rd/cdt/CDT/include"));
-    cdt_segment.addCSourceFiles(.{ .files = &.{ "tests/cdt_segment_c99.c", "bench/probes/cdt_predicates.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    cdt_segment.addCSourceFiles(.{ .files = &.{"tests/check_cdt_segment.cpp"}, .flags = &.{"-std=c++20"} });
-    const segment_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-segment", .root_module = cdt_segment }));
-    test_step.dependOn(&segment_check.step);
-    b.step("test-cdt-segment", "Compare strict-C99 constraint geometry bits against pinned CDT").dependOn(&segment_check.step);
-
-    const cdt_super = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
-    cdt_super.addIncludePath(b.path("bench/probes"));
-    cdt_super.addIncludePath(b.path("src"));
-    cdt_super.addIncludePath(b.path("3rd/cdt/CDT/include"));
-    cdt_super.addCSourceFiles(.{ .files = &.{"tests/cdt_super_triangle_c99.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    cdt_super.addCSourceFiles(.{ .files = &.{"tests/check_cdt_super_triangle.cpp"}, .flags = &.{"-std=c++20"} });
-    const super_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-super-triangle", .root_module = cdt_super }));
-    test_step.dependOn(&super_check.step);
-    b.step("test-cdt-super-triangle", "Compare strict-C99 cap bounds and initial triangle bits against pinned CDT").dependOn(&super_check.step);
-
-    const cdt_seed = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
-    cdt_seed.addIncludePath(b.path("bench/probes"));
-    cdt_seed.addIncludePath(b.path("src"));
-    cdt_seed.addCSourceFiles(.{ .files = &.{"tests/check_cdt_cap_seed.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    const seed_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-cap-seed", .root_module = cdt_seed }));
-    test_step.dependOn(&seed_check.step);
-    b.step("test-cdt-cap-seed", "Check strict-C99 initialization of the reserved cap rows").dependOn(&seed_check.step);
-
-    const cdt_rows = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
-    cdt_rows.addIncludePath(b.path("bench/probes"));
-    cdt_rows.addIncludePath(b.path("src"));
-    cdt_rows.addCSourceFiles(.{ .files = &.{"tests/check_cdt_row_growth.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    const row_growth_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-row-growth", .root_module = cdt_rows }));
-    test_step.dependOn(&row_growth_check.step);
-    b.step("test-cdt-row-growth", "Check strict-C99 cap row growth, shortage and reuse").dependOn(&row_growth_check.step);
-
-    const cdt_insert = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
-    cdt_insert.addIncludePath(b.path("bench/probes"));
-    cdt_insert.addIncludePath(b.path("src"));
-    cdt_insert.addCSourceFiles(.{ .files = &.{ "tests/check_cdt_cap_insert.c", "bench/probes/cdt_predicates.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    const insert_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-cap-insert", .root_module = cdt_insert }));
-    test_step.dependOn(&insert_check.step);
-    b.step("test-cdt-vertex-insertion", "Check strict-C99 vertex insertion, split repair and scratch rewind").dependOn(&insert_check.step);
-
-    const cdt_kernel = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
-    cdt_kernel.addIncludePath(b.path("src"));
-    cdt_kernel.addCSourceFiles(.{ .files = &.{"bench/probes/cdt_cap_arena.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    const cdt_object = b.addObject(.{ .name = "cdt-cap-arena", .root_module = cdt_kernel });
-
-    const cdt_contract = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
-    cdt_contract.addIncludePath(b.path("src"));
-    cdt_contract.addIncludePath(b.path("bench/probes"));
-    cdt_contract.addObject(cdt_object);
-    cdt_contract.addCSourceFiles(.{ .files = &.{ "tests/check_cdt_cap_arena.c", "bench/probes/cdt_predicates.c" }, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-    const cdt_contract_run = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-cap-arena", .root_module = cdt_contract }));
-    test_step.dependOn(&cdt_contract_run.step);
-    b.step("test-cdt-cap-arena", "Check the standalone C99 CDT cap without a C++ linker").dependOn(&cdt_contract_run.step);
-
-    const cdt_bench_step = b.step("build-bench-cdt-arena", "Install the benchmark-only arena CDT solver");
-    const cdt_check_step = b.step("test-cdt-arena-solver", "Check the benchmark-only CDT caller and output contract");
-    if (phase_timing or gate_capture or cdt_capture or experimental_hulls) {
-        const fail = b.addFail("arena CDT benchmark does not support capture, phase, or hull flags");
-        cdt_bench_step.dependOn(&fail.step);
-        cdt_check_step.dependOn(&fail.step);
-    } else {
-        const solver = libraryModule(b, target, optimize, "COACD_STATIC", false);
-        solver.addIncludePath(b.path("src"));
-        solver.addObject(cdt_object);
-        solver.addCSourceFiles(.{ .files = &.{"bench/probes/cdt_predicates.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
-        solver.addCSourceFiles(.{ .files = &.{"bench/probes/cdt_solver_adapter.cpp"}, .flags = &.{"-std=c++20"} });
-        const arena_solver = b.addLibrary(.{ .name = "coacd-cdt-arena-bench-only", .root_module = solver });
-        const candidate = addMeshBench(b, target, optimize, arena_solver, cold_allocations, false, "coacd-bench-cdt-arena");
-        cdt_bench_step.dependOn(&b.addInstallArtifact(candidate, .{}).step);
-
-        const check = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
-        check.addIncludePath(b.path("bench/probes"));
+    const cdt_checks = b.step("test-cdt", "Check the shipped CDT cap and scratch contracts");
+    test_step.dependOn(cdt_checks);
+    for ([_][]const u8{
+        "edge_table", "ring",       "triangle_rows", "flips",     "cavity", "cavity_discovery",
+        "cap_seed",   "row_growth", "cap_insert",    "cap_arena",
+    }) |name| {
+        const check = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
         check.addIncludePath(b.path("src"));
-        check.addCSourceFiles(.{ .files = &.{"tests/check_cdt_solver_adapter.cpp"}, .flags = &.{"-std=c++20"} });
-        check.linkLibrary(arena_solver);
-        const run = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-arena-solver", .root_module = check }));
-        cdt_check_step.dependOn(&run.step);
+        check.addIncludePath(b.path("src/cdt"));
+        const source = b.fmt("tests/check_cdt_{s}.c", .{name});
+        const needs_predicates = std.mem.eql(u8, name, "flips") or std.mem.eql(u8, name, "cavity") or
+            std.mem.eql(u8, name, "cavity_discovery") or std.mem.eql(u8, name, "cap_insert");
+        const files: []const []const u8 = if (std.mem.eql(u8, name, "cap_arena"))
+            &.{ source, cdt_sources[0], cdt_sources[1] }
+        else if (needs_predicates)
+            &.{ source, cdt_sources[1] }
+        else
+            &.{source};
+        check.addCSourceFiles(.{ .files = files, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+        const exe = b.addExecutable(.{ .name = b.fmt("check-cdt-{s}", .{name}), .root_module = check });
+        cdt_checks.dependOn(&b.addRunArtifact(exe).step);
+    }
+    const cdt_adapter = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+    cdt_adapter.addIncludePath(b.path("src"));
+    cdt_adapter.addIncludePath(b.path("src/cdt"));
+    cdt_adapter.addCSourceFiles(.{ .files = &.{"tests/check_cdt_solver_adapter.cpp"}, .flags = &.{"-std=c++20"} });
+    cdt_adapter.linkLibrary(static);
+    const cdt_adapter_check = b.addExecutable(.{ .name = "check-cdt-solver-adapter", .root_module = cdt_adapter });
+    cdt_checks.dependOn(&b.addRunArtifact(cdt_adapter_check).step);
+    if (cdt_oracle_include) |include| addCdtOracleChecks(b, target, optimize, include);
+}
+
+fn addCdtOracleChecks(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, include: []const u8) void {
+    const checks = b.step("test-cdt-oracle", "Compare local CDT stages with external pinned reference headers");
+    for ([_][]const u8{ "partition", "bulk_order", "predicates", "walk", "constraint_fan", "segment", "super_triangle" }) |name| {
+        const check = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
+        check.addIncludePath(b.path("src"));
+        check.addIncludePath(b.path("src/cdt"));
+        check.addIncludePath(.{ .cwd_relative = include });
+        if (std.mem.eql(u8, name, "predicates")) check.addCMacro("COACD_CDT_PREDICATE_TEST", "1");
+        if (std.mem.eql(u8, name, "predicates") or std.mem.eql(u8, name, "walk") or
+            std.mem.eql(u8, name, "constraint_fan") or std.mem.eql(u8, name, "segment"))
+            check.addCSourceFiles(.{ .files = &.{cdt_sources[1]}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+        check.addCSourceFiles(.{ .files = &.{b.fmt("tests/reference/cdt/cdt_{s}_c99.c", .{name})}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+        check.addCSourceFiles(.{ .files = &.{b.fmt("tests/reference/cdt/check_cdt_{s}.cpp", .{name})}, .flags = &.{"-std=c++20"} });
+        const exe = b.addExecutable(.{ .name = b.fmt("check-cdt-oracle-{s}", .{name}), .root_module = check });
+        checks.dependOn(&b.addRunArtifact(exe).step);
     }
 }
 
-fn addMeshBench(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, solver: *std.Build.Step.Compile, cold_allocations: bool, experimental_hulls: bool, name: []const u8) *std.Build.Step.Compile {
+fn addMeshBench(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, solver: *std.Build.Step.Compile, cold_allocations: bool, experimental_hulls: bool) *std.Build.Step.Compile {
     const hash = b.addObject(.{
         .name = "bench-hash",
         .root_module = b.createModule(.{
@@ -345,7 +244,7 @@ fn addMeshBench(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .flags = &.{ "-std=c++20", "-fno-fast-math", "-ffp-contract=off" },
     });
     bench.linkLibrary(solver);
-    return b.addExecutable(.{ .name = name, .root_module = bench });
+    return b.addExecutable(.{ .name = "coacd-bench", .root_module = bench });
 }
 
 fn addQuickHullArenaProbe(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, solver: *std.Build.Step.Compile, measure: bool) *std.Build.Step.Compile {
@@ -398,7 +297,7 @@ fn addScoreMemory(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
     return b.addExecutable(.{ .name = "coacd-deps-score-memory", .root_module = module });
 }
 
-fn libraryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, linkage_macro: []const u8, vendor_cdt: bool) *std.Build.Module {
+fn libraryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, linkage_macro: []const u8) *std.Build.Module {
     const module = b.createModule(.{
         .target = target,
         .optimize = optimize,
@@ -407,11 +306,8 @@ fn libraryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
     });
     configureCore(module);
     module.addCSourceFiles(.{ .files = core_sources, .flags = &.{"-std=c++20"} });
-    if (vendor_cdt) {
-        module.addIncludePath(b.path("3rd/cdt/CDT/include"));
-        module.addCSourceFiles(.{ .files = &.{"src/deps_cdt.cpp"}, .flags = &.{"-std=c++20"} });
-    }
-    module.addCSourceFiles(.{ .files = &.{"src/deps_quickhull_arena.c"}, .flags = &.{ "-std=c99", "-pedantic-errors", "-fvisibility=hidden" } });
+    module.addIncludePath(b.path("src"));
+    module.addCSourceFiles(.{ .files = core_c_sources, .flags = &.{ "-std=c99", "-pedantic-errors", "-fvisibility=hidden" } });
     module.addCSourceFiles(.{ .files = public_sources, .flags = &.{ "-std=c++20", b.fmt("-D{s}", .{linkage_macro}) } });
     return module;
 }

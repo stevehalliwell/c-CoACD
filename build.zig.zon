@@ -20,5 +20,5 @@
             .lazy = true,
         },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "src", "public", "main.cpp", "3rd/cdt/CDT/include", "3rd/c-tool-starter", "bench", "tests", "LICENSE" },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "public", "main.cpp", "3rd/c-tool-starter", "bench", "tests", "LICENSE" },
 }

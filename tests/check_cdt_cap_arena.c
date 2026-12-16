@@ -1,5 +1,6 @@
 #include "cdt_cap_arena.h"
 
+#include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +36,26 @@ int main(void)
     CHECK(prepared.rows == rows && prepared.triangle_slots == 25 && prepared.output_rows == 26);
     CHECK(usage.flip_ids == 31 && usage.arena_bytes == 32);
 
+    const deps_xy extreme[][3] = {
+        {{0, -DBL_MAX}, {1, -DBL_MAX}, {2, -DBL_MAX}},       /* center y overflow */
+        {{DBL_MAX, 0}, {DBL_MAX, 1}, {DBL_MAX, 2}},          /* center x overflow */
+        {{-DBL_MAX, 0}, {DBL_MAX, 0}, {0, 1}},              /* span overflow */
+        {{-DBL_MAX / 6, 0}, {DBL_MAX / 6, 0}, {0, 1}},     /* outer radius overflow */
+        {{0, DBL_MAX / 4}, {DBL_MAX / 5, DBL_MAX / 4}, {0, DBL_MAX / 4}}, /* upper corner overflow */
+    };
+    memset(&slab, 0x63, sizeof(slab));
+    memset(flips, 0x63, sizeof(flips));
+    for (size_t i = 0; i < sizeof(extreme) / sizeof(*extreme); ++i) {
+        deps_output invalid = output;
+        CHECK(cdt_arena_prepare(extreme[i], 3, NULL, 0, full, &prepared, &usage) == DEPS_ERROR);
+        CHECK(cdt_arena_cap(extreme[i], 3, NULL, 0, full, &usage, &invalid) == DEPS_ERROR);
+        CHECK(prepared.rows == rows && prepared.triangle_slots == 25 && prepared.output_rows == 26);
+        CHECK(invalid.data == output.data && invalid.size == output.size && invalid.capacity == output.capacity);
+        CHECK(usage.flip_ids == 31 && usage.arena_bytes == 32);
+    }
+    for (size_t i = 0; i < sizeof(slab.bytes); ++i) CHECK(slab.bytes[i] == 0x63);
+    for (size_t i = 0; i < sizeof(flips); ++i) CHECK(((unsigned char *)flips)[i] == 0x63);
+
     CHECK(cdt_arena_prepare(xy, 4, edges, 6, full, &prepared, &usage) == DEPS_OK);
     CHECK(prepared.output_rows == 4 && usage.flip_ids > 0 && usage.arena_bytes > 0);
     const cdt_cap_prepared saved = prepared;
@@ -66,6 +87,6 @@ int main(void)
     CHECK(usage.flip_ids == peak.flip_ids && usage.arena_bytes == peak.arena_bytes);
     CHECK(memcmp(rows[1], expected, sizeof(expected)) == 0);
     CHECK(!memcmp(rows[0], guard, sizeof(guard)) && !memcmp(rows[5], guard, sizeof(guard)));
-    puts("Strict-C99 cap: ordered crossing, fixed output, alignment, shortage and retry passed");
+    puts("Strict-C99 cap: ordered crossing, fixed output, alignment, extreme ranges, shortage and retry passed");
     return 0;
 }

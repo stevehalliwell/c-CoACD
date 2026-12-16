@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-CDT = Path('3rd/cdt/CDT/include')
+CDT = Path('src/cdt')
 
 
 def group(path):
@@ -43,20 +43,20 @@ def main():
     out.mkdir(parents=True, exist_ok=False)  # never mix counters from prior runs
     build = (ROOT / 'build.zig').read_text(encoding='utf-8')
     sources = []
-    for key in ('core_sources', 'public_sources'):
+    for key in ('core_sources', 'public_sources', 'cdt_sources', 'core_c_sources'):
         block = re.search(r'const ' + key + r'\b[^;]+;', build)
-        if not block or not (paths := re.findall(r'"([^"]+\.cpp)"', block[0])):
+        if not block or not (paths := re.findall(r'"([^"]+\.(?:c|cpp))"', block[0])):
             raise ValueError(f'cannot read {key} in build.zig')
         sources.extend(paths)
-    flags = ['g++', '-std=c++20', '-O1', '-DNDEBUG', '-DWITH_3RD_PARTY_LIBS=0',
-             '-DDISABLE_SPDLOG=1', '-DCOACD_STATIC=1', '-I' + str(ROOT / CDT),
-             '-I' + str(ROOT / 'public'), '-I' + str(ROOT / 'src')]
+    flags = ['-O1', '-DNDEBUG', '-DWITH_3RD_PARTY_LIBS=0', '-DDISABLE_SPDLOG=1',
+             '-DCOACD_STATIC=1', '-I' + str(ROOT / 'public'), '-I' + str(ROOT / 'src')]
 
     def compile_one(source):
+        driver = ['gcc', '-std=c99'] if source.endswith('.c') else ['g++', '-std=c++20']
         obj = out / (source.replace('/', '_') + '.o')
         extra = (['-DCOACD_GCOV_COLD', '-DBENCH_ZIG="gcc-gcov"', '-DBENCH_OPTIMIZE="coverage"', '-DBENCH_CPU="host"']
                  if source.startswith('bench/') else ['--coverage'])
-        subprocess.run([*flags, *extra, '-c', ROOT / source, '-o', obj], check=True)
+        subprocess.run([*driver, *flags, *extra, '-c', ROOT / source, '-o', obj], check=True)
         return obj
 
     with ThreadPoolExecutor(args.jobs) as pool:
@@ -95,9 +95,9 @@ def main():
         raise ValueError(f'cold-solve profile window mismatch: {calls}')
 
     totals, details = {}, {}
-    for directory in ('src', 'public', CDT):
+    for directory in ('src', 'public'):
         for path in sorted((ROOT / directory).rglob('*')):
-            if path.suffix not in ('.h', '.hpp', '.cpp'):
+            if path.suffix not in ('.h', '.hpp', '.c', '.cpp'):
                 continue
             rel = path.relative_to(ROOT)
             lines = mapped.get(path, {})

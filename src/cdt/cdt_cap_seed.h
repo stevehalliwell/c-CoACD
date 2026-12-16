@@ -1,5 +1,5 @@
 // Adapted from CDT Triangulation.h and Triangulation.hpp at
-// ec03b309fd18102ab1da069f2edf3b37be5d1fb3. See ../../3rd/cdt/LICENSE.
+// ec03b309fd18102ab1da069f2edf3b37be5d1fb3. See cdt.license.txt.
 // SPDX-License-Identifier: MPL-2.0
 #ifndef COACD_CDT_CAP_SEED_H
 #define COACD_CDT_CAP_SEED_H
@@ -26,11 +26,9 @@ static inline cdt_cap_seed_capacity cdt_cap_seed_size(size_t count)
 /* All spans are disjoint and reserved before initialization. Borrow one
    triangle slot and count + CDT_SUPER_VERTICES point and adjacency slots. */
 static inline void cdt_cap_seed_rows(cdt_topology_view mesh, deps_xy *vertices, const deps_xy *points,
-                                     size_t count, cdt_bulk_box box)
+                                     size_t count, const deps_xy seed[CDT_SUPER_VERTICES])
 {
-    deps_xy seed[CDT_SUPER_VERTICES];
-    cdt_super_triangle(box, seed);
-    memcpy(vertices, seed, sizeof(seed));
+    memcpy(vertices, seed, CDT_SUPER_VERTICES * sizeof(*seed));
     const cdt_triangle_row triangle = {{0, 1, 2}, {UINT_MAX, UINT_MAX, UINT_MAX}};
     cdt_triangle_write(mesh, 0, triangle);
     memcpy(vertices + CDT_SUPER_VERTICES, points, count * sizeof(*points));

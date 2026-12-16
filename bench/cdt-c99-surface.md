@@ -1,6 +1,6 @@
 # C99 CDT cap
 
-The benchmark cap builds from strict C99 source without vendor or generated headers. Scope: one projected cap, one bulk vertex batch, ordered constraints in `TryResolve` mode. Keep projection, post-filtering, stitching, output growth, and scratch retention outside the kernel. Production still uses pinned CDT. Reference: verified arena solver at `1743a58`, plus ordered cap captures from the pinned solver.
+Static and shared builds use the local strict-C99 cap in `src/cdt/`. Scope: one projected cap, one bulk vertex batch, ordered constraints in `TryResolve` mode. Projection, post-filtering, stitching, output growth, and scratch retention stay outside the kernel. Pinned CDT is an external test oracle only. Earlier checkpoints and measurements below use their original source paths and build targets.
 
 ## What to omit
 
@@ -197,4 +197,13 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - Final C99 vs pinned production: frame/teapot cold wall −8.4%/−7.2% and process CPU −7.6%/−7.1%. All eight wall blocks favored C99. Peak working set +1.4%/−1.3%; peak private commit +0.7%/+0.1%. Clean benchmark executable 1,638,400 → 1,593,856 B.
 - Final C99 vs last staged (`e297720`): frame/teapot cold wall +1.8%/+0.9%, CPU +1.4%/+0.9%. Three of four wall blocks slowed on each mesh. Peak process memory differences within 0.3%. Warm medians across three captures in both orders −0.9% to +0.3%, 24/36 wins. The earlier +6.8% frame wall delta did not repeat; a smaller cold slowdown remained.
 - Earlier cold retests, frame/teapot wall and CPU: initial rows vs `598de5e` +0.4%/+0.1% wall, flat CPU; row growth vs `495dac3` +0.1%/−0.5% wall, −1.0%/−0.5% CPU; vertex insertion vs `a3491a7` −1.0%/−0.3% wall, −0.5%/−0.5% CPU. No earlier multi-percent cold change repeated.
-- Evidence: `build/bench/cdt-arena/c99-cap-kernel/quiet.ka9otpJs/`. Results cover two meshes on one host, not production adoption.
+- Evidence: `build/bench/cdt-arena/c99-cap-kernel/quiet.ka9otpJs/`. Results cover two meshes on one host, before production adoption.
+
+## Production adoption
+
+- Use the same local cap in static and shared builds. Remove the CDT submodule and duplicate benchmark solver. Keep pinned differential tests opt-in with external headers. Install MPL-2.0, LLVM partition, and Lenthe predicate notices.
+- Deliberate change: return `DEPS_ERROR` before reserving scratch when finite inputs produce a nonfinite super-triangle. In particular, an infinite center no longer stalls radius correction. Keep the original arithmetic for representable seeds. This is not a guarantee of predicate accuracy at arbitrary double ranges.
+- Windows Debug 60/60, ReleaseFast plus install 78/78, experimental hulls 62/62. Seven optional differential checks pass. All 17,251 pinned captures and 71 synthetics per platform match. Current Windows capture of the public frame is byte-identical to pinned. Eight Windows frozen fixtures match, including 12 probe results. Linux: 24 runtime checks, two UBSan CPU targets, and five matched cold cases including eight probes. CLI OBJ/WRL bytes, installed headers, and 14 public exports match on both platforms. No pinned CDT symbols in either library.
+- Final production vs `bd5161e`, Windows ReleaseFast `znver4`: 40 exact fresh processes. Cold wall fell 8.0% on frame, 7.5% on teapot, and 3.9% on Menger; process CPU fell 7.0%, 7.1%, and 3.7%. Each wall block favored the local build. Working set +0.3%/−1.2%/−1.5%; private commit +0.5%/−0.4%/−1.1%. Separate counted runs reproduce frame and teapot allocation counts above.
+- File size vs the same pinned build: Windows static archive 784,148 → 628,070 B, DLL 786,944 → 743,424 B, benchmark executable 1,638,400 → 1,593,856 B. Linux static archive 743,252 → 599,152 B, shared library 845,816 → 773,048 B, benchmark executable 10,824,240 → 10,763,904 B. Optimized CDT kernel includes the range guard: 30,108 B COFF code with predicates.
+- Evidence: `build/bench/cdt-arena/adoption/`. Performance results cover these workloads on one Windows host.

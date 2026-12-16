@@ -1,5 +1,5 @@
 // Adapted from CDT CDTUtils.h and Triangulation.hpp at
-// ec03b309fd18102ab1da069f2edf3b37be5d1fb3. See ../../3rd/cdt/LICENSE.
+// ec03b309fd18102ab1da069f2edf3b37be5d1fb3. See cdt.license.txt.
 // SPDX-License-Identifier: MPL-2.0
 #ifndef COACD_CDT_SUPER_TRIANGLE_H
 #define COACD_CDT_SUPER_TRIANGLE_H
@@ -29,12 +29,13 @@ static inline int cdt_super_bounds(const deps_xy *points, size_t count, cdt_bulk
     return 1;
 }
 
-/* Borrow three output rows. Preserve the pinned radius floor and correction
-   for a finite center whose first subtraction rounds back to the center. */
-static inline void cdt_super_triangle(cdt_bulk_box box, deps_xy out[CDT_SUPER_VERTICES])
+/* Preserve the pinned arithmetic for representable seeds. Reject a center
+   that could stall radius correction, or a seed with nonfinite corners. */
+static inline int cdt_super_triangle(cdt_bulk_box box, deps_xy out[CDT_SUPER_VERTICES])
 {
     const double cx = (box.min[0] + box.max[0]) / 2.0;
     const double cy = (box.min[1] + box.max[1]) / 2.0;
+    if (!(fabs(cx) <= DBL_MAX) || !(fabs(cy) <= DBL_MAX)) return 0;
     const double w = box.max[0] - box.min[0], h = box.max[1] - box.min[1];
     double radius = 2.0 * (w < h ? h : w);
     if (radius < 1.0) radius = 1.0;
@@ -42,9 +43,12 @@ static inline void cdt_super_triangle(cdt_bulk_box box, deps_xy out[CDT_SUPER_VE
     const double outer = 2.0 * radius;
     const double shift = outer * 0.8660254037844386;
     const deps_xy a = {cx - shift, cy - radius}, b = {cx + shift, cy - radius}, c = {cx, cy + outer};
+    if (!(fabs(a.x) <= DBL_MAX) || !(fabs(a.y) <= DBL_MAX) ||
+        !(fabs(b.x) <= DBL_MAX) || !(fabs(c.y) <= DBL_MAX)) return 0;
     out[0] = a;
     out[1] = b;
     out[2] = c;
+    return 1;
 }
 
 #endif
