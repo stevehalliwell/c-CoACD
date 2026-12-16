@@ -378,7 +378,7 @@ def cap_header(text):
 #include "CDTUtils.h"
 #include "cdt_arena_edges.h"
 #include "cdt_arena_rows.h"
-#include "cdt_flip_stack.h"
+#include "cdt_triangle_rows.h"
 #include "deps.h"
 #include <iterator>
 #include <type_traits>
@@ -426,7 +426,10 @@ private:
     bool isFlipNeeded(VertInd iV1, VertInd iV2, VertInd iV3, VertInd iV4) const;
     void flipEdge(TriInd iT, TriInd iTopo, VertInd v1, VertInd v2, VertInd v3, VertInd v4,
                   TriInd n1, TriInd n2, TriInd n3, TriInd n4);
-    void changeNeighbor(TriInd iT, TriInd oldNeighbor, TriInd newNeighbor);
+    cdt_topology_view topologyView()
+    {
+        return {reinterpret_cast<unsigned char*>(triangles.begin()), m_vertTris.begin()};
+    }
     void changeNeighbor(TriInd iT, VertInd iVedge1, VertInd iVedge2, TriInd newNeighbor);
     void setAdjacentTriangle(VertInd v, TriInd t);
     void pivotVertexTriangleCW(VertInd v);
@@ -449,6 +452,14 @@ private:
 
     deps_status m_capStatus = DEPS_OK;
     cdt_flip_stack* m_flipScratch = nullptr;
+    static_assert(std::is_same_v<TriInd, unsigned> && std::is_same_v<VertInd, unsigned>);
+    static_assert(noNeighbor == UINT_MAX);
+    static_assert(std::is_standard_layout_v<Triangle> && std::is_trivially_copyable_v<Triangle>);
+    static_assert(sizeof(Triangle) == sizeof(cdt_triangle_row));
+    static_assert(sizeof(VerticesArr3) == sizeof(cdt_triangle_row::vertices));
+    static_assert(sizeof(NeighborsArr3) == sizeof(cdt_triangle_row::neighbors));
+    static_assert(offsetof(Triangle, vertices) == offsetof(cdt_triangle_row, vertices));
+    static_assert(offsetof(Triangle, neighbors) == offsetof(cdt_triangle_row, neighbors));
     cdt_arena_rows<TriInd> m_cavityTriangles, m_vertTris;
     cdt_arena_rows<VertInd> m_cavityLeft, m_cavityRight;
     cdt_arena_edges<Edge> m_outerTriangles;
@@ -470,7 +481,7 @@ ensureDelaunayByEdgeFlips edgeFlipInfo isFlipNeeded flipEdge insertVertexInsideT
 insertVertexOnEdge walkingSearchTrianglesAt changeNeighbor triangulatePseudoPolygon
 triangulatePseudoPolygonIteration findDelaunayPoint insertVertices_KDTreeBFS edgeTriangles
 hasEdge setAdjacentTriangle pivotVertexTriangleCW'''.split()
-    expected = Counter(live + ['addTriangle', 'changeNeighbor'])
+    expected = Counter(live + ['addTriangle'])
     blocks = []
     for name, block in method_blocks(text):
         if name not in expected:
@@ -480,6 +491,8 @@ hasEdge setAdjacentTriangle pivotVertexTriangleCW'''.split()
         if name == 'insertVertex' and 'const VertInd walkStart)' not in block:
             continue
         if name == 'fixEdge' and 'const Edge&)' in block:
+            continue
+        if name == 'changeNeighbor' and 'const TriInd oldNeighbor' in block:
             continue
         blocks.append((name, block))
     if Counter(name for name, _ in blocks) != expected:
@@ -494,11 +507,6 @@ hasEdge setAdjacentTriangle pivotVertexTriangleCW'''.split()
     body = replace(body, '    m_nTargetVerts = nSuperTriangleVertices;\n    m_superGeomType = SuperGeometryType::SuperTriangle;\n\n', '')
     body = replace(body, '    if(m_vertexInsertionOrder != VertexInsertionOrder::Auto)\n'
                    '    {\n        if(!m_nearPtLocator.initialize(vertices)) m_capStatus = DEPS_OUT_OF_MEMORY;\n    }\n', '')
-    body = replace(body, '    // only adjust adjacent triangles if triangulation is not finalized:\n'
-                   '    // can happen when called from outside on an already finalized\n'
-                   '    // triangulation\n    if(!isFinalized())\n    {\n'
-                   '        setAdjacentTriangle(v4, iT);\n        setAdjacentTriangle(v2, iTopo);\n    }',
-                   '    setAdjacentTriangle(v4, iT);\n    setAdjacentTriangle(v2, iTopo);')
     start = body.index('    if(m_superGeomType == SuperGeometryType::SuperTriangle)\n    {\n')
     end = body.index('\n    }\n    return isInCircumcircle', start)
     unwrapped = body[start:end].split('\n', 2)[2]
@@ -546,14 +554,6 @@ hasEdge setAdjacentTriangle pivotVertexTriangleCW'''.split()
     body = body[:start] + '''
 {
     static_assert(std::is_same_v<T, double>);
-    static_assert(std::is_same_v<TriInd, unsigned> && std::is_same_v<VertInd, unsigned>);
-    static_assert(noNeighbor == UINT_MAX);
-    static_assert(std::is_standard_layout_v<Triangle> && std::is_trivially_copyable_v<Triangle>);
-    static_assert(sizeof(Triangle) == sizeof(cdt_walk_row));
-    static_assert(sizeof(VerticesArr3) == sizeof(cdt_walk_row::vertices));
-    static_assert(sizeof(NeighborsArr3) == sizeof(cdt_walk_row::neighbors));
-    static_assert(offsetof(Triangle, vertices) == offsetof(cdt_walk_row, vertices));
-    static_assert(offsetof(Triangle, neighbors) == offsetof(cdt_walk_row, neighbors));
     static_assert(std::is_standard_layout_v<V2d<T>> && sizeof(V2d<T>) == sizeof(cdt_walk_point));
     static_assert(offsetof(V2d<T>, x) == offsetof(cdt_walk_point, x));
     static_assert(offsetof(V2d<T>, y) == offsetof(cdt_walk_point, y));
@@ -562,6 +562,20 @@ hasEdge setAdjacentTriangle pivotVertexTriangleCW'''.split()
         reinterpret_cast<const unsigned char*>(vertices.begin()),
         reinterpret_cast<const unsigned char*>(triangles.begin()), m_vertTris[startVertex], {v.x, v.y});
     return {hit.first, hit.second};''' + body[end:]
+    # Reserve both new slots before handing fixed rows and stack to C99.
+    for method, marker, replacement in (
+        ('flipEdge', '    // change vertices and neighbors',
+         '    cdt_triangle_flip(topologyView(), iT, iTopo, v1, v2, v3, v4, n1, n2, n3, n4);'),
+        ('insertVertexInsideTriangle', '    Triangle& t = triangles[iT];',
+         '    if(!cdt_triangle_insert_inside(topologyView(), v, iT, iNewT1, iNewT2, &newTriangles))\n'
+         '        m_capStatus = DEPS_OUT_OF_MEMORY;'),
+        ('insertVertexOnEdge', '    Triangle& t1 = triangles[iT1];',
+         '    if(!cdt_triangle_insert_on_edge(topologyView(), v, iT1, iT2, iTnew1, iTnew2, &newTriangles))\n'
+         '        m_capStatus = DEPS_OUT_OF_MEMORY;'),
+    ):
+        start = body.index(marker, body.index(f'::{method}('))
+        end = body.index('\n}\n', start)
+        body = body[:start] + replacement + body[end:]
     return preamble + 'namespace CDT {\n\n' + one_type(body) + '\n} // namespace CDT\n'
 
 

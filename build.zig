@@ -199,6 +199,13 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&walk_check.step);
     b.step("test-cdt-walk", "Compare strict-C99 cap walk hits against pinned CDT").dependOn(&walk_check.step);
 
+    const cdt_triangles = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    cdt_triangles.addIncludePath(b.path("bench/probes"));
+    cdt_triangles.addCSourceFiles(.{ .files = &.{"tests/check_cdt_triangle_rows.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+    const triangle_check = b.addRunArtifact(b.addExecutable(.{ .name = "check-cdt-triangle-rows", .root_module = cdt_triangles }));
+    test_step.dependOn(&triangle_check.step);
+    b.step("test-cdt-triangle-rows", "Check strict-C99 cap triangle writes").dependOn(&triangle_check.step);
+
     const cdt_bench_step = b.step("build-bench-cdt-arena", "Install the benchmark-only arena CDT solver");
     const cdt_check_step = b.step("test-cdt-arena-solver", "Check the benchmark-only CDT caller and output contract");
     if (cdt_arena_overlay == null or phase_timing or gate_capture or cdt_capture or experimental_hulls) {

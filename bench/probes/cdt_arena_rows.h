@@ -53,12 +53,4 @@ template<class T> struct cdt_arena_rows {
         ++count;
         return true;
     }
-
-    // Only needed to compile CDT's unused finalization API in the overlay.
-    void erase(T *first, T *last)
-    {
-        if (first == last) return;
-        std::move(last, end(), first);
-        count -= static_cast<size_t>(last-first);
-    }
 };

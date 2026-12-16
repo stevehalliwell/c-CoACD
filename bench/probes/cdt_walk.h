@@ -9,14 +9,11 @@
 #include <stdint.h>
 #include <string.h>
 #include "cdt_predicates.h"
+#include "cdt_triangle_rows.h"
 
 typedef struct cdt_walk_point {
     double x, y;
 } cdt_walk_point;
-
-typedef struct cdt_walk_row {
-    unsigned vertices[3], neighbors[3];
-} cdt_walk_row;
 
 typedef struct cdt_walk_hit {
     unsigned first, second;
@@ -46,8 +43,7 @@ static inline cdt_walk_hit cdt_walk_locate(const unsigned char *points, const un
     uint64_t state = 0;
     unsigned triangle = start;
     for (;;) {
-        cdt_walk_row row;
-        memcpy(&row, triangles + triangle * sizeof(row), sizeof(row));
+        const cdt_triangle_row row = cdt_triangle_read(triangles, triangle);
         unsigned edge = (unsigned)(cdt_walk_random(&state) % 3);
         unsigned on_edge = 0;
         int outside = 0, moved = 0;

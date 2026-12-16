@@ -7,12 +7,12 @@
 #include <map>
 #include <vector>
 
-extern "C" cdt_walk_hit walk_c99(const cdt_walk_point *, const cdt_walk_row *, unsigned, cdt_walk_point);
+extern "C" cdt_walk_hit walk_c99(const cdt_walk_point *, const cdt_triangle_row *, unsigned, cdt_walk_point);
 
 namespace {
 using Point = CDT::V2d<double>;
 
-cdt_walk_hit pinned_walk(const std::vector<cdt_walk_point> &points, const std::vector<cdt_walk_row> &rows,
+cdt_walk_hit pinned_walk(const std::vector<cdt_walk_point> &points, const std::vector<cdt_triangle_row> &rows,
                         unsigned triangle, Point query)
 {
     const auto point = [&](unsigned id) { return Point(points[id].x, points[id].y); };
@@ -51,7 +51,7 @@ int main()
 {
     constexpr unsigned side = 33;
     std::vector<cdt_walk_point> points;
-    std::vector<cdt_walk_row> rows;
+    std::vector<cdt_triangle_row> rows;
     for (unsigned y = 0; y < side; ++y)
         for (unsigned x = 0; x < side; ++x)
             points.push_back({double(x), double(y)});
