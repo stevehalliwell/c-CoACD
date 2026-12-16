@@ -176,7 +176,11 @@ bool synthetic(Replay &replay, Stats &stats)
         }
         if (!verify(std::move(cap), true, true)) return false;
     }
-    return true;
+    Cap grid;
+    for (int y = 0; y < 11; ++y)
+        for (int x = 0; x < 11; ++x) grid.points.push_back({double(x), double(y)});
+    grid.edges = {{1, 121}, {11, 111}, {23, 109}, {2, 45}};
+    return verify(std::move(grid), false, true);
 }
 
 void report(int file, const Stats &stats)
