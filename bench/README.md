@@ -111,6 +111,25 @@ The local hull is the only ordered hull implementation. QuickHull still handles 
 
 The kernel prepares the hull in one aligned fixed-size scratch span, reports exact counts, and emits directly to the caller's fixed output buffers. It does not allocate. The solver grows slabs only between attempts and retains at most 1 MiB per worker; larger slabs are call-local. Report used scratch, reserved slab capacity, and process memory separately.
 
+## Fixed-arena QuickHull prototype
+
+```bash
+zig build test-quickhull-arena --release=fast
+zig build bench-quickhull-arena --release=fast
+```
+
+The plain-C prototype is linked into benchmarks and tests, not the production solver. Compare status and ordered rows against the production float adapter, including degenerate cases. Test exact and short scratch, short outputs, and reuse after failure.
+
+The isolated benchmark alternates both kernels over seven rounds per input. Each uses warmed scratch and fixed output buffers. TSV reports per-call nanosecond median/min/max and minimum arena capacity for that input. The harness reserves 4 MiB but passes only the minimum span during timing. Inputs are synthetic. Times exclude provisioning backing and do not measure cold solver latency.
+
+### Whole-solver storage comparison
+
+```bash
+zig build build-quickhull-storage-comparison --release=fast --prefix build/quickhull-comparison
+```
+
+Produces `coacd-bench` and `coacd-bench-quickhull-arena` in `bin/` (`.exe` on Windows). The second overrides only the trial QuickHull adapter. The algorithm, local final hull, and CLI options are unchanged. The arena adapter emits to final vectors, retains a lazy 1 MiB slab per worker, and retries larger hulls in temporary storage. Run identical `--cold-only` fixtures in interleaved fresh processes. Check ordered hull hashes before comparing times. Do not enable allocation counters in clean timings.
+
 ## Experimental hull builders
 
 ```bash
