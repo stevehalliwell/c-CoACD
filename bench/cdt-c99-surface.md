@@ -157,3 +157,11 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - Warm vs `dcce927`: effectively flat (−0.04% to +0.54% paired medians, 15/36 wins). Cold frame/teapot wall +0.1%/+0.2%, CPU −1.0%/+1.4%. Working set and private commit medians within 0.5%. One fewer scan, no measured latency gain.
 - Inherited limit: finite inputs can overflow the center sum. If `cy` becomes negative infinity, the radius loop can fail to terminate. This port does not change extreme-range policy. Resolve before considering adoption.
 - Local evidence: `build/bench/cdt-arena/c99-super-triangle/`.
+
+## C99 initial rows
+
+- Preserve cap reserve order and the 1.1× capacity rule from 1,000 input points. Seed the reserved triangle and adjacency rows, then publish counts for FIFO insertion. Copy input XY in bulk after the three super-triangle vertices. Use `deps_xy` for the staged point span; drop staged `V2d` and checked appends during initial load. Split-vertex growth is unchanged.
+- Six seed span checks and 65,662 capacity checks pass on Windows Debug/ReleaseFast and Linux. All 17,251 captured caps and 71 synthetics per platform exact, with unchanged arena and flip peaks. Windows ReleaseFast 71/71. Sixteen fresh Windows processes match frozen hulls and probes.
+- Staged headers 656 → 602 lines; add 41 C99 lines. Optimized Windows kernel code 31,672 → 31,314 B; benchmark executable 1,595,904 → 1,595,392 B.
+- Timing vs `598de5e` is inconclusive. Warm paired medians −5.7% to +8.4% (23/36 wins). Cold frame/teapot wall −3.2%/+3.7%, CPU +8.2%/+7.5%, process peaks within 0.6%. Concurrent host work drove both baselines to roughly twice their previous cold wall times. Retest on an idle host before interpreting latency deltas.
+- Local evidence: `build/bench/cdt-arena/c99-initial-rows/`.

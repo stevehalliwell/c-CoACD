@@ -9,6 +9,8 @@
 #include "cdt_bulk_order.h"
 #include "deps.h"
 
+enum { CDT_SUPER_VERTICES = 3 };
+
 /* Validate the borrowed points while collecting bounds. On ties keep the
    latest coordinate, including signed zero. Failure does not publish a box. */
 static inline int cdt_super_bounds(const deps_xy *points, size_t count, cdt_bulk_box *out)
@@ -28,7 +30,7 @@ static inline int cdt_super_bounds(const deps_xy *points, size_t count, cdt_bulk
 
 /* Borrow three output rows. Preserve the pinned radius floor and correction
    for a finite center whose first subtraction rounds back to the center. */
-static inline void cdt_super_triangle(cdt_bulk_box box, deps_xy out[3])
+static inline void cdt_super_triangle(cdt_bulk_box box, deps_xy out[CDT_SUPER_VERTICES])
 {
     const double cx = (box.min[0] + box.max[0]) / 2.0;
     const double cy = (box.min[1] + box.max[1]) / 2.0;

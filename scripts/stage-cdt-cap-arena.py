@@ -198,8 +198,6 @@ def bulk_order(text):
     end = text.index('\n}\n', start)
     return text[:start] + '''
 {
-    static_assert(std::is_same_v<T, double> && std::is_same_v<VertInd, unsigned>);
-    static_assert(std::is_standard_layout_v<V2d<T>>);
     const unsigned count = static_cast<unsigned>(vertices.size()) - superGeomVertCount;
     if (!count) return;
     auto& arena = *vertices.arena;
@@ -213,8 +211,8 @@ def bulk_order(text):
     std::uninitialized_default_construct_n(tasks, capacity);
     const size_t reservedEnd = arena.used;
     const auto* points = reinterpret_cast<const unsigned char*>(vertices.begin());
-    const cdt_axis_view axes[2] = {{points, sizeof(V2d<T>), offsetof(V2d<T>, x)},
-                                  {points, sizeof(V2d<T>), offsetof(V2d<T>, y)}};
+    const cdt_axis_view axes[2] = {{points, sizeof(deps_xy), offsetof(deps_xy, x)},
+                                  {points, sizeof(deps_xy), offsetof(deps_xy, y)}};
     cdt_bulk_order order;
     if (!cdt_bulk_begin(&order, ids, count, tasks, capacity, superGeomVertCount, count, box, axes))
     { m_capStatus = DEPS_ERROR; return; }
@@ -249,46 +247,7 @@ def one_type(text):
 
 
 def cap_header(text):
-    methods = {name: block for name, block in method_blocks(text) if name in ('insertVertices', 'insertEdges')}
-    vertices = methods['insertVertices']
-    end = vertices.index('    std::size_t capacityTriangles')
-    vertices = '''template <typename T>
-void Triangulation<T>::insertVertices(const deps_xy* points, size_t nNewVertices, cdt_bulk_box box)
-{
-    if(!vertices.empty()) { m_capStatus = DEPS_ERROR; return; }
-    const std::size_t exactCapacityTriangles = 2 * nNewVertices + 1;
-    const std::size_t exactCapacityVertices = nNewVertices + nSuperTriangleVertices;
-''' + vertices[end:]
-    vertices = replace(vertices, '    const bool isOverPreAllocated =\n'
-                       '        m_intersectingEdgesStrategy ==\n'
-                       '            IntersectingConstraintEdges::TryResolve &&\n'
-                       '        nNewVertices >= overAllocationVerticesThreshold;',
-                       '    const bool isOverPreAllocated = nNewVertices >= overAllocationVerticesThreshold;')
-    start = vertices.index('    Box2d<T> box;')
-    end = vertices.index('    // make sure pre-allocation was correct', start)
-    vertices = vertices[:start] + '''    deps_xy seed[nSuperTriangleVertices];
-    cdt_super_triangle(box, seed);
-    for(const auto& p : seed)
-    {
-        addNewVertex({p.x, p.y}, 0);
-        if(m_capStatus != DEPS_OK) return;
-    }
-    addTriangle(Triangle(arr3(VertInd(0), VertInd(1), VertInd(2)), arr3(noNeighbor)));
-    if(m_capStatus != DEPS_OK) return;
-
-    for(size_t i = 0; i < nNewVertices; ++i)
-    {
-        addNewVertex({points[i].x, points[i].y}, noNeighbor);
-        if(m_capStatus != DEPS_OK) return;
-    }
-
-    insertVertices_KDTreeBFS(nSuperTriangleVertices, box);
-    if(m_capStatus != DEPS_OK) return;
-
-''' + vertices[end:]
-    vertices = check_allocations(vertices, ['triangles.reserve(capacityTriangles)', 'vertices.reserve(capacityVertices)',
-                                           'm_vertTris.reserve(capacityVertices)'])
-    edges = methods['insertEdges']
+    edges, = (block for name, block in method_blocks(text) if name == 'insertEdges')
     start = edges.index('    if(isFinalized())')
     end = edges.index('    for(; first != last; ++first)', start)
     edges = edges[:start] + '''    cdt_cavity_tasks tppIterations{vertices.arena, nullptr, 0, 0};
@@ -305,9 +264,9 @@ void Triangulation<T>::insertVertices(const deps_xy* points, size_t nNewVertices
 
 #include "CDTUtils.h"
 #include "cdt_arena_rows.h"
+#include "cdt_cap_seed.h"
 #include "cdt_cavity_discovery.h"
 #include "cdt_cavity_fill.h"
-#include "cdt_super_triangle.h"
 #include <type_traits>
 
 namespace CDT {
@@ -315,7 +274,7 @@ namespace CDT {
 template<typename T>
 class Triangulation {
 public:
-    cdt_arena_rows<V2d<T>> vertices;
+    cdt_arena_rows<deps_xy> vertices;
     cdt_arena_rows<Triangle> triangles;
     cdt_edge_table fixedEdges{nullptr, nullptr, 0, 0, 1};
 
@@ -331,10 +290,10 @@ public:
     template<class It, class A, class B> void insertEdges(It first, It last, A getStart, B getEnd);
 
 private:
-    void addNewVertex(const V2d<T>& pos, TriInd iT);
+    void addNewVertex(const deps_xy& pos, TriInd iT);
     TriInd addTriangle(const Triangle& t);
     TriInd addTriangle();
-    void insertVertices_KDTreeBFS(VertInd superGeomVertCount, cdt_bulk_box box);
+    void insertVerticesBulk(VertInd superGeomVertCount, cdt_bulk_box box);
     void insertVertex(VertInd iVert, VertInd walkStart);
     void insertVertexInsideTriangle(VertInd v, TriInd iT, cdt_flip_stack& newTriangles);
     void insertVertexOnEdge(VertInd v, TriInd iT1, TriInd iT2, cdt_flip_stack& newTriangles);
@@ -349,13 +308,17 @@ private:
     void insertEdgeIteration(cdt_edge_pair edge, cdt_arena_rows<cdt_edge_pair>& remaining, cdt_cavity_tasks& tppIterations);
     void fixEdge(cdt_edge_pair edge);
     void splitFixedEdge(cdt_edge_pair edge, VertInd iSplitVert);
-    VertInd addSplitEdgeVertex(const V2d<T>& splitVert, TriInd iT, TriInd iTopo);
-    VertInd splitFixedEdgeAt(cdt_edge_pair edge, const V2d<T>& splitVert, TriInd iT, TriInd iTopo);
+    VertInd addSplitEdgeVertex(const deps_xy& splitVert, TriInd iT, TriInd iTopo);
+    VertInd splitFixedEdgeAt(cdt_edge_pair edge, const deps_xy& splitVert, TriInd iT, TriInd iTopo);
 
     deps_status m_capStatus = DEPS_OK;
     cdt_flip_stack* m_flipScratch = nullptr;
     static_assert(std::is_same_v<TriInd, unsigned> && std::is_same_v<VertInd, unsigned>);
     static_assert(noNeighbor == UINT_MAX && noVertex == UINT_MAX);
+    static_assert(nSuperTriangleVertices == CDT_SUPER_VERTICES);
+    static_assert(sizeof(deps_xy) == sizeof(cdt_point2));
+    static_assert(offsetof(deps_xy, x) == offsetof(cdt_point2, x));
+    static_assert(offsetof(deps_xy, y) == offsetof(cdt_point2, y));
     static_assert(std::is_standard_layout_v<Triangle> && std::is_trivially_copyable_v<Triangle>);
     static_assert(sizeof(Triangle) == sizeof(cdt_triangle_row));
     static_assert(sizeof(VerticesArr3) == sizeof(cdt_triangle_row::vertices));
@@ -366,7 +329,24 @@ private:
     cdt_cavity_path m_cavity{nullptr, {}, {}, {}, {nullptr, nullptr, 0, 0, 1}};
 };
 
-''' + one_type(vertices + '\n' + edges) + '''
+template <typename T>
+void Triangulation<T>::insertVertices(const deps_xy* points, size_t count, cdt_bulk_box box)
+{
+    if(!vertices.empty()) { m_capStatus = DEPS_ERROR; return; }
+    const auto capacity = cdt_cap_seed_size(count);
+    if(!triangles.reserve(capacity.triangles) || !vertices.reserve(capacity.vertices) ||
+       !m_vertTris.reserve(capacity.vertices)) { m_capStatus = DEPS_OUT_OF_MEMORY; return; }
+
+    cdt_cap_seed_rows(topologyView(), vertices.begin(), points, count, box);
+    triangles.count = 1;
+    m_vertTris.count = vertices.count = count + nSuperTriangleVertices;
+    insertVerticesBulk(nSuperTriangleVertices, box);
+    if(m_capStatus != DEPS_OK) return;
+    assert(vertices.size() == count + nSuperTriangleVertices);
+    assert(triangles.size() == 2 * count + 1);
+}
+
+''' + one_type(edges) + '''
 } // namespace CDT
 
 #include "Triangulation.hpp"
@@ -489,10 +469,6 @@ insertVertexOnEdge walkingSearchTrianglesAt insertVertices_KDTreeBFS'''.split()
     end = body.index('\n}\n', start)
     body = body[:start] + '''
 {
-    static_assert(std::is_same_v<T, double>);
-    static_assert(std::is_standard_layout_v<V2d<T>> && sizeof(V2d<T>) == sizeof(cdt_point2));
-    static_assert(offsetof(V2d<T>, x) == offsetof(cdt_point2, x));
-    static_assert(offsetof(V2d<T>, y) == offsetof(cdt_point2, y));
     const auto& v = vertices[iV];
     const cdt_walk_hit hit = cdt_walk_locate(
         reinterpret_cast<const unsigned char*>(vertices.begin()),
@@ -517,6 +493,8 @@ insertVertexOnEdge walkingSearchTrianglesAt insertVertices_KDTreeBFS'''.split()
     body = re.sub(r'\bEdge\(', 'cdt_edge_pair_make(', body)
     body = re.sub(r'\bEdge\b', 'cdt_edge_pair', body)
     body = re.sub(r'\.(v[12])\(\)', r'.\1', body)
+    body = replace(body, 'V2d<T>', 'deps_xy', 3)
+    body = replace(body, '::insertVertices_KDTreeBFS(', '::insertVerticesBulk(')
     return preamble + 'namespace CDT {\n\n' + one_type(body) + edge_iteration() + '\n} // namespace CDT\n'
 
 
@@ -530,7 +508,7 @@ def utils_header(text):
     # Only the staged cap uses these declarations. The pinned oracle keeps
     # the full utilities (including its own hash and generic collections).
     for first, last in (
-        ('/// X- coordinate getter for V2d', '#ifdef CDT_USE_64_BIT_INDEX_TYPE'),
+        ('/// 2D vector', '#ifdef CDT_USE_64_BIT_INDEX_TYPE'),
         ('/// 2D bounding box', '/// Triangulation triangle'),
         ('    /// Next triangle adjacent to a vertex', '};\n\ntypedef std::vector<Triangle>'),
         ('typedef std::vector<Triangle> TriangleVec;', "/// Check if any of triangle's vertices"),
