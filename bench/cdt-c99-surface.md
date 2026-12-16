@@ -99,3 +99,11 @@ Retain [CDT MPL-2.0](../3rd/cdt/LICENSE), [Lenthe predicate notices](../3rd/cdt/
 - 35 direct strict-C99 cases pass on Windows Debug/ReleaseFast and Linux. Exact 17,251 captured caps and 71 synthetics per platform. Windows ReleaseFast build/test 60/60; sixteen fresh cold processes pass frozen hull and probe gates.
 - Indexed slot variant was exact after correcting the in-circle argument rotation, but five of six warm medians regressed 6.1–10.4%. Drop it. Explicit branches won 26/36 paired blocks vs `7e4b575`; five medians 3.0–8.4% lower, one +2.8%. Cold frame/teapot wall +2.9%/+3.3% and CPU +2.1%/−1.3%; wall batch ranges overlap and teapot block direction differs. No general cold gain. Peak working set and private commit medians within 0.2%.
 - Local evidence: `build/bench/cdt-arena/c99-flips/`.
+
+## Four-slice comparison against `11b23c0`
+
+- At `27179a5`, staged CDT headers 3,393 → 1,660 lines (−51.1%). Optimized Windows kernel code 31,820 → 31,819 B. Neither measure is shipped binary size. Default solver still uses pinned CDT.
+- Warm cap paired medians 5.5–13.2% lower across two orders of three Windows captures (31/36 wins). Capture replay peak used arena unchanged: 167,360 B Windows; 160,992 B Linux. Flip peak 65/64 IDs. Replay reserves 4 MiB and 4,096 IDs; these are not solver retention figures.
+- Sixteen clean cold processes on Windows matched frozen hulls and probes. Frame/teapot wall medians −1.4%/+0.7%; CPU +4.0%/+4.8%. No end-to-end improvement; flag CPU for confirmation before adoption. Peak working set and private commit medians within 0.1%.
+- Remaining live C++: arena row growth and orchestration, super-triangle setup, edge traversal and constraint splitting, cavity retriangulation, and remaining adjacency helpers. Use `27179a5` and pinned CDT as separate oracles.
+- Local evidence: `build/bench/cdt-arena/c99-flips/session-comparison/`.
