@@ -90,6 +90,11 @@ pub fn build(b: *std.Build) void {
     deps_check.linkLibrary(static);
     test_step.dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = "check_deps_c99", .root_module = deps_check })).step);
 
+    const clip_check = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    clip_check.addIncludePath(b.path("src"));
+    clip_check.addCSourceFiles(.{ .files = &.{"tests/check_clip_vertex_table.c"}, .flags = &.{ "-std=c99", "-pedantic-errors" } });
+    test_step.dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = "check_clip_vertex_table", .root_module = clip_check })).step);
+
     const hull_test = b.step("test-local-hull", "Check ordered hull output, fixed scratch, and QuickHull decline");
     test_step.dependOn(hull_test);
     for ([_][]const u8{ "check_local_hull", "check_local_hull_fallback" }) |name| {
@@ -133,7 +138,7 @@ pub fn build(b: *std.Build) void {
     const replay_exe = b.addExecutable(.{ .name = "score-gate-replay", .root_module = replay });
     b.step("score-gate-replay", "Build an allocation-free pair gate capture replay tool").dependOn(&b.addInstallArtifact(replay_exe, .{}).step);
 
-    for ([_][]const u8{ "check_sobol_2d", "check_quickhull_reuse", "check_score_scratch", "check_legacy_mesh_release", "check_validation_bvh", "check_triangle_intersection" }) |name| {
+    for ([_][]const u8{ "check_sobol_2d", "check_quickhull_reuse", "check_score_scratch", "check_legacy_mesh_release", "check_validation_bvh", "check_triangle_intersection", "check_clip_order" }) |name| {
         const check = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
         check.addCMacro("COACD_STATIC", "1");
         check.addIncludePath(b.path("src"));

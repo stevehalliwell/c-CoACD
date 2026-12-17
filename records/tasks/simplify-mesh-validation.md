@@ -4,7 +4,7 @@
 "created_at": "2026-12-16T23:18:31.598Z"
 "desc": "Specialize the mesh intersection predicate and make validation BVH ownership explicit without changing manifold decisions."
 "tags": []
-"status": "review"
+"status": "done"
 "priority": 0
 "depends_on": []
 ---

@@ -1,4 +1,5 @@
 #include "clip.h"
+#include "clip_vertex_table.h"
 #include "process.h"
 #include "deps_buffers.h"
 #ifdef COACD_CAPTURE_CDT_CAPS
@@ -311,21 +312,50 @@ namespace coacd
         }
     }
 
-    template <typename Map>
-    static int InternBorderPoint(Map &indices, typename Map::key_type key,
-                                 std::pmr::vector<vec3d> &border, const vec3d &point)
+    static int InternBorderCoordinate(std::pmr::vector<vec3d> &border, const vec3d &point)
     {
-        const auto [entry, inserted] = indices.try_emplace(key, -1);
-        if (!inserted) return entry->second;
         for (int i = 0; i < (int)border.size(); ++i)
         {
             if (fabs(border[i][0] - point[0]) < 1e-4 && fabs(border[i][1] - point[1]) < 1e-4 &&
                 fabs(border[i][2] - point[2]) < 1e-4)
-                return entry->second = i;
+                return i;
         }
         const int index = (int)border.size();
         border.push_back(point);
-        return entry->second = index;
+        return index;
+    }
+
+    static int InternBorderPoint(std::pmr::unordered_map<std::uint64_t, int> &indices, std::uint64_t key,
+                                 std::pmr::vector<vec3d> &border, const vec3d &point)
+    {
+        const auto [entry, inserted] = indices.try_emplace(key, -1);
+        if (inserted) entry->second = InternBorderCoordinate(border, point);
+        return entry->second;
+    }
+
+    struct ClipVertexLookup
+    {
+        clip_vertex_table table{};
+        std::pmr::vector<clip_vertex_slot> backing;
+    };
+
+    static int InternBorderPoint(ClipVertexLookup &indices, int vertex,
+                                 std::pmr::vector<vec3d> &border, const vec3d &point)
+    {
+        assert(vertex >= 0);
+        auto *slot = clip_vertex_claim(&indices.table, static_cast<std::uint32_t>(vertex));
+        if (!slot)
+        {
+            auto &old = indices.backing;
+            if (old.size() > old.max_size() / 2) throw std::bad_alloc{};
+            std::pmr::vector<clip_vertex_slot> next(old.empty() ? 4 : old.size() * 2, old.get_allocator());
+            if (!clip_vertex_rehash(&indices.table, next.data(), next.size())) throw std::bad_alloc{};
+            old.swap(next);
+            slot = clip_vertex_claim(&indices.table, static_cast<std::uint32_t>(vertex));
+            if (!slot) throw std::bad_alloc{};
+        }
+        if (slot->border < 0) slot->border = InternBorderCoordinate(border, point);
+        return slot->border;
     }
 
     bool Clip(const Model &mesh, Model &pos, Model &neg, Plane &plane, ClipScratch &scratch)
@@ -342,7 +372,7 @@ namespace coacd
         std::pmr::vector<bool> pos_map(N, false, &arena), neg_map(N, false, &arena);
 
         std::pmr::unordered_map<std::uint64_t, int> edge_map(&arena);
-        std::pmr::map<int, int> vertex_map(&arena);
+        ClipVertexLookup vertex_map{{}, std::pmr::vector<clip_vertex_slot>(&arena)};
 
         for (int i = 0; i < (int)mesh.triangles.size(); i++)
         {
