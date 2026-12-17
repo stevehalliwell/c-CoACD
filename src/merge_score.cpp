@@ -185,7 +185,7 @@ double box_distance2(const Point &p, const Bounds &bounds)
 // Return max(known_max2, nearest distance squared). A triangle hit at or below
 // known_max2 proves this sample cannot increase the score. A box alone cannot.
 double query_max2(deps_mesh_view target, const Point &p, const TriangleRow *rows, const Node *nodes,
-                  const Layout &size, QueryFrame *stack, double known_max2)
+                  const Layout &size, QueryFrame *stack, double known_max2, size_t &witness)
 {
     double best2 = infinity;
     size_t pending = 1;
@@ -200,7 +200,10 @@ double query_max2(deps_mesh_view target, const Point &p, const TriangleRow *rows
             const Node &node = nodes[id];
             for (size_t i = node.begin; i < node.end; ++i) {
                 best2 = std::min(best2, triangle_distance2(p, triangle(target, rows[i].id)));
-                if (best2 <= known_max2) return known_max2;
+                if (best2 <= known_max2) {
+                    witness = rows[i].id;
+                    return known_max2;
+                }
             }
         } else {
             QueryFrame near{left, box_distance2(p, nodes[left].bounds)};
@@ -227,8 +230,16 @@ deps_status score_directed(deps_mesh_view target, deps_rows source, const Layout
         return DEPS_OUT_OF_MEMORY;
     }
     build_tree(target, rows, nodes, size.nodes);
-    for (size_t i = 0; i < source.count; ++i)
-        max2 = query_max2(target, point(source, i), rows, nodes, size, stack, max2);
+    // Neighboring source samples may reuse the same proof. A miss does not
+    // change the cutoff or traversal. The ID never leaves this target tree.
+    const size_t no_witness = target.triangles.count;
+    size_t witness = no_witness;
+    for (size_t i = 0; i < source.count; ++i) {
+        const Point p = point(source, i);
+        if (witness != no_witness && triangle_distance2(p, triangle(target, witness)) <= max2)
+            continue;
+        max2 = query_max2(target, p, rows, nodes, size, stack, max2, witness);
+    }
     scratch_rewind(&arena, mark);
     return DEPS_OK;
 }

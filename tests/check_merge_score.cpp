@@ -267,10 +267,39 @@ void check_arena(const Mesh &large, const Mesh &small, const Samples &sa, const 
           "failed reserve preserves backing");
 }
 
+void check_witness()
+{
+    Mesh a, b;
+    a.add({}, {}, {});
+    b.add({}, {}, {});
+    b.add({10, 0, 0}, {10, 0, 0}, {10, 0, 0});
+    const auto la = layout(a), lb = layout(b);
+    const Samples sa{{{0, 0, 1}, 0}, {{0, 0, 0}, 0}, {{0, 0, -1}, 0},
+                     {{10, 0, 0}, 0}, {{10, 0, 2}, 0}, {{10, 0, -2}, 0}};
+    const Samples sb{{{0, 0, 0}, 0}, {{0, 0, 3}, 0}};
+    MergeScoreScratch scratch;
+    scratch_arena arena;
+    check(scratch.reserve_index(std::max(la.bytes, lb.bytes), arena) == DEPS_OK, "witness reserve");
+    for (size_t count = 1; count <= sa.size(); ++count) {
+        double score = -42;
+        auto rows_a = view(sa), rows_b = view(sb);
+        rows_a.count = count;
+        rows_b.count = 1;
+        // Raise the bound, record a hit, reuse at equality, then miss and
+        // find the other triangle. Its ID must not carry into the next tree.
+        check(merge_score::distance(a.view(), rows_a, la, b.view(), rows_b, lb, arena, &score) == DEPS_OK &&
+              score == (count < 5 ? 1 : 2) && !arena.used, "witness prefix and reset");
+    }
+    double score = -42;
+    check(merge_score::distance(a.view(), view(sa), la, b.view(), view(sb), lb, arena, &score) == DEPS_OK &&
+          score == 3 && !arena.used, "witness cannot hide a raised second-pass bound");
+}
+
 int run_checks()
 {
     Comparisons checks;
     check_known(checks);
+    check_witness();
     Random rng;
     MergeScoreScratch scratch;
     const size_t sizes[] = {1, 2, 4, 5, 7, 8, 9, 15, 16, 17, 31, 33, 97};
