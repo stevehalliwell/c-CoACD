@@ -1,5 +1,6 @@
 #include "process.h"
 #include "hull_workspace.h"
+#include "merge_cost_rows.h"
 
 #include <algorithm>
 #include <cmath>
@@ -160,9 +161,7 @@ namespace coacd
 
             while (true)
             {
-                // Search for lowest cost
-                double bestCost = INF;
-                const int32_t addr = FindMinimumElement(costMatrix, &bestCost, 0, (int32_t)costMatrix.size());
+                const auto [addr, bestCost] = merge_detail::find_minimum(costMatrix);
                 if (addr < 0)
                 {
                     logger::warn("No more convex hulls to merge, cannot reach the given convex hull limits");
@@ -242,29 +241,8 @@ namespace coacd
                     rowIdx += i;
                 }
 
-                // Move the top column in to replace its space
-                const size_t erase_idx = ((costSize - 1) * costSize) >> 1;
-                if (p1 < costSize)
-                {
-                    rowIdx = (addrI * p1) >> 1;
-                    size_t top_row = erase_idx;
-                    for (size_t i = 0; i < p1; ++i)
-                    {
-                        if (i != p2)
-                            costMatrix[rowIdx] = costMatrix[top_row];
-                        ++rowIdx;
-                        ++top_row;
-                    }
-
-                    ++top_row;
-                    rowIdx += p1;
-                    for (size_t i = p1 + 1; i < costSize; ++i)
-                    {
-                        costMatrix[rowIdx] = costMatrix[top_row++];
-                        rowIdx += i;
-                    }
-                }
-                costMatrix.resize(erase_idx);
+                const size_t kept = merge_detail::compact_swap_back(costMatrix, costSize, p1, p2);
+                costMatrix.resize(kept);
             }
         }
     }

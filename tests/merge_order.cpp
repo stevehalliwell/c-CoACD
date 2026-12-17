@@ -1,6 +1,8 @@
 #include "process.h"
 #include "hull_workspace.h"
+#include "merge_cost_rows.h"
 
+#include <array>
 #include <bit>
 #include <cstdint>
 #include <cstdio>
@@ -31,12 +33,34 @@ void record(Words &words, const std::vector<Model> &meshes)
     }
 }
 
+bool check_cost_rows()
+{
+    const std::array unavailable{INF, std::numeric_limits<double>::quiet_NaN()};
+    const auto absent = merge_detail::find_minimum(unavailable);
+    const auto empty = merge_detail::find_minimum({});
+    const std::array ties{INF, -0., 0.};
+    const auto first = merge_detail::find_minimum(ties);
+    if (absent.index != -1 || absent.cost != INF || empty.index != -1 || empty.cost != INF ||
+        first.index != 1 || std::bit_cast<uint64_t>(first.cost) != std::bit_cast<uint64_t>(-0.)) return false;
+
+    // Five hulls: remove row 2 and keep the host's refreshed cost (2,1).
+    // Check replacement from (4,0) and (4,3), including the skipped (4,2).
+    const std::array before{110., 20., 121., 30., 131., 32., 40., 41., 42., 43.};
+    auto rows = before;
+    const std::array expected{110., 40., 121., 30., 131., 43., 40., 41., 42., 43.};
+    if (merge_detail::compact_swap_back(rows, 4, 2, 1) != 6 || rows != expected) return false;
+    rows = before;
+    return merge_detail::compact_swap_back(rows, 4, 4, 1) == 6 && rows == before;
+}
+
+enum class Layout { regular, tied, burst, middle_swap };
+
 struct Case {
     const char *mode;
     int cap;
     double threshold, gate;
     size_t expected;
-    bool tied = false, burst = false;
+    Layout layout = Layout::regular;
 };
 
 bool run(const Case &c, Words &words, ScoreScratch &scores, HullScratch &hull)
@@ -48,13 +72,17 @@ bool run(const Case &c, Words &words, ScoreScratch &scores, HullScratch &hull)
     params.max_convex_hull = c.cap;
     params.threshold = c.threshold;
     std::vector<Model> cvxs;
-    for (int i = 0; i < 4; ++i) cvxs.push_back(box(c.tied ? 0 : i, hull));
-    auto originals = cvxs;
-    if (c.tied) {
-        // Distinguish backing parts without changing scored faces or vertices.
-        for (int i = 0; i < 4; ++i) originals[i].points.push_back({10. + i, 0, 0});
+    if (c.layout == Layout::middle_swap) {
+        for (double x : {10., 0., 0., 12., 11.}) cvxs.push_back(box(x, hull));
+    } else {
+        for (int i = 0; i < 4; ++i) cvxs.push_back(box(c.layout == Layout::tied ? 0 : i, hull));
     }
-    if (c.burst) {
+    auto originals = cvxs;
+    if (c.layout == Layout::tied || c.layout == Layout::middle_swap) {
+        // Distinguish backing parts without changing scored faces or vertices.
+        for (size_t i = 0; i < originals.size(); ++i) originals[i].points.push_back({10. + i, 0, 0});
+    }
+    if (c.layout == Layout::burst) {
         // Spill on oversized joins and grow retained rows on a later smaller join.
         // Only hull input grows; the original meshes still have real faces.
         const auto spill_point = cvxs[2].points.front();
@@ -67,13 +95,15 @@ bool run(const Case &c, Words &words, ScoreScratch &scores, HullScratch &hull)
     OutputRange range;
     MergeConvexHulls(originals, cvxs, params, scores, hull, c.gate, &range);
     if (cvxs.size() != c.expected || originals.size() != cvxs.size()) return false;
-    if (c.tied) {
+    if (c.layout == Layout::tied) {
         // Strict first minimum is (1,0); swap-back next makes (2,1) join parts 2 and 3.
         if (originals[0].points.size() != 18 || originals[1].points.size() != 18 ||
             originals[0].points[8][0] != 11 || originals[0].points[17][0] != 10 ||
             originals[1].points[8][0] != 12 || originals[1].points[17][0] != 13 ||
             range.hull_min != 2 || range.hull_max != 2 || range.threshold_end <= c.threshold) return false;
     }
+    if (c.layout == Layout::middle_swap && (originals[1].points.size() != 18 ||
+        originals[1].points[8][0] != 12 || originals[1].points[17][0] != 11)) return false;
     if (c.threshold == 10 && !(range.threshold_begin > 0)) return false;
 
     words.push_back(std::bit_cast<uint64_t>(range.threshold_begin));
@@ -91,14 +121,19 @@ int main(int argc, char **argv)
 {
     using namespace coacd;
     set_log_level("off");
+    if (!check_cost_rows()) {
+        std::fprintf(stderr, "Packed merge costs failed\n");
+        return 1;
+    }
     ScoreScratch scores;
     HullScratch hull;
     constexpr Case cases[] = {
-        {"ch", 2, 0., 0.01, 2, true},       // Equal scores, cap forces then stops merges.
-        {"ch", 1, 10., 0.01, 1},           // Threshold allows merges and updates lower bound.
-        {"ch", 1, 0., 0., 4},              // Exact distance gate boundary: all pairs excluded.
-        {"box", 1, 0., 1.01, 1, false, true}, // Burst and subsequent smaller joins.
-        {"box", -1, -1., 0.01, 4},         // No cap: finite scores but stop on threshold.
+        {"ch", 2, 0., 0.01, 2, Layout::tied}, // Equal scores, cap forces then stops merges.
+        {"ch", 1, 10., 0.01, 1},             // Threshold allows merges and updates lower bound.
+        {"ch", 1, 0., 0., 4},                // Exact distance gate boundary: all pairs excluded.
+        {"box", 1, 0., 1.01, 1, Layout::burst}, // Burst and subsequent smaller joins.
+        {"box", -1, -1., 0.01, 4},           // No cap: finite scores but stop on threshold.
+        {"box", 2, 0., 0.01, 2, Layout::middle_swap}, // First minimum (2,1), move last hull to 2.
     };
     for (size_t i = 0; i < std::size(cases); ++i) {
         const auto &c = cases[i];
