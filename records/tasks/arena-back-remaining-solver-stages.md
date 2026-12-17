@@ -4,7 +4,7 @@
 "created_at": "2026-12-17T01:29:28.933Z"
 "desc": "Isolate seven remaining solver stages, convert eligible storage and kernels in separate Herdr worktrees, then integrate and profile the exact combined solver."
 "tags": []
-"status": "doing"
+"status": "done"
 "priority": 0
 "depends_on": ["tasks/convert-clipping-to-explicit-scratch","tasks/convert-mcts-to-explicit-scratch","tasks/simplify-mesh-validation"]
 ---
@@ -43,4 +43,10 @@ Review shared base before checkpointing or launching. Workers submit one local s
 
 - Pre-launch base: Windows ReleaseFast test/install/bench 92/92; Debug test 74/74. Linux ReleaseFast install/build-bench 20/20 and three controls matched `a4a1c4b`.
 - Windows: six complete cold case rows and eight collision probes matched `a4a1c4b`, including three frozen hull hashes. Installed headers and all 14 DLL exports/ordinals matched. Directed finalization digest `104a10564a2fc4a1` matched the pre-split static library with active merge, decimation and extrusion.
-- Logs: `build/arena-followup-base*.log`; replays and artifacts: `build/bench/arena-followup/`. No worker changes or comparative timing yet.
+- Revised integration `25cc9ea`: seven stages on local `main`. Clip removes redundant scratch from an already-plain path. Solver uses a C99 partition row and select/account functions. MCTS, BVH, merge, decimation and extrusion expose plain rows and free operations; C++ retains storage, mesh lifetime, and policy.
+- Windows ReleaseFast test/install/bench 102/102, Debug test 82/82. Installed headers and 14 named DLL ordinals match. Default, box, restrictive budgets and extrusion OBJ/WRL match. Linux `x86_64-linux-gnu.2.36`/`znver4` install/build-bench 20/20; installed shared C99 check and targeted solver C99 UBSan at `-O0`/`-O1` pass.
+- Both platforms: six complete cold case rows and eight collision probes exact. Directed Clip, original/expanded MCTS, BVH/manifold, active finalization, merge, decimation, extrusion, and non-default ordered L-prism replays pass. Finalization digest `104a10564a2fc4a1`. Clean prepare/cache comparison retains exact geometry, advertised ranges and search/reuse counters.
+- Windows clean cold, two ABBA/BAAB blocks per frozen case. Revised vs base median wall deltas: teapot −0.61%, Voronoi −0.61%, Menger −0.28%; vs `a4a1c4b`: −1.47%, −1.18%, −0.76%. No general speed claim. Separate counted ordinary C++ requests vs base: 4,976 to 4,560; 4,511 to 4,282; 10,937 to 9,825. Cumulative payload and OS peaks are separate. Menger merge phase diagnostic slowdown did not repeat in a Menger-only diagnostic; do not treat diagnostic timings as clean timings.
+- Existing undefined first-face extrusion classification remains out of scope; exactness claim covers defined inputs exercised. Optional worker runtime and finalized-output lookup were not profiled. No push.
+- Evidence: `build/arena-followup-base*.log` and `build/bench/arena-followup/`. See `revised-combined/passed.txt`, `revised-combined/profile-metrics.tsv`, `revised-combined/artifact-bytes.tsv`, and `recommendation-review.md` in the run directory.
+- Closed seven worker panes and the settled integrator. Preserved branches and worktrees. Verified closures in `build/bench/arena-followup/run-status.md`.
