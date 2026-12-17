@@ -3,7 +3,7 @@
 #include "merge_cost_rows.h"
 
 #include <algorithm>
-#include <cmath>
+#include <new>
 #include <vector>
 
 #if defined(WITH_STD_THREADS)
@@ -51,11 +51,10 @@ namespace coacd
                          ScoreScratch &score_scratch, HullScratch &hull, double threshold, OutputRange *output)
     {
         logger::info(" - Merge Convex Hulls");
-        size_t nConvexHulls = (size_t)cvxs.size();
+        const size_t nConvexHulls = cvxs.size();
 
         if (nConvexHulls > 1)
         {
-            int bound = ((((nConvexHulls - 1) * nConvexHulls)) >> 1);
             // The cost of a merge is measured between the merged hull and the
             // union of the two parts' original meshes, so it always states how
             // concave the resulting hull is with respect to the geometry it has
@@ -66,7 +65,10 @@ namespace coacd
             // must be applied to it as well.
             // Populate the cost matrix
             vector<double> costMatrix;
-            costMatrix.resize(bound); // only keeps the top half of the matrix
+            std::int32_t bound;
+            if (!merge_detail::packed_count(nConvexHulls, costMatrix.max_size(), bound))
+                throw std::bad_alloc{};
+            costMatrix.resize(bound);
 
             struct PairGeometry
             {
@@ -80,15 +82,12 @@ namespace coacd
                 return ComputeHCost(pair.mesh, pair.hull, scratch, params.rv_k, params.resolution);
             };
 
-            auto process_index = [&](int idx, ScoreScratch &scratch, HullScratch &hull_scratch, PairGeometry &pair) {
+            auto process_index = [&](std::int32_t idx, ScoreScratch &scratch, HullScratch &hull_scratch, PairGeometry &pair) {
                 // Sampling inside ComputeHCost draws from the thread-local
                 // engine; reseed per pair so the cost does not depend on what
                 // this worker thread happened to process before.
                 random_engine.seed(params.seed);
-                size_t local_p1 = (size_t)(sqrt(8 * idx + 1) - 1) >> 1; // compute nearest triangle number index
-                size_t sum = (local_p1 * (local_p1 + 1)) >> 1;          // compute nearest triangle number from index
-                size_t local_p2 = idx - sum;                        // modular arithmetic from triangle number
-                local_p1++;
+                const auto [local_p1, local_p2] = merge_detail::decode_pair(idx);
 
                 double dist = MeshDist(cvxs[local_p1], cvxs[local_p2]);
                 costMatrix[idx] = dist < threshold ? score_pair(local_p1, local_p2, scratch, hull_scratch, pair) : INF;
@@ -113,20 +112,21 @@ namespace coacd
             std::vector<std::thread> threads;
             threads.reserve(num_threads);
             std::vector<std::exception_ptr> exceptions(num_threads);
-            int chunk_size = (bound + num_threads - 1) / num_threads;
+            const auto count = static_cast<std::uint64_t>(bound);
+            const auto chunk_size = (count + num_threads - 1) / num_threads;
 
             for (unsigned int t = 0; t < num_threads; ++t)
             {
-                threads.emplace_back([t, chunk_size, bound, &process_index, &exceptions]() {
+                threads.emplace_back([t, chunk_size, count, &process_index, &exceptions]() {
                     try {
                         ScoreScratch scratch{};
                         HullScratch hull_scratch;
                         PairGeometry pair;
-                        int start_idx = t * chunk_size;
-                        int end_idx = std::min(start_idx + chunk_size, bound);
-                        for (int idx = start_idx; idx < end_idx; ++idx)
+                        const auto start_idx = t * chunk_size;
+                        const auto end_idx = std::min(start_idx + chunk_size, count);
+                        for (auto idx = start_idx; idx < end_idx; ++idx)
                         {
-                            process_index(idx, scratch, hull_scratch, pair);
+                            process_index(static_cast<std::int32_t>(idx), scratch, hull_scratch, pair);
                         }
                     } catch (...) {
                         exceptions[t] = std::current_exception();
@@ -201,14 +201,8 @@ namespace coacd
                     }
                 }
 
-                const size_t addrI = (static_cast<int32_t>(sqrt(1 + (8 * addr))) - 1) >> 1;
-                const size_t p1 = addrI + 1;
-                const size_t p2 = addr - ((addrI * (addrI + 1)) >> 1);
-                // printf("addr %ld, addrI %ld, p1 %ld, p2 %ld\n", addr, addrI, p1, p2);
-                assert(p1 >= 0);
-                assert(p2 >= 0);
-                assert(p1 < costSize);
-                assert(p2 < costSize);
+                const auto [p1, p2] = merge_detail::decode_pair(addr);
+                assert(p2 < p1 && p1 < costSize);
 
                 // Make the lowest cost row and column into a new hull
                 Model cch, cmesh;

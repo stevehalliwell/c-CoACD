@@ -26,7 +26,6 @@ namespace coacd
                                    std::span<const vec3d> second_points,
                                    ExtrudePlane &plane)
     {
-        bool flag;
         for (int i = 0; i < (int)first_faces.size(); i++)
         {
             ExtrudePlane p;
@@ -49,21 +48,22 @@ namespace coacd
                 if (s != 0)
                 {
                     side1 = s;
-                    flag = 1;
                     break;
                 }
             }
+            if (side1 == 0) continue;
 
+            bool separates = true;
             for (int j = 0; j < (int)second_points.size(); j++)
             {
                 short s = ClassifyPoint(p, second_points[j], 1e-8);
-                if (!flag || s == side1)
+                if (s == side1)
                 {
-                    flag = 0;
+                    separates = false;
                     break;
                 }
             }
-            if (flag)
+            if (separates)
             {
                 plane = p;
                 return true;

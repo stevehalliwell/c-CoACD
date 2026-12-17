@@ -99,7 +99,8 @@ typedef struct coacd_c_run_params {
     double threshold;       /* (0, 1] normalized; positive in meters with REAL_METRIC. */
     double extrude_margin;  /* Finite, nonnegative, in normalized units. */
     int32_t max_hulls;      /* Merge target; -1 or 0 means no cap. */
-    int32_t max_vertices;   /* Decimation target, at least 4 when enabled. */
+    int32_t max_vertices;   /* Decimation target, at least 4 when enabled.
+                               BOX emits 8 vertices per nonempty box, even at a lower target. */
     uint32_t flags;         /* COACD_C_RUN_* bitmask. */
 } coacd_c_run_params;
 

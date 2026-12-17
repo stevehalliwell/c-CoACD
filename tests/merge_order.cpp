@@ -33,6 +33,35 @@ void record(Words &words, const std::vector<Model> &meshes)
     }
 }
 
+bool check_packed_indexing()
+{
+    using merge_detail::decode_pair;
+    using merge_detail::packed_count;
+    constexpr std::int32_t max_entries = 2147450880; // 65,536 hulls.
+    constexpr std::size_t unlimited = (std::numeric_limits<std::size_t>::max)();
+    std::int32_t count = -1;
+    if (!packed_count(0, 0, count) || count != 0 || !packed_count(1, 0, count) || count != 0 ||
+        !packed_count(2, 1, count) || count != 1 || packed_count(2, 0, count) || count != 1 ||
+        !packed_count(65536, max_entries, count) || count != max_entries ||
+        packed_count(65536, max_entries - 1, count) || packed_count(65537, unlimited, count) ||
+        packed_count(unlimited, unlimited, count) || count != max_entries) return false;
+
+    // Visit both ends of every supported row without allocating any matrix.
+    std::int32_t start = 0;
+    for (std::int32_t row = 1; row < 65536; ++row)
+    {
+        const auto first = decode_pair(start);
+        const auto last = decode_pair(start + row - 1);
+        if (first.row != std::size_t(row) || first.column != 0 ||
+            last.row != std::size_t(row) || last.column != std::size_t(row - 1)) return false;
+        start += row;
+    }
+    const auto before_overflow = decode_pair(268435455);
+    const auto after_overflow = decode_pair(268435456);
+    return start == max_entries && before_overflow.row == 23170 && before_overflow.column == 22590 &&
+           after_overflow.row == 23170 && after_overflow.column == 22591;
+}
+
 bool check_cost_rows()
 {
     const std::array unavailable{INF, std::numeric_limits<double>::quiet_NaN()};
@@ -121,8 +150,8 @@ int main(int argc, char **argv)
 {
     using namespace coacd;
     set_log_level("off");
-    if (!check_cost_rows()) {
-        std::fprintf(stderr, "Packed merge costs failed\n");
+    if (!check_packed_indexing() || !check_cost_rows()) {
+        std::fprintf(stderr, "Packed merge indexing or costs failed\n");
         return 1;
     }
     ScoreScratch scores;

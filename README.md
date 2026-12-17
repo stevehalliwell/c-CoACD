@@ -68,7 +68,7 @@ coacd_c_context_destroy(context);
 
 Use `coacd_c_context_clone` to copy prepared geometry instead of loading and qualifying it again. Pass a different search profile, or `NULL` to keep the same profile. Each clone starts with empty scored cuts and can outlive its source. Run repeated thresholds in the same context to reuse its cuts.
 
-Serialize calls. Destroy handles with the library that created them. Input arrays can be released after setup. Output buffers stay caller-owned; no final hulls are cached. Solver targets are not output capacities: disabling merge or decimation, or enabling extrusion, can leave more hulls or vertices. `zig build test --release=fast` checks cold, warm, and cloned calls through static and shared C libraries. The `bench` step still times C++ only.
+Serialize calls. Destroy handles with the library that created them. Input arrays can be released after setup. Output buffers stay caller-owned; no final hulls are cached. Solver targets are not output capacities: disabling merge or decimation, or enabling extrusion, can leave more hulls or vertices. With `COACD_C_APPROX_BOX`, allow eight vertices per box even if `run.max_vertices` is lower. A lower target can change the box bounds, not the number of vertices emitted. `zig build test --release=fast` checks cold, warm, and cloned calls through static and shared C libraries. The `bench` step still times C++ only.
 
 ## Native CLI
 
@@ -93,8 +93,8 @@ The CLI writes both `output.obj` and `output.wrl`. Run `bash run_example.sh` to 
 - `-r` / `--resolution`: Hausdorff sampling resolution, default `2000`.
 - `--pca`: enable PCA preprocessing.
 - `-k`: weight for the volume component of the concavity measure, default `0.3`.
-- `-d` / `--decimate`: use a vertex cap per hull.
-- `-dt` / `--max-ch-vertex`: vertex cap with decimation enabled, default `256`.
+- `-d` / `--decimate`: enable vertex decimation.
+- `-dt` / `--max-ch-vertex`: per-hull decimation target, default `256`. In `box` mode, a target below eight can change the box bounds, but each nonempty box still has eight vertex rows.
 - `-ex` / `--extrude`: extrude adjacent hulls along overlapping faces.
 - `-em` / `--extrude-margin`: normalized extrusion margin, default `0.01`.
 - `-am` / `--approximate-mode`: `ch` (convex hulls, default) or `box`.

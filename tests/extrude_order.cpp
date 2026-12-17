@@ -68,6 +68,32 @@ void dump(std::string_view name, std::span<const Model> meshes, bool enabled)
     }
 }
 
+bool check_indecisive_faces()
+{
+    Params params;
+    params.apx_mode = "box";
+    HullScratch scratch;
+    Model flat;
+    flat.points = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
+    flat.triangles = {{0, 1, 2}};
+    vector<Model> all_indecisive{flat};
+    ExtrudeConvexHulls(all_indecisive, params, scratch);
+    if (!same(all_indecisive[0], flat)) return false;
+
+    vector<Model> thin{box(0, 8, scratch), box(1, 8, scratch)};
+    for (auto &mesh : thin)
+        for (auto &point : mesh.points) point[2] *= 1e-9;
+    auto later_face = thin;
+    auto decisive_first = thin;
+    // The first two faces are on top. No point is more than 1e-8 from them.
+    for (auto &mesh : decisive_first)
+        mesh.triangles.erase(mesh.triangles.begin(), mesh.triangles.begin() + 2);
+    ExtrudeConvexHulls(decisive_first, params, scratch);
+    ExtrudeConvexHulls(later_face, params, scratch);
+    return later_face[0].points != thin[0].points && later_face[1].points != thin[1].points &&
+           same(later_face[0], decisive_first[0]) && same(later_face[1], decisive_first[1]);
+}
+
 bool check_mode(const char *mode, bool ordered)
 {
     Params params;
@@ -115,6 +141,11 @@ int main(int argc, char **argv)
     {
         if (check_mode(mode, ordered)) continue;
         std::fprintf(stderr, "Extrusion check failed: %s\n", mode);
+        return 1;
+    }
+    if (!check_indecisive_faces())
+    {
+        std::fprintf(stderr, "Extrusion indecisive face check failed\n");
         return 1;
     }
     return 0;

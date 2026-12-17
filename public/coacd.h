@@ -46,6 +46,8 @@ struct CutCache {
 // Workbench cut-plane normal mask. Auto preserves the upstream search order.
 enum CutAxis : unsigned { CutX = 1, CutY = 2, CutZ = 4, CutAuto = CutX | CutY | CutZ };
 
+// max_ch_vertex is a decimation target. Box mode emits eight vertices per
+// nonempty box even at a lower target, which can change the box bounds.
 COACD_API std::vector<Mesh> CoACD(Mesh const &input, double threshold = 0.05,
                         int max_convex_hull = -1, std::string preprocess = "auto",
                         int prep_resolution = 50, int sample_resolution = 2000,
@@ -81,7 +83,7 @@ constexpr int preprocess_on = 1;
 constexpr int preprocess_off = 2;
 
 constexpr int apx_ch = 0;
-constexpr int apx_box = 1;
+constexpr int apx_box = 1; // Emits eight vertices per nonempty box.
 
 CoACD_MeshArray COACD_API CoACD_run(CoACD_Mesh const &input, double threshold,
                                     int max_convex_hull, int preprocess_mode,

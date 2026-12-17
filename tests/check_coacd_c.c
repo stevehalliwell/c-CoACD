@@ -159,6 +159,12 @@ static int check_packed_hulls(void) {
         corners |= 1u << ((p[0] > 1.5f) + 2 * (p[1] > 1.5f) + 4 * (p[2] > 0.5f));
     }
     CHECK(corners == 255);
+    run.flags |= COACD_C_RUN_DECIMATE;
+    for (int target = 4; target <= 8; target += 4) {
+        run.max_vertices = target;
+        CHECK(coacd_c_context_run(new_profile, &run, &cached, NULL) == NULL);
+        CHECK(cached.hull_count == 1 && cached.hulls[0].point_count == 8 && cached.point_count == 8);
+    }
     coacd_c_context_destroy(new_profile);
     coacd_c_context_destroy(context);
     coacd_c_context_destroy(NULL);
