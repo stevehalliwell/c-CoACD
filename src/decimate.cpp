@@ -1,7 +1,12 @@
 #include "process.h"
+#include "decimate_scratch.h"
+#include "hull_workspace.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
+#include <limits>
+#include <memory>
 #include <vector>
 
 namespace coacd
@@ -11,83 +16,114 @@ namespace coacd
         return sqrt(pow(a[0] - b[0], 2) + pow(a[1] - b[1], 2) + pow(a[2] - b[2], 2));
     }
 
-    void DecimateCH(Model &ch, int tgt_pts, const std::string &apx_mode, HullScratch &hull)
+    struct DecimateSlab
     {
-        if (tgt_pts >= (int)ch.points.size())
-            return;
+        std::unique_ptr<unsigned char[]> storage;
+        size_t capacity = 0;
 
-        vector<int> rm_pt_idxs;
-        int n_pts = (int)ch.points.size();
-        int tgt_n = min(tgt_pts, (int)ch.points.size());
-
-        // compute edges
-        vector<pair<double, pair<int, int>>> edge_costs;
-        for (int i = 0; i < (int)ch.triangles.size(); i++)
+        scratch_arena borrow(size_t bytes)
         {
-            for (int j = 0; j < 3; j++)
-                if (ch.triangles[i][j] > ch.triangles[i][(j + 1) % 3])
-                {
-                    double cost = EdgeLength(ch.points[ch.triangles[i][j]], ch.points[ch.triangles[i][(j + 1) % 3]]);
-
-                    edge_costs.push_back({cost, {ch.triangles[i][j], ch.triangles[i][(j + 1) % 3]}});
-                }
-        }
-
-        while (n_pts > tgt_n)
-        {
-            // sort the points by the cost
-            sort(edge_costs.begin(), edge_costs.end());
-
-            // remove the edge with the smallest cost
-            pair<int, int> edge = edge_costs[0].second;
-            vec3d new_pt = {0.5 * (ch.points[edge.first][0] + ch.points[edge.second][0]),
-                            0.5 * (ch.points[edge.first][1] + ch.points[edge.second][1]),
-                            0.5 * (ch.points[edge.first][2] + ch.points[edge.second][2])};
-
-            rm_pt_idxs.push_back(edge.first);
-            rm_pt_idxs.push_back(edge.second);
-
-            ch.points.push_back(new_pt);
-            n_pts -= 1;
-            edge_costs[0].first = INF;
-
-            // update the neighboring edge costs
-            int new_pt_idx = ch.points.size() - 1;
-            for (int i = 0; i < (int)edge_costs.size(); i++)
+            if (capacity < bytes)
             {
-                if (edge_costs[i].second.first == edge.first && edge_costs[i].second.second == edge.second)
-                    edge_costs[i].first = INF;
-                else if (edge_costs[i].second.first == edge.first || edge_costs[i].second.first == edge.second)
+                storage.reset(new unsigned char[bytes]);
+                capacity = bytes;
+            }
+            return {storage.get(), capacity, 0, 0};
+        }
+    };
+
+    static void DecimateWithScratch(Model &ch, int tgt_pts, const std::string &apx_mode, HullScratch &hull,
+                                    DecimateSlab &reusable)
+    {
+        using namespace decimate_detail;
+        constexpr int index_limit = std::numeric_limits<int>::max();
+        const size_t point_count = ch.points.size();
+        if (point_count > index_limit) throw std::bad_alloc{};
+        if (tgt_pts >= static_cast<int>(point_count)) return;
+        const int64_t collapses = static_cast<int64_t>(point_count) - tgt_pts;
+        if (collapses > index_limit - static_cast<int64_t>(point_count)) throw std::bad_alloc{};
+        const size_t point_ids = point_count + static_cast<size_t>(collapses);
+
+        size_t edge_count = 0;
+        for (const auto &face : ch.triangles)
+            edge_count += (face[0] > face[1]) + (face[1] > face[2]) + (face[2] > face[0]);
+        assert(edge_count > 0);
+
+        constexpr size_t retained_limit = 64 * 1024;
+        const size_t bytes = scratch_bytes(point_ids, edge_count);
+        DecimateSlab spill;
+        auto arena = (bytes <= retained_limit ? reusable : spill).borrow(bytes);
+        auto *removed = take<unsigned char>(arena, point_ids);
+        std::fill_n(removed, point_ids, 0);
+        const size_t after_flags = arena.used;
+        {
+            auto *edges = take<EdgeCost>(arena, edge_count);
+            auto *next = edges;
+            for (const auto &face : ch.triangles)
+            {
+                for (size_t j = 0; j < 3; ++j)
                 {
-                    edge_costs[i].first = EdgeLength(ch.points[new_pt_idx], ch.points[edge_costs[i].second.second]);
-                    edge_costs[i].second.first = new_pt_idx;
+                    const int first = face[j], second = face[(j + 1) % 3];
+                    if (first > second)
+                        *next++ = {EdgeLength(ch.points[first], ch.points[second]), first, second};
                 }
-                else if (edge_costs[i].second.second == edge.first || edge_costs[i].second.second == edge.second)
+            }
+            assert(next == edges + edge_count);
+
+            for (int64_t step = 0; step < collapses; ++step)
+            {
+                std::sort(edges, edges + edge_count);
+                const int first = edges[0].first, second = edges[0].second;
+                const vec3d new_pt = {0.5 * (ch.points[first][0] + ch.points[second][0]),
+                                      0.5 * (ch.points[first][1] + ch.points[second][1]),
+                                      0.5 * (ch.points[first][2] + ch.points[second][2])};
+
+                removed[first] = removed[second] = 1;
+                ch.points.push_back(new_pt);
+                edges[0].cost = INF;
+
+                const int new_pt_idx = static_cast<int>(ch.points.size() - 1);
+                for (size_t i = 0; i < edge_count; ++i)
                 {
-                    edge_costs[i].first = EdgeLength(ch.points[edge_costs[i].second.first], ch.points[new_pt_idx]);
-                    edge_costs[i].second.second = edge_costs[i].second.first;
-                    edge_costs[i].second.first = new_pt_idx; // larger idx should be the first!
+                    auto &edge = edges[i];
+                    if (edge.first == first && edge.second == second)
+                        edge.cost = INF;
+                    else if (edge.first == first || edge.first == second)
+                    {
+                        edge.cost = EdgeLength(ch.points[new_pt_idx], ch.points[edge.second]);
+                        edge.first = new_pt_idx;
+                    }
+                    else if (edge.second == first || edge.second == second)
+                    {
+                        edge.cost = EdgeLength(ch.points[edge.first], ch.points[new_pt_idx]);
+                        edge.second = edge.first;
+                        edge.first = new_pt_idx; // Larger endpoint first.
+                    }
                 }
             }
         }
+        scratch_rewind(&arena, after_flags);
 
-        // remove the points and add new points
-        Model new_ch;
-        for (int i = 0; i < (int)ch.points.size(); i++)
+        auto *points = take<vec3d>(arena, point_ids);
+        size_t count = 0;
+        for (size_t i = 0; i < ch.points.size(); ++i)
         {
-            if (find(rm_pt_idxs.begin(), rm_pt_idxs.end(), i) == rm_pt_idxs.end())
-                new_ch.points.push_back(ch.points[i]);
+            if (!removed[i]) points[count++] = ch.points[i];
         }
+        ComputeApxPoints({points, count}, ch, apx_mode, hull);
+    }
 
-        new_ch.ComputeAPX(ch, apx_mode, hull);
+    void DecimateCH(Model &ch, int tgt_pts, const std::string &apx_mode, HullScratch &hull)
+    {
+        DecimateSlab scratch;
+        DecimateWithScratch(ch, tgt_pts, apx_mode, hull, scratch);
     }
 
     void DecimateConvexHulls(vector<Model> &cvxs, Params &params, HullScratch &hull)
     {
         logger::info(" - Simplify Convex Hulls");
-        for (int i = 0; i < (int)cvxs.size(); i++)
-        {
-            DecimateCH(cvxs[i], params.max_ch_vertex, params.apx_mode, hull);
-        }
+        DecimateSlab scratch;
+        for (auto &cvx : cvxs)
+            DecimateWithScratch(cvx, params.max_ch_vertex, params.apx_mode, hull, scratch);
     }
 }
