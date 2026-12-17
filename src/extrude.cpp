@@ -8,16 +8,32 @@
 
 namespace coacd
 {
-    static bool ComputeOverlapFace(const Model &convex1, const Model &convex2, Plane &plane)
+    struct ExtrudePlane
+    {
+        double a, b, c, d;
+    };
+
+    static short ClassifyPoint(const ExtrudePlane &plane, vec3d point, double eps)
+    {
+        double value = point[0] * plane.a + point[1] * plane.b + point[2] * plane.c + plane.d;
+        if (value > eps) return 1;
+        if (value < -1 * eps) return -1;
+        return 0;
+    }
+
+    static bool ComputeOverlapFace(std::span<const vec3d> first_points,
+                                   std::span<const vec3i> first_faces,
+                                   std::span<const vec3d> second_points,
+                                   ExtrudePlane &plane)
     {
         bool flag;
-        for (int i = 0; i < (int)convex1.triangles.size(); i++)
+        for (int i = 0; i < (int)first_faces.size(); i++)
         {
-            Plane p;
-            vec3d p1, p2, p3;
-            p1 = convex1.points[convex1.triangles[i][0]];
-            p2 = convex1.points[convex1.triangles[i][1]];
-            p3 = convex1.points[convex1.triangles[i][2]];
+            ExtrudePlane p;
+            const vec3i &face = first_faces[i];
+            const vec3d p1 = first_points[face[0]];
+            const vec3d p2 = first_points[face[1]];
+            const vec3d p3 = first_points[face[2]];
             double a = (p2[1] - p1[1]) * (p3[2] - p1[2]) - (p2[2] - p1[2]) * (p3[1] - p1[1]);
             double b = (p2[2] - p1[2]) * (p3[0] - p1[0]) - (p2[0] - p1[0]) * (p3[2] - p1[2]);
             double c = (p2[0] - p1[0]) * (p3[1] - p1[1]) - (p2[1] - p1[1]) * (p3[0] - p1[0]);
@@ -27,9 +43,9 @@ namespace coacd
             p.d = 0 - (p.a * p1[0] + p.b * p1[1] + p.c * p1[2]);
 
             short side1 = 0;
-            for (int j = 0; j < (int)convex1.points.size(); j++)
+            for (int j = 0; j < (int)first_points.size(); j++)
             {
-                short s = p.Side(convex1.points[j], 1e-8);
+                short s = ClassifyPoint(p, first_points[j], 1e-8);
                 if (s != 0)
                 {
                     side1 = s;
@@ -38,9 +54,9 @@ namespace coacd
                 }
             }
 
-            for (int j = 0; j < (int)convex2.points.size(); j++)
+            for (int j = 0; j < (int)second_points.size(); j++)
             {
-                short s = p.Side(convex2.points[j], 1e-8);
+                short s = ClassifyPoint(p, second_points[j], 1e-8);
                 if (!flag || s == side1)
                 {
                     flag = 0;
@@ -56,7 +72,7 @@ namespace coacd
         return false;
     }
 
-    static void OffsetPoints(std::span<vec3d> points, Plane overlap_plane, double margin)
+    static void OffsetPoints(std::span<vec3d> points, const ExtrudePlane &overlap_plane, double margin)
     {
         vec3d normal = {overlap_plane.a, overlap_plane.b, overlap_plane.c};
 
@@ -65,13 +81,13 @@ namespace coacd
         for (int i = 0; i < (int)points.size(); i++)
         {
             vec3d p = points[i];
-            side += overlap_plane.Side(p, 1e-4);
+            side += ClassifyPoint(overlap_plane, p, 1e-4);
         }
         side = side > 0 ? 1 : -1;
 
         for (int i = 0; i < (int)points.size(); i++)
         {
-            if (overlap_plane.Side(points[i], 1e-4) == 0)
+            if (ClassifyPoint(overlap_plane, points[i], 1e-4) == 0)
                 points[i] = {points[i][0] - side * margin * normal[0],
                              points[i][1] - side * margin * normal[1],
                              points[i][2] - side * margin * normal[2]};
@@ -80,7 +96,7 @@ namespace coacd
 
     void ExtrudeCH(Model &ch, Plane overlap_plane, Params &params, HullScratch &hull, double margin)
     {
-        OffsetPoints(ch.points, overlap_plane, margin);
+        OffsetPoints(ch.points, {overlap_plane.a, overlap_plane.b, overlap_plane.c, overlap_plane.d}, margin);
         Model tmp;
         ch.ComputeAPX(tmp, params.apx_mode, hull);
         ch = tmp;
@@ -95,9 +111,9 @@ namespace coacd
         {
             for (int j = 0; j < (int)cvxs.size(); j++)
             {
-                Plane overlap_plane;
+                ExtrudePlane overlap_plane;
                 double dist = MeshDist(cvxs[i], cvxs[j]);
-                bool flag = ComputeOverlapFace(cvxs[i], cvxs[j], overlap_plane);
+                bool flag = ComputeOverlapFace(cvxs[i].points, cvxs[i].triangles, cvxs[j].points, overlap_plane);
                 if (!(dist < eps && flag)) continue;
 
                 const size_t first_count = cvxs[i].points.size();
