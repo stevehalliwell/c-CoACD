@@ -48,7 +48,7 @@ namespace coacd
     }
 
     void MergeConvexHulls(vector<Model> &partMeshs, vector<Model> &cvxs, Params &params,
-                         ScoreScratch &score_scratch, HullScratch &hull, double threshold, OutputRange *output)
+                         MergeScoreScratch &score_scratch, HullScratch &hull, double threshold, OutputRange *output)
     {
         logger::info(" - Merge Convex Hulls");
         const size_t nConvexHulls = cvxs.size();
@@ -76,14 +76,14 @@ namespace coacd
                 vector<vec3d> hull_points;
             };
             PairGeometry serial_pair;
-            auto score_pair = [&](size_t a, size_t b, ScoreScratch &scratch, HullScratch &hull_scratch, PairGeometry &pair) {
+            auto score_pair = [&](size_t a, size_t b, MergeScoreScratch &scratch, HullScratch &hull_scratch, PairGeometry &pair) {
                 MergeHull(cvxs[a], cvxs[b], pair.hull, params, hull_scratch, pair.hull_points);
                 MergeMesh(partMeshs[a], partMeshs[b], pair.mesh);
-                return ComputeHCost(pair.mesh, pair.hull, scratch, params.rv_k, params.resolution);
+                return ComputeMergeHCost(pair.mesh, pair.hull, scratch, params.rv_k, params.resolution);
             };
 
-            auto process_index = [&](std::int32_t idx, ScoreScratch &scratch, HullScratch &hull_scratch, PairGeometry &pair) {
-                // Sampling inside ComputeHCost draws from the thread-local
+            auto process_index = [&](std::int32_t idx, MergeScoreScratch &scratch, HullScratch &hull_scratch, PairGeometry &pair) {
+                // Sampling inside ComputeMergeHCost draws from the thread-local
                 // engine; reseed per pair so the cost does not depend on what
                 // this worker thread happened to process before.
                 random_engine.seed(params.seed);
@@ -96,7 +96,7 @@ namespace coacd
 #if defined(_OPENMP)
             #pragma omp parallel default(none) shared(bound, process_index)
             {
-                ScoreScratch scratch{};
+                MergeScoreScratch scratch{};
                 HullScratch hull_scratch;
                 PairGeometry pair;
                 #pragma omp for
@@ -119,7 +119,7 @@ namespace coacd
             {
                 threads.emplace_back([t, chunk_size, count, &process_index, &exceptions]() {
                     try {
-                        ScoreScratch scratch{};
+                        MergeScoreScratch scratch{};
                         HullScratch hull_scratch;
                         PairGeometry pair;
                         const auto start_idx = t * chunk_size;

@@ -30,7 +30,7 @@ namespace coacd
   void DecimateConvexHulls(vector<Model> &cvxs, Params &params, HullScratch &hull);
   void MergeCH(Model &ch1, Model &ch2, Model &ch, Params &params, HullScratch &hull);
   struct OutputRange;
-  void MergeConvexHulls(vector<Model> &part_meshes, vector<Model> &cvxs, Params &params, ScoreScratch &scratch, HullScratch &hull, double threshold, OutputRange *output);
+  void MergeConvexHulls(vector<Model> &part_meshes, vector<Model> &cvxs, Params &params, MergeScoreScratch &scratch, HullScratch &hull, double threshold, OutputRange *output);
   void ExtrudeCH(Model &ch, Plane overlap_plane, Params &params, HullScratch &hull, double margin = 0.01);
   void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, HullScratch &hull, double eps = 1e-4);
       // Consumes mesh storage; fills parts in decomposition order.

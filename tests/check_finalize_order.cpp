@@ -46,7 +46,7 @@ int main(int argc, char **argv)
     const auto left = box(0, scratch), right = box(1, scratch);
     std::vector<Model> originals{left, right};
     auto merged = originals, trimmed = originals, extruded = originals;
-    auto scores = ScoreScratch{};
+    auto scores = MergeScoreScratch{};
     OutputRange range;
     MergeConvexHulls(originals, merged, params, scores, scratch, 0.01, &range);
     DecimateConvexHulls(trimmed, params, scratch);

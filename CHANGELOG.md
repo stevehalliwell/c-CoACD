@@ -10,7 +10,8 @@
 ### Changed
 
 - Reduced work and allocation traffic in clipping, hull search, scoring, and merge. Default build remains serial.
-- Replaced vendored nearest-neighbor code with an allocation-free linear pair gate and a scratch-backed ordered 3D KD tree for face scoring.
+- Replaced vendored nearest-neighbor code with an allocation-free linear pair gate and a scratch-backed ordered 3D KD tree for partition scoring.
+- Score merges by measuring samples against target triangles through a scratch-backed BVH. Merge costs and final hulls can differ from the previous sampled-face scorer.
 - Replace vendored Bullet with the fixed-scratch local hull port. Emit directly into final output buffers.
 - Use the fixed-arena C99 QuickHull port for trial hulls. Preserve float predicates and ordered output. Keep the vendor implementation as a test oracle only.
 - Use the local C99 cap triangulator in static and shared builds. Remove the CDT submodule and duplicate benchmark solver.

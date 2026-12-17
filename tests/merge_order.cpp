@@ -92,7 +92,7 @@ struct Case {
     Layout layout = Layout::regular;
 };
 
-bool run(const Case &c, Words &words, ScoreScratch &scores, HullScratch &hull)
+bool run(const Case &c, Words &words, MergeScoreScratch &scores, HullScratch &hull)
 {
     Params params;
     params.apx_mode = c.mode;
@@ -154,7 +154,7 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "Packed merge indexing or costs failed\n");
         return 1;
     }
-    ScoreScratch scores;
+    MergeScoreScratch scores;
     HullScratch hull;
     constexpr Case cases[] = {
         {"ch", 2, 0., 0.01, 2, Layout::tied}, // Equal scores, cap forces then stops merges.
@@ -166,7 +166,7 @@ int main(int argc, char **argv)
     };
     for (size_t i = 0; i < std::size(cases); ++i) {
         const auto &c = cases[i];
-        ScoreScratch fresh_scores;
+        MergeScoreScratch fresh_scores;
         HullScratch fresh_hull;
         Words reused, fresh;
         if (!run(c, reused, scores, hull) || !run(c, fresh, fresh_scores, fresh_hull) || reused != fresh) {

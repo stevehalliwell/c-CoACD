@@ -28,7 +28,7 @@ namespace coacd
     struct FinalizationScratch
     {
         HullScratch hull;
-        ScoreScratch scoring;
+        MergeScoreScratch scoring;
     };
 
     static FinalizationScratch Partition(Model &&mesh, Params &params, CutCache *cuts,
@@ -246,9 +246,10 @@ namespace coacd
 #ifdef COACD_PROFILE_PHASE_PAYLOAD
         allocation_probe::phase_payload("partition_exit");
 #endif
-        // The remaining partition scratch and frontier rows have no readers.
-        return {std::move(MctsOrderedHullScratch(partition_workspace.mcts)),
-                std::move(partition_workspace.scoring)};
+        // Merge reuses sample capacity, not the partition KD index.
+        FinalizationScratch scratch{std::move(MctsOrderedHullScratch(partition_workspace.mcts)), {}};
+        if (params.merge) scratch.scoring.samples = std::move(partition_workspace.scoring.samples);
+        return scratch;
     }
 
     void Compute(Model &&mesh, Params &params, CutCache *cuts, vector<Model> &parts)
