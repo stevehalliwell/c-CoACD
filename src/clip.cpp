@@ -172,10 +172,9 @@ namespace coacd
     };
     static constexpr CapEdge empty_cap_edge{-1, -1, 0, false};
 
-    static void RemoveOutlierTriangles(const ClipRows<vec3d> &border, const ClipRows<vec3d> &overlap,
-                                       const ClipRows<deps_edge> &border_edges, const ClipRows<vec3i> &border_triangles,
-                                       int oriN, ClipRows<int> &vertex_map, ClipRows<vec3d> &final_border,
-                                       ClipRows<vec3i> &final_triangles, ClipArena &arena)
+    static void SelectCapTriangles(const ClipRows<vec3d> &border, const ClipRows<vec3d> &overlap,
+                                   const ClipRows<deps_edge> &border_edges, const ClipRows<vec3i> &border_triangles,
+                                   ClipRows<vec3i> &final_triangles, ClipArena &arena)
     {
         // Lookup only. Keep the original directed face records and BFS order.
         ClipTable<CapEdge> edges;
@@ -183,8 +182,7 @@ namespace coacd
             const auto entry = clip_find(edges, ClipEdgeKey(edge.first, edge.second));
             return entry && (entry->boundary == 1 || entry->boundary == 2);
         };
-        ClipRows<char> overlap_map, add_vertex, remove_map;
-        clip_zero_rows(arena, add_vertex, border.size());
+        ClipRows<char> overlap_map, remove_map;
         clip_zero_rows(arena, remove_map, border_triangles.size());
 
         if (!overlap.empty())
@@ -205,7 +203,8 @@ namespace coacd
             v1 = border_triangles[i][1];
             v2 = border_triangles[i][2];
 
-            if (!(v0 >= 1 && v0 <= borderN && v1 >= 1 && v1 <= borderN && v2 >= 1 && v2 <= borderN)) // ignore points added by triangle
+            // Only original border IDs enter the edge table and reach emission.
+            if (!(v0 >= 1 && v0 <= borderN && v1 >= 1 && v1 <= borderN && v2 >= 1 && v2 <= borderN))
                 continue;
 
             auto record_face = [&](int from, int to) {
@@ -240,7 +239,6 @@ namespace coacd
             if (seed && FaceOverlap(overlap_map, triangle)) return;
             remove_map[face] = true;
             clip_push(arena, final_triangles, triangle);
-            for (int vertex : triangle) add_vertex[vertex - 1] = true;
 
             auto enqueue = [&](int from, int to) {
                 if (flip) std::swap(from, to);
@@ -268,18 +266,6 @@ namespace coacd
             if (!entry) continue;
             emit_face(entry->first_face, next, false, false);
             emit_face(entry->second_face, next, false, false);
-        }
-
-        // Border indices are dense and one-based; keep zero for removed points.
-        clip_zero_rows(arena, vertex_map, border.size() + 1);
-        int index = 0;
-        for (int i = 0; i < (int)border.size(); i++)
-        {
-            if (i < oriN || add_vertex[i] == true)
-            {
-                clip_push(arena, final_border, border[i]);
-                vertex_map[i + 1] = ++index;
-            }
         }
     }
 
@@ -326,10 +312,9 @@ namespace coacd
 
     static bool clip_mesh(const Model &mesh, Model &pos, Model &neg, Plane &plane, ClipArena &arena)
     {
-        ClipRows<vec3d> border, overlap, final_border;
+        ClipRows<vec3d> border, overlap;
         ClipRows<vec3i> border_triangles, final_triangles;
         ClipRows<deps_edge> border_edges;
-        ClipRows<int> border_map;
 
         const int N = (int)mesh.points.size();
         ClipRows<unsigned char> sides;
@@ -680,18 +665,11 @@ namespace coacd
 
         if (border.size() > 2)
         {
-            int oriN = (int)border.size();
             short flag = Triangulation(border, border_edges, border_triangles, plane, arena);
             if (flag == 0)
-                RemoveOutlierTriangles(border, overlap, border_edges, border_triangles, oriN, border_map, final_border, final_triangles, arena);
-            else if (flag == 1)
-                final_border = border; // remember to fill final_border with border!
-            else
+                SelectCapTriangles(border, overlap, border_edges, border_triangles, final_triangles, arena);
+            else if (flag != 1)
                 return false; // clip failed
-        }
-        else
-        {
-            final_border = border; // remember to fill final_border with border!
         }
 
         // original points in two parts
@@ -732,25 +710,25 @@ namespace coacd
 
         int pos_N = (int)pos.points.size(), neg_N = (int)neg.points.size();
 
-        // border points & triangles
-        for (int i = 0; i < (int)final_border.size(); i++)
+        // Keep every border point in its original order on both sides.
+        for (int i = 0; i < (int)border.size(); i++)
         {
-            pos.points.push_back(final_border[i]);
-            neg.points.push_back(final_border[i]);
+            pos.points.push_back(border[i]);
+            neg.points.push_back(border[i]);
 
-            pos_x_min = min(pos_x_min, final_border[i][0]);
-            pos_x_max = max(pos_x_max, final_border[i][0]);
-            pos_y_min = min(pos_y_min, final_border[i][1]);
-            pos_y_max = max(pos_y_max, final_border[i][1]);
-            pos_z_min = min(pos_z_min, final_border[i][2]);
-            pos_z_max = max(pos_z_max, final_border[i][2]);
+            pos_x_min = min(pos_x_min, border[i][0]);
+            pos_x_max = max(pos_x_max, border[i][0]);
+            pos_y_min = min(pos_y_min, border[i][1]);
+            pos_y_max = max(pos_y_max, border[i][1]);
+            pos_z_min = min(pos_z_min, border[i][2]);
+            pos_z_max = max(pos_z_max, border[i][2]);
 
-            neg_x_min = min(neg_x_min, final_border[i][0]);
-            neg_x_max = max(neg_x_max, final_border[i][0]);
-            neg_y_min = min(neg_y_min, final_border[i][1]);
-            neg_y_max = max(neg_y_max, final_border[i][1]);
-            neg_z_min = min(neg_z_min, final_border[i][2]);
-            neg_z_max = max(neg_z_max, final_border[i][2]);
+            neg_x_min = min(neg_x_min, border[i][0]);
+            neg_x_max = max(neg_x_max, border[i][0]);
+            neg_y_min = min(neg_y_min, border[i][1]);
+            neg_y_max = max(neg_y_max, border[i][1]);
+            neg_z_min = min(neg_z_min, border[i][2]);
+            neg_z_max = max(neg_z_max, border[i][2]);
         }
         pos.bbox[0] = pos_x_min;
         pos.bbox[1] = pos_x_max;
@@ -806,12 +784,9 @@ namespace coacd
 
         for (int i = 0; i < (int)final_triangles.size(); i++)
         {
-            pos.triangles.push_back({pos_N + border_map[final_triangles[i][0]] - 1,
-                                     pos_N + border_map[final_triangles[i][1]] - 1,
-                                     pos_N + border_map[final_triangles[i][2]] - 1});
-            neg.triangles.push_back({neg_N + border_map[final_triangles[i][2]] - 1,
-                                     neg_N + border_map[final_triangles[i][1]] - 1,
-                                     neg_N + border_map[final_triangles[i][0]] - 1});
+            const auto [a, b, c] = final_triangles[i]; // one-based border IDs
+            pos.triangles.push_back({pos_N + a - 1, pos_N + b - 1, pos_N + c - 1});
+            neg.triangles.push_back({neg_N + c - 1, neg_N + b - 1, neg_N + a - 1});
         }
 
         return true;

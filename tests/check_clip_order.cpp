@@ -91,6 +91,23 @@ static bool check_spill()
     return ok && !overflow;
 }
 
+static bool check_split_constraint(coacd::ClipScratch &scratch)
+{
+    // Direct Clip fixture: six coplanar constraints include crossing diagonals.
+    // CDT adds a point at the crossing. Clip must not emit that point or any
+    // cap face that references it, but must keep all original border points.
+    const std::vector<coacd::vec3d> border{{0, 0, 0}, {2, 0, 0}, {2, 2, 0}, {0, 2, 0}};
+    auto points = border;
+    points.push_back({1, 1, 1});
+    const std::vector<coacd::vec3i> faces{{0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}, {0, 2, 4}, {1, 3, 4}};
+    coacd::Model mesh, pos, neg;
+    mesh.Load(points, faces);
+    coacd::Plane plane(0, 0, 1, 0);
+    points.insert(points.end(), border.begin(), border.end());
+    return coacd::Clip(mesh, pos, neg, plane, scratch) && plane.pFlag &&
+           pos.points == points && pos.triangles == faces && neg.points == border && neg.triangles.empty();
+}
+
 int main(int argc, char **argv)
 {
     if (!check_spill()) {
@@ -98,6 +115,10 @@ int main(int argc, char **argv)
         return 1;
     }
     coacd::ClipScratch scratch;
+    if (!check_split_constraint(scratch)) {
+        std::fputs("Clip crossing constraint changed original border or emitted a split point/face\n", stderr);
+        return 1;
+    }
     unsigned succeeded = 0, failed = 0;
     uint64_t digest = UINT64_C(14695981039346656037);
     for (int depth = 0; depth <= 3; ++depth) {
