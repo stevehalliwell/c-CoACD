@@ -1,0 +1,23 @@
+--- a/src/merge.cpp
++++ b/src/merge.cpp
+@@ -2,2 +2,7 @@
+ #include "hull_workspace.h"
++#include "../bench/probes/merge_kd_query_capture.h"
++
++#if defined(_OPENMP) || defined(WITH_STD_THREADS)
++#error "Merge KD query capture requires the serial solver"
++#endif
+ #include "merge_cost_rows.h"
+@@ -52,2 +57,3 @@
+     {
++        kd_query_capture::MergeScope capture_scope;
+         logger::info(" - Merge Convex Hulls");
+--- a/src/deps_score.cpp
++++ b/src/deps_score.cpp
+@@ -1 +1,2 @@
++#include "../bench/probes/merge_kd_query_capture.h"
+ #include "score_kd3.h"
+@@ -66,2 +67,3 @@
+         *distance = score_face_pair(a, sa, &first, b, sb, &second, frames);
++        coacd::kd_query_capture::record(sb.points, sa.points);
+         return DEPS_OK;

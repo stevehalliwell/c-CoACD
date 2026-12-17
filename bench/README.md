@@ -100,6 +100,20 @@ python scripts/measure-score-gate-scale.py --exe zig-out/bin/score-gate-replay.e
 
 Pass one or more captures. On non-Windows, omit `.exe`. `--baseline-exe` optionally compares a saved replay executable. `summary.json` records per-mesh percentiles, larger-side counts, and timing for deterministic real and synthetic pairs. Zero-distance calls are separate because linear scan exits early. Replay validates exact scores outside timing; a two-way run alternates backend order. Gate timings alone do not measure cold solver latency.
 
+### Merge top-ten query replay
+
+Apply `bench/probes/merge_kd_query_capture.patch` in a disposable source copy. Run one serial cold mesh per new absolute `COACD_MERGE_KD_QUERY_CAPTURE` path. Capture records hull sample XYZ and a rotating 1-in-31 sample of source mesh queries. Keep captures under ignored `build/`. Require the cold ordered hash, fit and probes to match. Do not time capture builds.
+
+Compile baseline `src/score_kd3.c` and the candidate as separate C99 objects with identical optimization and CPU flags. Export the candidate query as `kd_candidate_nearest` with the `kd_nearest` signature. Rename other candidate KD exports or keep them private to avoid duplicate symbols. Link the replay from project root:
+
+```sh
+zig c++ -std=c++20 -O3 -march=znver4 -I. bench/probes/merge_kd_query_replay.cpp \
+  build/kd-replay/baseline.o build/kd-replay/candidate.o -o build/kd-replay/merge-kd-query-replay.exe
+build/kd-replay/merge-kd-query-replay.exe build/kd-replay/capture.bin > build/kd-replay/query-times.tsv
+```
+
+Replay builds immutable baseline trees once and uses them in both variants. It checks ordered IDs and distance bits before and after six interleaved timing blocks. TSV `ns_per_query` excludes loading, tree build, and exactness checks. Multiple input files produce numbered groups of rows. Reject partial output on nonzero exit. Query results are not end-to-end solve timings.
+
 ## Fixed-scratch local hull
 
 ```bash
