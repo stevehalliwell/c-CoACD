@@ -1,6 +1,7 @@
 #include "./process.h"
 #include "mcts.h"
 #include "config.h"
+#include "solver_partition.h"
 #include "../public/coacd.h"
 
 #include <algorithm>
@@ -58,8 +59,7 @@ namespace coacd
         struct PartitionResult
         {
             Model pos, neg; // Completed parts store their hull in pos.
-            double score = 0;
-            bool done = false, searched = false, reused = false;
+            solver_partition_row row{};
         };
         vector<PartitionResult> results;
         size_t iter = 0;
@@ -80,7 +80,6 @@ namespace coacd
                 auto &slot = results[p];
                 slot.pos.Clear();
                 slot.neg.Clear();
-                slot.done = slot.searched = slot.reused = false;
                 Model &pmesh = InputParts[p];
                 Model &pCH = slot.pos;
                 auto *cut = cuts && input_ids[p] >= 0 ? &cuts->nodes[input_ids[p]] : nullptr;
@@ -99,56 +98,52 @@ namespace coacd
                     }
                 }
 
-                slot.score = h;
+                const auto action = solver_partition_select(h, params.threshold,
+                                                            cut && cut->state >= CachedCut::NoCut);
                 Plane bestplane;
                 bool split = false;
-                if (h > params.threshold)
+                if (action == SOLVER_PARTITION_REUSE)
                 {
-                    if (cut && cut->state >= CachedCut::NoCut)
+                    split = cut->state == CachedCut::Split;
+                    if (split)
                     {
-                        slot.reused = true;
-                        split = cut->state == CachedCut::Split;
-                        if (split)
+                        bestplane = Plane(cut->plane[0], cut->plane[1], cut->plane[2], cut->plane[3]);
+                        bestplane.pFlag = cut->three_points;
+                        if (bestplane.pFlag)
                         {
-                            bestplane = Plane(cut->plane[0], cut->plane[1], cut->plane[2], cut->plane[3]);
-                            bestplane.pFlag = cut->three_points;
-                            if (bestplane.pFlag)
-                            {
-                                bestplane.p0 = cut->plane_points[0];
-                                bestplane.p1 = cut->plane_points[1];
-                                bestplane.p2 = cut->plane_points[2];
-                            }
-                        }
-                    }
-                    else
-                    {
-                        slot.searched = true;
-                        if (known_score)
-                        {
-                            // An unvisited cut must begin with the same RNG state as a cold search.
-                            pmesh.ComputeAPX(pCH, params.apx_mode, ordered_hull);
-                            ComputeHCost(pmesh, pCH, workspace.scoring, params.rv_k, params.resolution);
-                            known_score = false;
-                        }
-                        split = FindMctsCut(pmesh, params, bestplane, scratch, workspace.mcts);
-                        if (cut && cut->state == CachedCut::Scored)
-                        {
-                            if (!split) cut->state = CachedCut::NoCut;
-                            else
-                            {
-                                // Side tests can use Clip's three-point representation, not only coefficients.
-                                cut->state = CachedCut::Split;
-                                cut->plane = {bestplane.a, bestplane.b, bestplane.c, bestplane.d};
-                                cut->three_points = bestplane.pFlag;
-                                if (cut->three_points) cut->plane_points = {bestplane.p0, bestplane.p1, bestplane.p2};
-                            }
+                            bestplane.p0 = cut->plane_points[0];
+                            bestplane.p1 = cut->plane_points[1];
+                            bestplane.p2 = cut->plane_points[2];
                         }
                     }
                 }
+                else if (action == SOLVER_PARTITION_SEARCH)
+                {
+                    if (known_score)
+                    {
+                        // An unvisited cut must begin with the same RNG state as a cold search.
+                        pmesh.ComputeAPX(pCH, params.apx_mode, ordered_hull);
+                        ComputeHCost(pmesh, pCH, workspace.scoring, params.rv_k, params.resolution);
+                        known_score = false;
+                    }
+                    split = FindMctsCut(pmesh, params, bestplane, scratch, workspace.mcts);
+                    if (cut && cut->state == CachedCut::Scored)
+                    {
+                        if (!split) cut->state = CachedCut::NoCut;
+                        else
+                        {
+                            // Side tests can use Clip's three-point representation, not only coefficients.
+                            cut->state = CachedCut::Split;
+                            cut->plane = {bestplane.a, bestplane.b, bestplane.c, bestplane.d};
+                            cut->three_points = bestplane.pFlag;
+                            if (cut->three_points) cut->plane_points = {bestplane.p0, bestplane.p1, bestplane.p2};
+                        }
+                    }
+                }
+                slot.row = {h, action, split};
                 if (!split)
                 {
                     if (known_score) pmesh.ComputeAPX(pCH, params.apx_mode, ordered_hull);
-                    slot.done = true;
                     return;
                 }
                 slot.pos.Clear();
@@ -224,15 +219,9 @@ namespace coacd
             {
                 auto &slot = results[p];
                 if (cuts)
-                {
-                    cuts->searched += slot.searched;
-                    cuts->reused += slot.reused;
-                    if (slot.score > params.threshold)
-                        cuts->output.threshold_end = std::min(cuts->output.threshold_end, slot.score);
-                    else if (slot.score > cuts->output.threshold_begin)
-                        cuts->output.threshold_begin = slot.score;
-                }
-                if (slot.done)
+                    solver_partition_account(slot.row, params.threshold, &cuts->searched, &cuts->reused,
+                                             &cuts->output.threshold_begin, &cuts->output.threshold_end);
+                if (!slot.row.split)
                 {
                     parts.push_back(std::move(slot.pos));
                     if (params.merge) pmeshs.push_back(std::move(InputParts[p]));
