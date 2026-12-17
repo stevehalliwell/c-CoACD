@@ -1,4 +1,5 @@
 #include "cdt/cdt_cap_arena.h"
+#include "cdt_workspace.h"
 #include "deps_buffers.h"
 
 #include <array>
@@ -6,32 +7,31 @@
 
 namespace {
 constexpr size_t retained_bytes = 256u << 10;
-struct CapSlab {
-    std::unique_ptr<unsigned char[]> bytes;
-    bool busy = false;
-};
-thread_local CapSlab slab;
-
-// A caller-provided grow callback can reenter this adapter. The nested cap
+// A grow callback can reenter with the same workspace. The nested cap
 // must not overwrite borrowed topology.
 struct Lease {
-    bool owns = !slab.busy;
-    Lease() { if (owns) slab.busy = true; }
-    ~Lease() { if (owns) slab.busy = false; }
+    deps_cdt_workspace *owner;
+    explicit Lease(deps_cdt_workspace *workspace)
+        : owner(workspace && !workspace->busy ? workspace : nullptr)
+    {
+        if (owner) owner->busy = true;
+    }
+    ~Lease() { if (owner) owner->busy = false; }
 };
 }
 
-extern "C" deps_status deps_cdt_cap(const deps_xy *xy, size_t point_count,
-                                    const deps_edge *edges, size_t edge_count, deps_output *triangles)
+extern "C" deps_status deps_cdt_cap_with_workspace(const deps_xy *xy, size_t point_count,
+                                                   const deps_edge *edges, size_t edge_count,
+                                                   deps_cdt_workspace *workspace, deps_output *triangles)
 {
     if (point_count < 3) return DEPS_NO_RESULT;
     constexpr size_t output_limit = PTRDIFF_MAX / (3 * sizeof(int));
     if (!triangles || triangles->size > triangles->capacity || triangles->capacity > output_limit ||
         (triangles->capacity && !triangles->data)) return DEPS_ERROR;
     return coacd::deps_detail::status([&] {
-        Lease lease;
+        Lease lease(workspace);
         std::unique_ptr<unsigned char[]> local;
-        auto &first = lease.owns ? slab.bytes : local;
+        auto &first = lease.owner ? lease.owner->retained : local;
         if (!first) first = std::make_unique_for_overwrite<unsigned char[]>(retained_bytes);
         std::array<unsigned, 256> initial_flips;
         cdt_cap_buffers scratch{initial_flips.data(), initial_flips.size(), first.get(), retained_bytes};
@@ -68,4 +68,10 @@ extern "C" deps_status deps_cdt_cap(const deps_xy *xy, size_t point_count,
         if (result == DEPS_OK) *triangles = out;
         return result;
     });
+}
+
+extern "C" deps_status deps_cdt_cap(const deps_xy *xy, size_t point_count,
+                                    const deps_edge *edges, size_t edge_count, deps_output *triangles)
+{
+    return deps_cdt_cap_with_workspace(xy, point_count, edges, edge_count, nullptr, triangles);
 }

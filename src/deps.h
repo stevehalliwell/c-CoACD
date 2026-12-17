@@ -66,9 +66,15 @@ deps_status deps_score_workspace_create(deps_score_workspace **out);
 void deps_score_workspace_destroy(deps_score_workspace *workspace);
 
 /* Ordered XY and one-based edges in; one-based int triples out. Triples can
-   reference vertices inserted by CDT beyond the input point count. */
+   reference vertices inserted by CDT beyond the input point count.
+   The standalone entry uses call-local scratch. The worker entry reuses
+   backing across caps; a nested call on the same workspace uses local scratch. */
+typedef struct deps_cdt_workspace deps_cdt_workspace;
 deps_status deps_cdt_cap(const deps_xy *xy, size_t point_count,
                          const deps_edge *edges, size_t edge_count, deps_output *triangles);
+deps_status deps_cdt_cap_with_workspace(const deps_xy *xy, size_t point_count,
+                                        const deps_edge *edges, size_t edge_count,
+                                        deps_cdt_workspace *workspace, deps_output *triangles);
 
 /* Hull builders append XYZ (three doubles) and triangles (three ints).
    Triangle indices are local to this hull, not offset by the output prefix. */

@@ -1,4 +1,5 @@
 #include "cdt_cap_arena.h"
+#include "cdt_workspace.h"
 
 #include <array>
 #include <cstdio>
@@ -14,10 +15,12 @@ namespace {
 using Row = std::array<int, 3>;
 constexpr Row guard{-91, -92, -93};
 constexpr deps_xy square[]{{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+constexpr deps_xy triangle[]{{0, 0}, {2, 0}, {0, 2}};
 
 struct Growth {
     std::vector<Row> rows{guard};
-    std::array<Row, 2> expected;
+    deps_cdt_workspace *workspace = nullptr;
+    Row nested_expected{};
     size_t calls = 0;
     bool allow = true;
 };
@@ -27,10 +30,12 @@ void *grow(void *context, size_t count)
     auto &state = *static_cast<Growth *>(context);
     ++state.calls;
     if (!state.allow) return nullptr;
-    // Reenter while the outer cap's topology is still borrowed.
-    std::array<Row, 2> nested;
-    deps_output out{nested.data(), 0, nested.size(), nullptr, nullptr};
-    if (deps_cdt_cap(square, std::size(square), nullptr, 0, &out) != DEPS_OK || nested != state.expected) return nullptr;
+    // A different cap must not overwrite the outer topology in the shared workspace.
+    Row nested = guard;
+    deps_output out{nested.data(), 0, 1, nullptr, nullptr};
+    if (!state.workspace->busy ||
+        deps_cdt_cap_with_workspace(triangle, std::size(triangle), nullptr, 0, state.workspace, &out) != DEPS_OK ||
+        !state.workspace->busy || out.size != 1 || nested != state.nested_expected) return nullptr;
     try {
         state.rows.resize(count);
         return state.rows.data();
@@ -72,16 +77,44 @@ int main()
     CHECK(cdt_arena_emit(&prepared, &fixed) == DEPS_ERROR);
 
     Growth state;
-    deps_output small{state.expected.data(), 0, state.expected.size(), nullptr, nullptr};
+    std::array<Row, 2> square_expected{};
+    deps_output small{square_expected.data(), 0, square_expected.size(), nullptr, nullptr};
     CHECK(deps_cdt_cap(square, std::size(square), nullptr, 0, &small) == DEPS_OK && small.size == 2);
-    deps_output out{state.rows.data(), 1, 1, &state, grow};
-    state.allow = false;
-    CHECK(deps_cdt_cap(square, std::size(square), nullptr, 0, &out) == DEPS_OUT_OF_MEMORY && state.calls == 1 &&
-          out.data == state.rows.data() && out.size == 1 && out.capacity == 1 && state.rows[0] == guard);
-    state.allow = true;
-    CHECK(deps_cdt_cap(grid.data(), grid.size(), nullptr, 0, &out) == DEPS_OK && state.calls == 2 &&
-          out.size == expected.size() && out.capacity == expected.size() && state.rows == expected);
-    CHECK(deps_cdt_cap(square, std::size(square), nullptr, 0, &out) == DEPS_OK && state.calls == 3 &&
-          state.rows[expected.size()] == state.expected[0] && state.rows[expected.size()+1] == state.expected[1]);
+    deps_output nested{state.nested_expected.data(), 0, 1, nullptr, nullptr};
+    CHECK(deps_cdt_cap(triangle, std::size(triangle), nullptr, 0, &nested) == DEPS_OK && nested.size == 1);
+    {
+        deps_cdt_workspace workspace{};
+        state.workspace = &workspace;
+        deps_output out{state.rows.data(), 1, 1, &state, grow};
+        const auto cap = [&](const deps_xy *xy, size_t count) {
+            return deps_cdt_cap_with_workspace(xy, count, nullptr, 0, &workspace, &out);
+        };
+        CHECK(cap(nullptr, 0) == DEPS_NO_RESULT && !workspace.retained && !workspace.busy);
+        state.allow = false;
+        CHECK(cap(square, std::size(square)) == DEPS_OUT_OF_MEMORY && state.calls == 1 &&
+              out.data == state.rows.data() && out.size == 1 && out.capacity == 1 && state.rows[0] == guard);
+        const auto *retained = workspace.retained.get();
+        CHECK(retained && !workspace.busy);
+        {
+            deps_cdt_workspace other{};
+            Row row = guard;
+            deps_output output{row.data(), 0, 1, nullptr, nullptr};
+            CHECK(deps_cdt_cap_with_workspace(triangle, std::size(triangle), nullptr, 0, &other, &output) == DEPS_OK &&
+                  output.size == 1 && row == state.nested_expected && other.retained && other.retained.get() != retained);
+        }
+        state.allow = true;
+        // Grow while the outer square still occupies the retained slab, not a spill.
+        CHECK(cap(square, std::size(square)) == DEPS_OK && state.calls == 2 && out.size == 3 &&
+              state.rows[0] == guard && state.rows[1] == square_expected[0] && state.rows[2] == square_expected[1] &&
+              workspace.retained.get() == retained && !workspace.busy);
+        out.size = 1;
+        CHECK(cap(grid.data(), grid.size()) == DEPS_OK && state.calls == 3 && out.size == expected.size() &&
+              out.capacity == expected.size() && state.rows == expected && workspace.retained.get() == retained && !workspace.busy);
+        out.size = 1;
+        CHECK(cap(square, std::size(square)) == DEPS_OK && state.calls == 3 && out.size == 3 &&
+              workspace.retained.get() == retained && !workspace.busy);
+    }
+    // Scratch release cannot invalidate caller output.
+    CHECK(state.rows[0] == guard && state.rows[1] == square_expected[0] && state.rows[2] == square_expected[1]);
     return 0;
 }

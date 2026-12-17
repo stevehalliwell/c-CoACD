@@ -100,7 +100,8 @@ namespace coacd
     }
 
     static short Triangulation(const ClipRows<vec3d> &border, const ClipRows<deps_edge> &border_edges,
-                               ClipRows<vec3i> &border_triangles, Plane &plane, ClipArena &arena)
+                               ClipRows<vec3i> &border_triangles, Plane &plane, ClipArena &arena,
+                               deps_cdt_workspace &cdt)
     {
         double R[3][3];
         vec3d T;
@@ -136,7 +137,8 @@ namespace coacd
 #ifdef COACD_CAPTURE_CDT_CAPS
         const size_t prefix = triangles.size;
 #endif
-        const auto result = deps_cdt_cap(points.data(), points.size(), border_edges.data(), border_edges.size(), &triangles);
+        const auto result = deps_cdt_cap_with_workspace(points.data(), points.size(), border_edges.data(),
+                                                        border_edges.size(), &cdt, &triangles);
 #ifdef COACD_CAPTURE_CDT_CAPS
         if (result == DEPS_OK || result == DEPS_NO_RESULT)
             cdt_capture::record(points.data(), points.size(), border_edges.data(), border_edges.size(),
@@ -310,7 +312,8 @@ namespace coacd
         return slot->border;
     }
 
-    static bool clip_mesh(const Model &mesh, Model &pos, Model &neg, Plane &plane, ClipArena &arena)
+    static bool clip_mesh(const Model &mesh, Model &pos, Model &neg, Plane &plane, ClipArena &arena,
+                          deps_cdt_workspace &cdt)
     {
         ClipRows<vec3d> border, overlap;
         ClipRows<vec3i> border_triangles, final_triangles;
@@ -665,7 +668,7 @@ namespace coacd
 
         if (border.size() > 2)
         {
-            short flag = Triangulation(border, border_edges, border_triangles, plane, arena);
+            short flag = Triangulation(border, border_edges, border_triangles, plane, arena, cdt);
             if (flag == 0)
                 SelectCapTriangles(border, overlap, border_edges, border_triangles, final_triangles, arena);
             else if (flag != 1)
@@ -800,7 +803,7 @@ namespace coacd
                         &overflow, allocate_clip_spill};
         try
         {
-            const bool result = clip_mesh(mesh, pos, neg, plane, arena);
+            const bool result = clip_mesh(mesh, pos, neg, plane, arena, scratch.cdt);
             release_clip_spills(overflow);
             return result;
         }
