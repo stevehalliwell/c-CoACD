@@ -261,9 +261,13 @@ static void kd_search(const KdTree *tree, KdQuery *query, double bound, KdFrame 
             const double delta = left_first ? d2 : d1;
             const double cut = delta * delta;
             const double prior = query->axis_dist[axis];
-            frames[depth++].search = (KdSearchFrame){bound + cut - prior, cut, prior,
+            // Save the far child's axis state so each pending sibling can be popped once.
+            KdSearchFrame *next = &frames[depth++].search;
+            *next = (KdSearchFrame){bound + cut - prior,
+                {query->axis_dist[0], query->axis_dist[1], query->axis_dist[2]},
                 left_first ? node->right : node->left, left_first ? node->split : first,
-                left_first ? end : node->split, axis, false};
+                left_first ? end : node->split};
+            next->axis_dist[axis] = cut;
             root = left_first ? node->left : node->right;
             if (left_first) end = node->split;
             else first = node->split;
@@ -275,18 +279,17 @@ static void kd_search(const KdTree *tree, KdQuery *query, double bound, KdFrame 
         }
         for (;;) {
             if (!depth) return;
-            KdSearchFrame *next = &frames[depth - 1].search;
-            if (next->restore) query->axis_dist[next->axis] = next->prior;
-            else if (next->bound <= query->squared[query->limit - 1]) {
-                query->axis_dist[next->axis] = next->cut;
-                next->restore = true;
+            const KdSearchFrame *next = &frames[--depth].search;
+            if (next->bound <= query->squared[query->limit - 1]) {
+                query->axis_dist[0] = next->axis_dist[0];
+                query->axis_dist[1] = next->axis_dist[1];
+                query->axis_dist[2] = next->axis_dist[2];
                 bound = next->bound;
                 root = next->root;
                 first = next->first;
                 end = next->end;
                 break;
             }
-            --depth;
         }
     }
 }

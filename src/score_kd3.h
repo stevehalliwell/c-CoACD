@@ -30,9 +30,8 @@ typedef struct KdBuildFrame {
     uint32_t first, end, split, phase;
 } KdBuildFrame;
 typedef struct KdSearchFrame {
-    double bound, cut, prior;
-    uint32_t root, first, end, axis;
-    bool restore;
+    double bound, axis_dist[3];
+    uint32_t root, first, end;
 } KdSearchFrame;
 // Builds and queries never use frames concurrently, even with two live trees.
 typedef union KdFrame { KdBuildFrame build; KdSearchFrame search; } KdFrame;
