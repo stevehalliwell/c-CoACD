@@ -1,19 +1,12 @@
 #include "bvh.h"
-#include "intersection.h"
+#include "triangle_intersection.h"
+#include <stdexcept>
 
 namespace coacd
 {
-    namespace
+    static std::array<float, 3> predicate_point(vec3d p)
     {
-        struct IntersectVector3
-        {
-            float x;
-            float y;
-            float z;
-
-            float &operator[](size_t i) noexcept { return *(&x + i); }
-            const float &operator[](size_t i) const noexcept { return *(&x + i); }
-        };
+        return {float(p[0]), float(p[1]), float(p[2])};
     }
 
     BVH::BVH(std::span<const vec3d> vertices, std::span<const vec3i> faces)
@@ -186,7 +179,6 @@ namespace coacd
         {
             for (int i = 0; i < node.numTri; i++)
             {
-                IntersectVector3 v0, v1, v2, u0, u1, u2;
                 const vec3i t0 = triangleIdx;
                 const vec3i t1 = triangles[node.firstTri + i];
                 const vec3d p0_0 = points[t0[0]];
@@ -196,12 +188,8 @@ namespace coacd
                 const vec3d p1_1 = points[t1[1]];
                 const vec3d p1_2 = points[t1[2]];
 
-                v0 = {float(p0_0[0]), float(p0_0[1]), float(p0_0[2])};
-                v1 = {float(p0_1[0]), float(p0_1[1]), float(p0_1[2])};
-                v2 = {float(p0_2[0]), float(p0_2[1]), float(p0_2[2])};
-                u0 = {float(p1_0[0]), float(p1_0[1]), float(p1_0[2])};
-                u1 = {float(p1_1[0]), float(p1_1[1]), float(p1_1[2])};
-                u2 = {float(p1_2[0]), float(p1_2[1]), float(p1_2[2])};
+                const auto v0 = predicate_point(p0_0), v1 = predicate_point(p0_1), v2 = predicate_point(p0_2);
+                const auto u0 = predicate_point(p1_0), u1 = predicate_point(p1_1), u2 = predicate_point(p1_2);
 
                 if (t0[0] != t1[0] && t0[0] != t1[1] && t0[0] != t1[2] &&
                     t0[1] != t1[0] && t0[1] != t1[1] && t0[1] != t1[2] &&
@@ -210,18 +198,13 @@ namespace coacd
                     !SamePointDetect(p0_1, p1_0) && !SamePointDetect(p0_1, p1_1) && !SamePointDetect(p0_1, p1_2) &&
                     !SamePointDetect(p0_2, p1_0) && !SamePointDetect(p0_2, p1_1) && !SamePointDetect(p0_2, p1_2))
                 {
-                    bool flag = threeyd::moeller::TriangleIntersects<IntersectVector3>::triangle(v0, v1, v2, u0, u1, u2);
-                    if (flag)
+                    switch (triangle_intersects(v0.data(), v1.data(), v2.data(), u0.data(), u1.data(), u2.data()))
                     {
-                        // std::cout << "v " << v0[0] << ' ' << v0[1] << ' ' << v0[2] << std::endl;
-                        // std::cout << "v " << v1[0] << ' ' << v1[1] << ' ' << v1[2] << std::endl;
-                        // std::cout << "v " << v2[0] << ' ' << v2[1] << ' ' << v2[2] << std::endl;
-                        // std::cout << "v " << u0[0] << ' ' << u0[1] << ' ' << u0[2] << std::endl;
-                        // std::cout << "v " << u1[0] << ' ' << u1[1] << ' ' << u1[2] << std::endl;
-                        // std::cout << "v " << u2[0] << ' ' << u2[1] << ' ' << u2[2] << std::endl;
-                        // std::cout << "f 1 2 3" << std::endl;
-                        // std::cout << "f 4 5 6" << std::endl;
-                        return true;
+                    case TRIANGLE_SEPARATE: break;
+                    case TRIANGLE_INTERSECTS: return true;
+                    case TRIANGLE_NO_NORMALS: throw std::logic_error("unexpected code path was hit");
+                    case TRIANGLE_UNRESOLVED_COPLANAR:
+                        throw std::logic_error("triangles are coplanar (!?). This is an ERROR, as this case should have been dealt with by the caller");
                     }
                 }
             }

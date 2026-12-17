@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <stdexcept>
+#include <string_view>
 
 #define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expr); return 1; } } while (0)
 
@@ -24,5 +26,17 @@ int main()
     CHECK(tree.nodesUsed > 1);
     CHECK(!tree.IntersectBVH(faces[0])); // Self/shared vertices are excluded.
     CHECK(tree.IntersectBVH({9, 10, 11}));
+
+    constexpr std::array<coacd::vec3d, 6> collinear{{
+        {0, 0, 0}, {1, 0, 0}, {2, 0, 0}, {0.25, 0, 0}, {1.5, 0, 0}, {2.5, 0, 0},
+    }};
+    constexpr std::array<coacd::vec3i, 1> first_line{{{0, 1, 2}}};
+    coacd::BVH line_tree(collinear, first_line);
+    try {
+        line_tree.IntersectBVH({3, 4, 5});
+        CHECK(false);
+    } catch (const std::logic_error &error) {
+        CHECK(std::string_view(error.what()) == "unexpected code path was hit");
+    }
     return 0;
 }

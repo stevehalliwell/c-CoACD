@@ -16,7 +16,10 @@ const core_sources: []const []const u8 = &.{
     "src/shape.cpp",
 };
 const cdt_sources: []const []const u8 = &.{ "src/cdt/cdt_cap_arena.c", "src/cdt/cdt_predicates.c" };
-const core_c_sources: []const []const u8 = cdt_sources ++ &[_][]const u8{"src/deps_quickhull_arena.c"};
+const core_c_sources: []const []const u8 = cdt_sources ++ &[_][]const u8{
+    "src/deps_quickhull_arena.c",
+    "src/triangle_intersection.c",
+};
 const public_sources: []const []const u8 = &.{ "public/coacd.cpp", "public/coacd_c.cpp" };
 const public_headers = [_][]const u8{ "coacd.h", "coacd_c.h", "coacd_export.h" };
 
@@ -130,7 +133,7 @@ pub fn build(b: *std.Build) void {
     const replay_exe = b.addExecutable(.{ .name = "score-gate-replay", .root_module = replay });
     b.step("score-gate-replay", "Build an allocation-free pair gate capture replay tool").dependOn(&b.addInstallArtifact(replay_exe, .{}).step);
 
-    for ([_][]const u8{ "check_sobol_2d", "check_quickhull_reuse", "check_score_scratch", "check_legacy_mesh_release", "check_validation_bvh" }) |name| {
+    for ([_][]const u8{ "check_sobol_2d", "check_quickhull_reuse", "check_score_scratch", "check_legacy_mesh_release", "check_validation_bvh", "check_triangle_intersection" }) |name| {
         const check = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
         check.addCMacro("COACD_STATIC", "1");
         check.addIncludePath(b.path("src"));
