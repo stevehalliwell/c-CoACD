@@ -1,3 +1,4 @@
+#include "mcts_rows.h"
 #include "mcts.h"
 #include "process.h"
 
@@ -5,8 +6,59 @@
 #include <cstdint>
 #include <cstdio>
 #include <string_view>
+#include <type_traits>
 
 namespace {
+bool check_rows()
+{
+    using namespace coacd;
+    using namespace coacd::mcts_rows;
+    static_assert(std::is_trivially_copyable_v<SearchNode> && std::is_standard_layout_v<SearchNode>);
+    static_assert(std::is_trivially_copyable_v<PartChoice> && std::is_standard_layout_v<PartChoice>);
+
+    std::array<SearchNode, 3> nodes{};
+    LinkNode(nodes, 0, NoSearchNode);
+    LinkNode(nodes, 1, 0);
+    LinkNode(nodes, 2, 0);
+    nodes[0].visits = 8;
+    nodes[1].visits = nodes[2].visits = 4;
+    nodes[1].quality = nodes[2].quality = 3;
+    if (nodes[0].child_count != 2 || nodes[0].last_child != 2 || nodes[1].next_sibling != 2 ||
+        nodes[2].parent != 0 || BestChild(nodes, 1, false, 0) != NoSearchNode ||
+        BestChild(nodes, 0, false, 1) != 1 || BestChild(nodes, 0, true, 1) != 1) return false;
+    nodes[2].visits = 1;
+    if (BestChild(nodes, 0, true, 1) != 2) return false;
+
+    const std::array<PartChoice, 4> choices{{{10, 1}, {11, 4}, {12, 8}, {13, 4}}};
+    nodes[0].state.first_choice = 1;
+    nodes[0].state.choice_count = 3;
+    nodes[0].state.worst = 1;
+    if (WorstPart({nodes, choices}, 0) != 12) return false;
+
+    const auto source = Choices(choices, nodes[0].state);
+    std::array<PartChoice, 5> path;
+    path.fill({99, -1});
+    if (SplitChoices(source, 1, {20, 9}, {21, 5}, std::span(path).first(3))) return false;
+    for (const auto row : path)
+        if (row.part != 99 || row.cost != -1) return false;
+    if (!SplitChoices(source, 1, {20, 9}, {21, 5}, path)) return false;
+    if (path[0].part != 11 || path[1].part != 13 || path[2].part != 20 || path[3].part != 21 ||
+        path[4].part != 99 || path[4].cost != -1) return false;
+
+    auto live = std::span(path).first(4);
+    if (RefinementWorst(live, 3) != 3) return false;
+    EraseChoice(live, 2);
+    if (path[0].part != 11 || path[1].part != 13 || path[2].part != 21) return false;
+    RolloutState rollout{1, 2, 7};
+    AdvanceRollout(live.first(2), rollout); // Shorter reuse sees only the first two equal scores.
+    if (rollout.worst != 0 || rollout.depth != 3 || rollout.cost != 11) return false;
+    path[0].cost = -1;
+    path[1].cost = 0;
+    rollout.worst = 1;
+    AdvanceRollout(live.first(2), rollout); // No positive score keeps the prior index.
+    return rollout.worst == 1 && rollout.depth == 4 && rollout.cost == 11;
+}
+
 coacd::Model prism()
 {
     constexpr double loop[6][2] = {{0, 0}, {3, 0}, {3, 1}, {1, 1}, {1, 3}, {0, 3}};
@@ -65,6 +117,7 @@ uint64_t run(coacd::Model &mesh, const Case &c, coacd::ClipScratch &clip, coacd:
 
 int main(int argc, char **argv)
 {
+    if (!check_rows()) return 2;
     coacd::ClipScratch scratch;
     coacd::MctsWorkspace workspace;
     auto mesh = prism();

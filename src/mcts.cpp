@@ -5,6 +5,16 @@
 
 namespace coacd
 {
+    static Plane LoadSearchPlane(const SearchPlane &row)
+    {
+        Plane plane(row.a, row.b, row.c, row.d);
+        plane.pFlag = row.pFlag;
+        plane.p0 = row.p0;
+        plane.p1 = row.p1;
+        plane.p2 = row.p2;
+        return plane;
+    }
+
     static std::size_t ReserveParts(MctsWorkspace &workspace, std::size_t count)
     {
         const std::size_t start = workspace.parts_used;
@@ -48,16 +58,16 @@ namespace coacd
                 worst = pos_score > neg_score ? 0 : 1;
             }
             else
-                parts.erase(parts.begin() + worst);
+            {
+                mcts_rows::EraseChoice(parts, worst);
+                parts.pop_back();
+            }
 
             parts.push_back({first, pos_score});
             parts.push_back({first + 1, neg_score});
             if (step != 0)
             {
-                // The last score above the prior total wins, not the maximum.
-                worst = 0;
-                for (size_t i = 1; i < parts.size(); ++i)
-                    if (parts[i].cost > total) worst = i;
+                worst = mcts_rows::RefinementWorst(parts, total);
                 total += parts[worst].cost;
             }
         } while (++step < path.size());
@@ -141,30 +151,8 @@ namespace coacd
     {
         const std::size_t i = workspace.nodes.size();
         workspace.nodes.emplace_back();
-        workspace.nodes[i].parent = parent;
-        if (parent != NoSearchNode)
-        {
-            auto &p = workspace.nodes[parent];
-            if (p.last_child == NoSearchNode)
-                p.first_child = i;
-            else
-                workspace.nodes[p.last_child].next_sibling = i;
-            p.last_child = i;
-            ++p.child_count;
-        }
+        mcts_rows::LinkNode(workspace.nodes, i, parent);
         return i;
-    }
-
-    static double WorstCost(std::span<const PartChoice> choices, std::size_t &worst)
-    {
-        double cost = 0;
-        for (std::size_t i = 0; i < choices.size(); ++i)
-            if (choices[i].cost > cost)
-            {
-                cost = choices[i].cost;
-                worst = i;
-            }
-        return cost;
     }
 
     static bool Terminal(const MctsWorkspace &workspace, int depth, std::size_t part, const Params &params)
@@ -187,7 +175,7 @@ namespace coacd
         const auto child = AddNode(workspace, parent);
         const auto &source = workspace.nodes[parent].state;
         auto &target = workspace.nodes[child].state;
-        const auto selected_part = workspace.choices[source.first_choice + source.worst].part;
+        const auto selected_part = mcts_rows::WorstPart({workspace.nodes, workspace.choices}, parent);
         // Only the worst choice advances. Successful children replace it;
         // declined children are terminal. AddNode counted this attempt.
         const auto move = workspace.nodes[parent].child_count - 1;
@@ -200,8 +188,8 @@ namespace coacd
         {
             workspace.parts_used = first;
             ReserveChoices(workspace, target, source.choice_count);
-            std::copy_n(workspace.choices.data() + source.first_choice, source.choice_count,
-                        workspace.choices.data() + target.first_choice);
+            const auto previous = mcts_rows::Choices(workspace.choices, source);
+            std::copy(previous.begin(), previous.end(), workspace.choices.data() + target.first_choice);
             target.depth = params.mcts_max_depth;
             target.cost = INF;
             return child;
@@ -212,38 +200,14 @@ namespace coacd
         InitMoves(workspace, pos, pos.mesh, params);
         InitMoves(workspace, neg, neg.mesh, params);
         ReserveChoices(workspace, target, source.choice_count + 1);
-        auto *next = workspace.choices.data() + target.first_choice;
-        std::size_t count = 0;
-        for (std::size_t i = 0; i < source.choice_count; ++i)
-            if (i != source.worst)
-                next[count++] = workspace.choices[source.first_choice + i];
-        next[count++] = {first, cost_pos};
-        next[count++] = {first + 1, cost_neg};
-        target.plane = plane;
-        target.cost = source.cost + WorstCost({next, count}, target.worst);
+        const auto next = std::span(workspace.choices).subspan(target.first_choice, target.choice_count);
+        if (!mcts_rows::SplitChoices(mcts_rows::Choices(workspace.choices, source), source.worst,
+                                     {first, cost_pos}, {first + 1, cost_neg}, next))
+            throw std::length_error("Too many MCTS choices");
+        target.plane = {plane.a, plane.b, plane.c, plane.d, plane.pFlag, plane.p0, plane.p1, plane.p2};
+        target.cost = source.cost + mcts_rows::WorstCost(next, target.worst);
         target.depth = source.depth + 1;
         return child;
-    }
-
-    static std::size_t BestChild(const MctsWorkspace &workspace, std::size_t parent, bool explore, double initial_cost)
-    {
-        const auto &node = workspace.nodes[parent];
-        std::size_t best = NoSearchNode;
-        double best_score = INF;
-        for (std::size_t i = node.first_child; i != NoSearchNode; i = workspace.nodes[i].next_sibling)
-        {
-            const auto &child = workspace.nodes[i];
-            const double C = explore ? initial_cost / sqrt(2.0) : 0.0;
-            const double left = child.quality;
-            const double right = 2.0 * log(static_cast<double>(node.visits)) / child.visits;
-            const double score = left - C * sqrt(right);
-            if (score < best_score)
-            {
-                best_score = score;
-                best = i;
-            }
-        }
-        return best;
     }
 
     static std::size_t Select(MctsWorkspace &workspace, const Model &root, const Params &params,
@@ -253,11 +217,11 @@ namespace coacd
         for (;;)
         {
             const auto &node = workspace.nodes[i];
-            const auto part = workspace.choices[node.state.first_choice + node.state.worst].part;
+            const auto part = mcts_rows::WorstPart({workspace.nodes, workspace.choices}, i);
             if (Terminal(workspace, node.state.depth, part, params)) return i;
             if (node.child_count != workspace.parts[part].move_count)
                 return Expand(workspace, root, i, params, clip);
-            i = BestChild(workspace, i, true, initial_cost);
+            i = mcts_rows::BestChild(workspace.nodes, i, true, initial_cost);
             if (i == NoSearchNode)
                 throw runtime_error("Wrong MCTS clip proposal!");
         }
@@ -301,15 +265,15 @@ namespace coacd
         const std::size_t mark = workspace.parts_used;
         const std::size_t move_mark = workspace.moves.size();
         auto &choices = workspace.path_parts;
-        const auto *begin = workspace.choices.data() + from.first_choice;
-        choices.assign(begin, begin + from.choice_count);
-        int depth = from.depth;
-        double cost = from.cost;
-        std::size_t worst = from.worst;
+        {
+            const auto source = mcts_rows::Choices(workspace.choices, from);
+            choices.assign(source.begin(), source.end());
+        }
+        mcts_rows::RolloutState state{from.worst, from.depth, from.cost};
         for (;;)
         {
-            const auto part = choices[worst].part;
-            if (Terminal(workspace, depth, part, params)) break;
+            const auto part = choices[state.worst].part;
+            if (Terminal(workspace, state.depth, part, params)) break;
             workspace.planes.clear();
             AppendAxisPlanes(SearchMesh(workspace, root, part), 1, workspace.planes, params.cut_axes);
             if (workspace.planes.empty())
@@ -322,17 +286,17 @@ namespace coacd
             if (!RolloutSplit(workspace, SearchMesh(workspace, root, part), pos, neg, params, plane, cost_pos, cost_neg, clip))
                 throw runtime_error("Wrong MCTS clip proposal!");
             workspace.path.push_back(plane);
-            choices.erase(choices.begin() + worst);
+            mcts_rows::EraseChoice(choices, state.worst);
+            choices.pop_back();
             InitMoves(workspace, pos, pos.mesh, params);
             InitMoves(workspace, neg, neg.mesh, params);
             choices.push_back({first, cost_pos});
             choices.push_back({first + 1, cost_neg});
-            cost += WorstCost(choices, worst);
-            ++depth;
+            mcts_rows::AdvanceRollout(choices, state);
         }
         workspace.parts_used = mark;
         workspace.moves.resize(move_mark);
-        return cost / params.mcts_max_depth;
+        return state.cost / params.mcts_max_depth;
     }
 
     static void Backup(MctsWorkspace &workspace, std::size_t at, double reward)
@@ -344,7 +308,7 @@ namespace coacd
             auto &node = workspace.nodes[at];
             if (node.state.depth == 0 && node.quality > reward)
                 workspace.best_path = path;
-            path.push_back(node.state.plane);
+            path.push_back(LoadSearchPlane(node.state.plane));
             ++node.visits;
             node.quality = min(node.quality, reward);
             at = node.parent;
@@ -378,10 +342,10 @@ namespace coacd
             const double reward = Rollout(workspace, mesh, workspace.nodes[node].state, params, clip);
             Backup(workspace, node, reward);
         }
-        const auto best = BestChild(workspace, root, false, 0.1);
+        const auto best = mcts_rows::BestChild(workspace.nodes, root, false, 0.1);
         if (best == NoSearchNode)
             return false;
-        cut = workspace.nodes[best].state.plane;
+        cut = LoadSearchPlane(workspace.nodes[best].state.plane);
         TernaryMCTS(mesh, params, cut, workspace.best_path, workspace.nodes[best].quality, clip, workspace);
         return true;
     }

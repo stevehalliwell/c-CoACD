@@ -2,43 +2,15 @@
 
 #include "clip.h"
 #include "hull_workspace.h"
-#include <limits>
+#include "mcts_rows.h"
 
 namespace coacd
 {
-    constexpr std::size_t NoSearchNode = std::numeric_limits<std::size_t>::max();
 
     struct SearchPart
     {
         Model mesh;
         std::size_t first_move = 0, move_count = 0;
-    };
-
-    struct PartChoice
-    {
-        std::size_t part = 0;
-        double cost = 0;
-    };
-
-    struct SearchState
-    {
-        std::size_t first_choice = 0, choice_count = 0;
-        Plane plane{};
-        std::size_t worst = 0;
-        int depth = 0;
-        double cost = 0;
-    };
-
-    struct SearchNode
-    {
-        SearchState state;
-        std::size_t parent = NoSearchNode;
-        std::size_t first_child = NoSearchNode;
-        std::size_t last_child = NoSearchNode;
-        std::size_t next_sibling = NoSearchNode;
-        std::size_t child_count = 0;
-        int visits = 0;
-        double quality = INF;
     };
 
     // One per worker. Node choice slices and child meshes use indices, not
