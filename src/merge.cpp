@@ -1,4 +1,5 @@
 #include "process.h"
+#include "hull_workspace.h"
 
 #include <algorithm>
 #include <cmath>
@@ -23,14 +24,26 @@ namespace coacd
             merge.triangles.push_back({mesh2.triangles[i][0] + N, mesh2.triangles[i][1] + N, mesh2.triangles[i][2] + N});
     }
 
+    static void MergeHull(const Model &ch1, const Model &ch2, Model &ch, const Params &params,
+                          HullScratch &hull, vector<vec3d> &scratch)
+    {
+        // Stage only the ordered point rows. No borrow survives the hull call.
+        // ponytail: keep up to 64 KiB per worker; larger joins stay pair-local.
+        constexpr size_t retained_point_limit = (64 * 1024) / sizeof(vec3d);
+        const size_t count = ch1.points.size() + ch2.points.size();
+        vector<vec3d> burst;
+        auto &points = count <= retained_point_limit ? scratch : burst;
+        points.clear();
+        points.reserve(count);
+        points.insert(points.end(), ch1.points.begin(), ch1.points.end());
+        points.insert(points.end(), ch2.points.begin(), ch2.points.end());
+        ComputeApxPoints(points, ch, params.apx_mode, hull);
+    }
+
     void MergeCH(Model &ch1, Model &ch2, Model &ch, Params &params, HullScratch &hull)
     {
-        // Both box and convex hull construction consume only the ordered points.
-        Model merge;
-        merge.points.reserve(ch1.points.size() + ch2.points.size());
-        merge.points.insert(merge.points.end(), ch1.points.begin(), ch1.points.end());
-        merge.points.insert(merge.points.end(), ch2.points.begin(), ch2.points.end());
-        merge.ComputeAPX(ch, params.apx_mode, hull);
+        vector<vec3d> points;
+        MergeHull(ch1, ch2, ch, params, hull, points);
     }
 
     void MergeConvexHulls(vector<Model> &partMeshs, vector<Model> &cvxs, Params &params,
@@ -57,10 +70,11 @@ namespace coacd
             struct PairGeometry
             {
                 Model hull, mesh;
+                vector<vec3d> hull_points;
             };
             PairGeometry serial_pair;
             auto score_pair = [&](size_t a, size_t b, ScoreScratch &scratch, HullScratch &hull_scratch, PairGeometry &pair) {
-                MergeCH(cvxs[a], cvxs[b], pair.hull, params, hull_scratch);
+                MergeHull(cvxs[a], cvxs[b], pair.hull, params, hull_scratch, pair.hull_points);
                 MergeMesh(partMeshs[a], partMeshs[b], pair.mesh);
                 return ComputeHCost(pair.mesh, pair.hull, scratch, params.rv_k, params.resolution);
             };
@@ -199,7 +213,7 @@ namespace coacd
 
                 // Make the lowest cost row and column into a new hull
                 Model cch, cmesh;
-                MergeCH(cvxs[p1], cvxs[p2], cch, params, hull);
+                MergeHull(cvxs[p1], cvxs[p2], cch, params, hull, serial_pair.hull_points);
                 MergeMesh(partMeshs[p1], partMeshs[p2], cmesh);
                 cvxs[p2] = std::move(cch);
                 partMeshs[p2] = std::move(cmesh);
