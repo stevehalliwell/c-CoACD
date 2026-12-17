@@ -7,19 +7,7 @@
 namespace coacd
 {
 
-    void Model::ComputeAPX(Model &convex, const string &apx_mode, HullScratch &scratch)
-    {
-        // clean convex points and triangles
-        convex.points.clear();
-        convex.triangles.clear();
-
-        if (apx_mode == "box")
-            ComputeBOX(convex);
-        else
-            ComputeVCH(convex, scratch);
-    }
-
-    void Model::ComputeBOX(Model &convex)
+    static void compute_box(std::span<const vec3d> points, Model &convex)
     {
         // Finalization can pass temporary hulls without current search bounds.
         if (points.empty()) return;
@@ -130,6 +118,19 @@ namespace coacd
         convex.triangles.resize(output_faces.size);
     }
 
+    void ComputeApxPoints(std::span<const vec3d> points, Model &convex, std::string_view mode, HullScratch &scratch)
+    {
+        convex.Clear();
+        if (mode == "box") compute_box(points, convex);
+        else compute_ordered_hull(deps_detail::borrow(points), convex, scratch);
+    }
+
+    void Model::ComputeAPX(Model &convex, const string &apx_mode, HullScratch &scratch)
+    {
+        if (this == &convex) convex.Clear();
+        else ComputeApxPoints(points, convex, apx_mode, scratch);
+    }
+
     void Model::ComputeVCH(Model &convex, HullScratch &scratch)
     {
         const auto xyz = deps_detail::borrow(points);
@@ -173,54 +174,6 @@ namespace coacd
         covMat[2][1] = covMat[1][2];
         array<array<double, 3>, 3> D;
         Diagonalize(covMat, m_rot, D);
-    }
-
-    bool ComputeOverlapFace(Model &convex1, Model &convex2, Plane &plane)
-    {
-        bool flag;
-        for (int i = 0; i < (int)convex1.triangles.size(); i++)
-        {
-            Plane p;
-            vec3d p1, p2, p3;
-            p1 = convex1.points[convex1.triangles[i][0]];
-            p2 = convex1.points[convex1.triangles[i][1]];
-            p3 = convex1.points[convex1.triangles[i][2]];
-            double a = (p2[1] - p1[1]) * (p3[2] - p1[2]) - (p2[2] - p1[2]) * (p3[1] - p1[1]);
-            double b = (p2[2] - p1[2]) * (p3[0] - p1[0]) - (p2[0] - p1[0]) * (p3[2] - p1[2]);
-            double c = (p2[0] - p1[0]) * (p3[1] - p1[1]) - (p2[1] - p1[1]) * (p3[0] - p1[0]);
-            p.a = a / sqrt(pow(a, 2) + pow(b, 2) + pow(c, 2));
-            p.b = b / sqrt(pow(a, 2) + pow(b, 2) + pow(c, 2));
-            p.c = c / sqrt(pow(a, 2) + pow(b, 2) + pow(c, 2));
-            p.d = 0 - (p.a * p1[0] + p.b * p1[1] + p.c * p1[2]);
-
-            short side1 = 0;
-            for (int j = 0; j < (int)convex1.points.size(); j++)
-            {
-                short s = p.Side(convex1.points[j], 1e-8);
-                if (s != 0)
-                {
-                    side1 = s;
-                    flag = 1;
-                    break;
-                }
-            }
-
-            for (int j = 0; j < (int)convex2.points.size(); j++)
-            {
-                short s = p.Side(convex2.points[j], 1e-8);
-                if (!flag || s == side1)
-                {
-                    flag = 0;
-                    break;
-                }
-            }
-            if (flag)
-            {
-                plane = p;
-                return true;
-            }
-        }
-        return false;
     }
 
     void Model::ExtractPointSet(vector<vec3d> &samples, vector<int> &sample_tri_ids, size_t resolution)
@@ -273,18 +226,6 @@ namespace coacd
                 sample_tri_ids.push_back(i);
             }
         }
-    }
-
-    void MergeMesh(const Model &mesh1, const Model &mesh2, Model &merge)
-    {
-        // Output is distinct from both inputs. Keep its capacity for the next pair.
-        merge.Clear();
-        merge.points.insert(merge.points.end(), mesh1.points.begin(), mesh1.points.end());
-        merge.points.insert(merge.points.end(), mesh2.points.begin(), mesh2.points.end());
-        merge.triangles.insert(merge.triangles.end(), mesh1.triangles.begin(), mesh1.triangles.end());
-        int N = mesh1.points.size();
-        for (int i = 0; i < (int)mesh2.triangles.size(); i++)
-            merge.triangles.push_back({mesh2.triangles[i][0] + N, mesh2.triangles[i][1] + N, mesh2.triangles[i][2] + N});
     }
 
     /////////// IO /////////////

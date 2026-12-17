@@ -821,7 +821,8 @@ namespace coacd
         if (!scratch.buffer)
             scratch.buffer = std::make_unique_for_overwrite<std::byte[]>(ClipScratch::Capacity);
         ClipSpill *overflow = nullptr;
-        ClipArena arena{scratch.buffer.get(), ClipScratch::Capacity, &overflow, allocate_clip_spill};
+        ClipArena arena{{reinterpret_cast<unsigned char *>(scratch.buffer.get()), ClipScratch::Capacity, 0, 0},
+                        &overflow, allocate_clip_spill};
         try
         {
             const bool result = clip_mesh(mesh, pos, neg, plane, arena);

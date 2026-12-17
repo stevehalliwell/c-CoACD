@@ -62,5 +62,6 @@ namespace coacd
         QuickHullWorkspace hull;
     };
 
+    inline HullScratch &MctsOrderedHullScratch(MctsWorkspace &workspace) { return workspace.hull.ordered; }
     bool FindMctsCut(const Model &mesh, const Params &params, Plane &cut, ClipScratch &clip, MctsWorkspace &workspace);
 }

@@ -3,7 +3,7 @@
 - `README.md`: public purpose, build, C99 API, and CLI. Keep work status out of it.
 - `build.zig`: Zig 0.17; native solver is C++20. Default build is serial and requires manifold input. Repair meshes before passing them to CoACD.
 - `public/coacd_c.h`: C99 configuration, mesh input, caller-owned hull output, and context lifetime. Keep that workflow usable. Exact ordered hull output is the default behavior to preserve; change signatures only when scope allows it.
-- `src/process.cpp`, `src/mcts.cpp`, `src/clip.cpp`, and `src/cost.cpp`: partition/merge, cut search, clipping, and scoring. Check callers and ownership before removing code. Default geometry kernels are local. Keep optional reference or experimental backends outside the default solver.
+- `src/process.cpp`: solver orchestration. `src/merge.cpp`, `src/decimate.cpp`, and `src/extrude.cpp`: hull finalization. `src/mesh_validation.cpp` and `src/bvh.cpp`: mesh validation. Check callers and ownership before removing code. Default geometry kernels are local. Keep optional reference or experimental backends outside the default solver.
 
 ## Build and check
 

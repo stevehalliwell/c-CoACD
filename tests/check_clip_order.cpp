@@ -62,14 +62,14 @@ static void hash_mesh(uint64_t &digest, const coacd::Model &mesh)
 static bool check_spill()
 {
     using namespace coacd;
-    alignas(std::max_align_t) std::byte backing[16];
-    ClipArena arena{backing, sizeof(backing)};
+    alignas(std::max_align_t) unsigned char backing[16];
+    ClipArena arena{{backing, sizeof(backing), 0, 0}};
     ClipRows<uint64_t> rows;
     clip_reserve(arena, rows, 2);
     clip_push(arena, rows, UINT64_C(11));
     clip_push(arena, rows, UINT64_C(22));
     const auto *original = rows.data();
-    bool ok = !arena.remaining;
+    bool ok = arena.fixed.used == arena.fixed.capacity;
     try { clip_push(arena, rows, UINT64_C(33)); ok = false; }
     catch (const std::bad_alloc &) {}
     ok &= rows.data() == original && rows.size() == 2 && rows[0] == 11 && rows[1] == 22;

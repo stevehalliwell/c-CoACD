@@ -1,11 +1,12 @@
 #pragma once
 
+#include "scratch_arena.h"
+
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <memory>
 #include <new>
 #include <type_traits>
 
@@ -36,8 +37,7 @@ namespace coacd
 
     struct ClipArena
     {
-        std::byte *next;
-        size_t remaining;
+        scratch_arena fixed;
         void *overflow = nullptr;
         void *(*grow)(void *overflow, size_t bytes, size_t alignment) = nullptr;
     };
@@ -48,13 +48,8 @@ namespace coacd
         if (count > PTRDIFF_MAX / sizeof(T)) throw std::bad_alloc{};
         if (!count) return nullptr;
         const size_t bytes = count * sizeof(T);
-        void *start = arena.next;
-        if (std::align(alignof(T), bytes, start, arena.remaining))
-        {
-            arena.next = static_cast<std::byte *>(start) + bytes;
-            arena.remaining -= bytes;
+        if (void *start = scratch_take(&arena.fixed, count, sizeof(T), alignof(T)))
             return ::new (start) T[count];
-        }
         auto *block = arena.grow ? arena.grow(arena.overflow, bytes, alignof(T)) : nullptr;
         if (!block) throw std::bad_alloc{};
         return ::new (block) T[count];
