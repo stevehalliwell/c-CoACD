@@ -53,5 +53,15 @@ KD, ordered hull, QuickHull, and CDT now use local implementations in production
 
 Keep each checkpoint reviewable. Preserve the installed C and C++ APIs, serial default, exact ordered results and RNG. Keep SI separate.
 
+## Conversion results
+
+Clip, ordered hull, KD scoring and MCTS are complete. Comparison baseline `d80640f` includes the source-vertex lookup. Installed headers and all 14 Windows exports match. Windows ReleaseFast install/bench/test 88/88 and Debug test 70/70. Linux install/bench 20/20, five frozen cold cases with eight probes exact, plus directed Clip/hull/KD/MCTS checks and UBSan on the changed code.
+
+Final conversion vs. `d80640f`: exact hulls, quality rows and probes in 12 Windows timing processes and 12 counted processes. One ABBA/BAAB block per fixture in each run. Teapot/frame/Menger median cold wall −3.2%/−2.3%/−4.7%; CPU −4.1%/−0.9%/−2.9%. Peak working set +1.4%/−0.4%/−0.7%; peak private commit −1.2%/−0.3%/−1.2%. The absolute Menger baseline shifted 22% from the prior block. Do not generalize timing or peak results. Preparation and warm kernels were not timed in this comparison.
+
+Ordinary `new` requests: 65,080→4,976 / 26,188→4,511 / 284,424→10,937. Cumulative requested payload: 237,439,784→63,302,572 / 477,374,564→198,976,468 / 2,845,719,096→606,787,280 B. These totals exclude arena suballocations and do not measure live memory.
+
+Static archive: Windows 617,798→549,968 B; Linux 590,610→529,744 B. Shared library: Windows 738,304→714,752 B; Linux 768,344→735,344 B. Evidence: `build/bench/local-cleanup/c-style/final-flat*`.
+
 ## Open questions
 - For the SI slice, define how API and CLI callers declare source units or scale. Document which parameters are physical lengths and which are dimensionless.

@@ -1,4 +1,5 @@
 #include "clip.h"
+#include "clip_storage.h"
 
 #include <bit>
 #include <cstdint>
@@ -58,8 +59,44 @@ static void hash_mesh(uint64_t &digest, const coacd::Model &mesh)
     for (double x : mesh.bbox) hash_real(digest, x);
 }
 
+static bool check_spill()
+{
+    using namespace coacd;
+    alignas(std::max_align_t) std::byte backing[16];
+    ClipArena arena{backing, sizeof(backing)};
+    ClipRows<uint64_t> rows;
+    clip_reserve(arena, rows, 2);
+    clip_push(arena, rows, UINT64_C(11));
+    clip_push(arena, rows, UINT64_C(22));
+    const auto *original = rows.data();
+    bool ok = !arena.remaining;
+    try { clip_push(arena, rows, UINT64_C(33)); ok = false; }
+    catch (const std::bad_alloc &) {}
+    ok &= rows.data() == original && rows.size() == 2 && rows[0] == 11 && rows[1] == 22;
+    ClipSpill *overflow = nullptr;
+    arena.overflow = &overflow;
+    arena.grow = allocate_clip_spill;
+    clip_push(arena, rows, UINT64_C(33));
+    ok &= overflow && rows[0] == 11 && rows[1] == 22 && rows[2] == 33;
+    ClipTable<int> table;
+    for (uint64_t i = 0; i < 70; ++i) clip_claim(arena, table, i << 32, -1) = static_cast<int>(i);
+    for (uint64_t i = 0; i < 70; ++i) {
+        const int *value = clip_find(table, i << 32);
+        ok &= value && *value == static_cast<int>(i);
+    }
+    ok &= !clip_find(table, 1);
+    try { clip_take<int>(arena, SIZE_MAX); ok = false; }
+    catch (const std::bad_alloc &) {}
+    release_clip_spills(overflow);
+    return ok && !overflow;
+}
+
 int main(int argc, char **argv)
 {
+    if (!check_spill()) {
+        std::fputs("Clip scratch or flat lookup contract failed\n", stderr);
+        return 1;
+    }
     coacd::ClipScratch scratch;
     unsigned succeeded = 0, failed = 0;
     uint64_t digest = UINT64_C(14695981039346656037);

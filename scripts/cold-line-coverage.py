@@ -19,7 +19,8 @@ def group(path):
                           (CDT.as_posix() + '/', 'CDT'), ('public/', 'Public API')]:
         if name.startswith(prefix):
             return label
-    return {'src/deps_local_hull.cpp': 'Local hull', 'src/score_kd3.h': 'KD3',
+    return {'src/deps_local_hull.c': 'Local hull', 'src/deps_local_hull.cpp': 'Local hull',
+            'src/score_kd3.c': 'KD3', 'src/score_kd3.h': 'KD3',
             'src/sobol_2d.h': 'Sobol 2D', 'src/deps_sobol.cpp': 'Sobol 2D'}.get(name, 'Solver')
 
 

@@ -35,7 +35,7 @@ namespace coacd
         std::unique_ptr<deps_score_workspace, DestroyIndex> index;
     };
 
-    double ComputeRv(Model &tmesh1, Model &tmesh2, double k);
+    double ComputeRv(const Model &tmesh1, const Model &tmesh2, double k);
     double ComputeHCost(Model &tmesh1, Model &tmesh2, ScoreScratch &scratch, double k, unsigned int resolution);
     double MeshDist(const Model &ch1, const Model &ch2);
 }

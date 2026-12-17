@@ -5,7 +5,6 @@ const core_sources: []const []const u8 = &.{
     "src/clip.cpp",
     "src/cost.cpp",
     "src/deps_cdt.cpp",
-    "src/deps_local_hull.cpp",
     "src/deps_score.cpp",
     "src/deps_quickhull.cpp",
     "src/deps_sobol.cpp",
@@ -18,6 +17,8 @@ const core_sources: []const []const u8 = &.{
 const cdt_sources: []const []const u8 = &.{ "src/cdt/cdt_cap_arena.c", "src/cdt/cdt_predicates.c" };
 const core_c_sources: []const []const u8 = cdt_sources ++ &[_][]const u8{
     "src/deps_quickhull_arena.c",
+    "src/deps_local_hull.c",
+    "src/score_kd3.c",
     "src/triangle_intersection.c",
 };
 const public_sources: []const []const u8 = &.{ "public/coacd.cpp", "public/coacd_c.cpp" };
@@ -119,6 +120,7 @@ pub fn build(b: *std.Build) void {
     neighbor_module.addIncludePath(b.path("."));
     neighbor_module.addCSourceFiles(.{ .files = &.{"tests/check_score_neighbors.c"}, .flags = &.{ "-std=c99", "-pedantic-errors", "-ffp-contract=off" } });
     neighbor_module.addCSourceFiles(.{ .files = &.{"tests/score_neighbors.cpp"}, .flags = &.{"-std=c++20"} });
+    neighbor_module.linkLibrary(static);
     const neighbor_exe = b.addExecutable(.{ .name = "check_score_neighbors", .root_module = neighbor_module });
     const neighbor_run = b.addRunArtifact(neighbor_exe);
     score_checks.dependOn(&neighbor_run.step);
@@ -138,7 +140,7 @@ pub fn build(b: *std.Build) void {
     const replay_exe = b.addExecutable(.{ .name = "score-gate-replay", .root_module = replay });
     b.step("score-gate-replay", "Build an allocation-free pair gate capture replay tool").dependOn(&b.addInstallArtifact(replay_exe, .{}).step);
 
-    for ([_][]const u8{ "check_sobol_2d", "check_quickhull_reuse", "check_score_scratch", "check_legacy_mesh_release", "check_validation_bvh", "check_triangle_intersection", "check_clip_order" }) |name| {
+    for ([_][]const u8{ "check_sobol_2d", "check_quickhull_reuse", "check_score_scratch", "check_legacy_mesh_release", "check_validation_bvh", "check_triangle_intersection", "check_clip_order", "check_mcts_order" }) |name| {
         const check = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
         check.addCMacro("COACD_STATIC", "1");
         check.addIncludePath(b.path("src"));

@@ -17,7 +17,7 @@ namespace coacd
     return index.get();
   }
 
-  double ComputeRv(Model &tmesh1, Model &tmesh2, double k)
+  double ComputeRv(const Model &tmesh1, const Model &tmesh2, double k)
   {
     double v1, v2;
     v1 = MeshVolume(tmesh1);

@@ -4,7 +4,7 @@
 "created_at": "2026-12-16T23:18:31.598Z"
 "desc": "Move Clip temporaries and lookup tables to plain state and explicit scratch. Preserve ordered cap and child output."
 "tags": []
-"status": "doing"
+"status": "done"
 "priority": 0
 "depends_on": ["tasks/simplify-mesh-validation"]
 ---
@@ -20,6 +20,10 @@ Convert `Clip` to plain state and explicit scratch in small slices, starting wit
 - From replay occupancy and verified 40-byte libc++ map nodes: lookup scratch requests 21,489→1,612 / 13→13 / 56,929→2,567, not ordinary `new` counts. Cumulative table payload 859,560→930,880 / 520→416 / 2,277,160→2,207,584 B, including all growth rows. Peak current table payload 13,960→8,192 / 40→32 / 17,760→8,192 B. Retained arena rows from prior growth put peak per-clip table payload at 16,352 / 32 / 16,352 B. These are table-only measurements, not process peaks.
 - Windows median cold wall −0.2% / +1.8% / −0.8%, CPU −1.7% / +0.4% / −1.5%. Short run; last Menger sample resumed after harness timeout. No speed or process peak-memory claim. Windows static archive 617,674→617,798 B, DLL 737,792→738,304 B. Raw samples and replay: `build/bench/local-cleanup/clip-vertex/`.
 
-## Pickup
+## Clip workspace
 
-Trace the edge-ID map next. Measure how often an entry is read, inserted, or overwritten before choosing backing. Keep explicit on-plane edge overwrites, first tolerance match, cap row order, ordered children and the updated plane. Keep exhaustion separate from geometric decline. Leave the previously slower flat cap-table variant out of this slice.
+- Replaced PMR temporaries with borrowed row descriptors and an explicit per-call arena cursor. Owner keeps the lazy 2 MiB slab and supplies a spill callback, then releases spill blocks after the call. Growth does not invalidate existing borrows before reset. Both output meshes belong to the caller. Shortage still throws; geometric decline still returns `false`.
+- Replaced the two remaining node-based lookup maps with insert-only tables. The tables never drive iteration: preserve all six on-plane edge assignments and the directed cap seed/BFS order. The CDT output callback grows arena rows and publishes the count only on success.
+- Direct 216-clip digest and ReleaseFast install/bench/test 86/86 pass. The final Windows cold block matched all 12 runs, including both clearance probes per teapot run. Median wall teapot/frame/Menger +0.7% / +0.0% / +2.4%, CPU +0.9% / −0.9% / +3.4%. One block; not a general speed claim. Linux build/install 20/20. Evidence: `build/bench/local-cleanup/c-style/clip-final*`.
+
+- Final fixed-scratch/overflow tests and directed clip replay also pass under Linux UBSan. The bundled cold comparison did not repeat the isolated Menger slowdown; see [final results](convert-dependencies-to-explicit-workspaces.md#conversion-results). No isolated performance claim.

@@ -1,4 +1,5 @@
 #include "clip.h"
+#include "clip_storage.h"
 #include "clip_vertex_table.h"
 #include "process.h"
 #include "deps_buffers.h"
@@ -6,49 +7,10 @@
 #include "bench/probes/cdt_cap_capture.h"
 #endif
 #include <cstdint>
-#include <unordered_map>
 
 namespace coacd
 {
-    namespace
-    {
-        // Each Clip owns one bump cursor. Destructors free overflow allocations;
-        // scratch allocations are reclaimed together when the cursor goes away.
-        class ClipArena final : public std::pmr::memory_resource
-        {
-        public:
-            ClipArena(std::byte *buffer, std::size_t capacity) : buffer(buffer), capacity(capacity) {}
-
-        private:
-            void *do_allocate(std::size_t bytes, std::size_t alignment) override
-            {
-                void *start = buffer + used;
-                std::size_t remaining = capacity - used;
-                const std::size_t reserved = bytes == 0 ? 1 : bytes;
-                if (std::align(alignment, reserved, start, remaining))
-                {
-                    used = capacity - remaining + reserved;
-                    return start;
-                }
-                return std::pmr::new_delete_resource()->allocate(bytes, alignment);
-            }
-
-            void do_deallocate(void *ptr, std::size_t bytes, std::size_t alignment) override
-            {
-                const auto offset = reinterpret_cast<std::uintptr_t>(ptr) - reinterpret_cast<std::uintptr_t>(buffer);
-                if (offset >= capacity)
-                    std::pmr::new_delete_resource()->deallocate(ptr, bytes, alignment);
-            }
-
-            bool do_is_equal(const std::pmr::memory_resource &other) const noexcept override { return this == &other; }
-
-            std::byte *const buffer;
-            const std::size_t capacity;
-            std::size_t used = 0;
-        };
-    }
-
-    static bool CreatePlaneRotationMatrix(const std::pmr::vector<vec3d> &border, vec3d &T, double R[3][3], Plane &plane)
+    static bool CreatePlaneRotationMatrix(const ClipRows<vec3d> &border, vec3d &T, double R[3][3], Plane &plane)
     {
         int idx0 = 0;
         int idx1;
@@ -137,8 +99,8 @@ namespace coacd
         return true;
     }
 
-    static short Triangulation(const std::pmr::vector<vec3d> &border, const std::pmr::vector<deps_edge> &border_edges,
-                               std::pmr::vector<vec3i> &border_triangles, Plane &plane, ClipArena &arena)
+    static short Triangulation(const ClipRows<vec3d> &border, const ClipRows<deps_edge> &border_edges,
+                               ClipRows<vec3i> &border_triangles, Plane &plane, ClipArena &arena)
     {
         double R[3][3];
         vec3d T;
@@ -147,7 +109,8 @@ namespace coacd
         if (!flag)
             return 1;
 
-        std::pmr::vector<deps_xy> points(&arena);
+        ClipRows<deps_xy> points;
+        clip_reserve(arena, points, border.size());
 
         for (int i = 0; i < (int)border.size(); i++)
         {
@@ -159,10 +122,17 @@ namespace coacd
             px = R[0][0] * x + R[0][1] * y + R[0][2] * z;
             py = R[1][0] * x + R[1][1] * y + R[1][2] * z;
 
-            points.push_back({px, py});
+            clip_push(arena, points, {px, py});
         }
 
-        auto triangles = deps_detail::output(border_triangles);
+        struct CapOutput { ClipArena &arena; ClipRows<vec3i> &rows; } output{arena, border_triangles};
+        deps_output triangles{border_triangles.rows, border_triangles.count, border_triangles.capacity, &output,
+            [](void *ctx, size_t count) -> void * {
+                auto &out = *static_cast<CapOutput *>(ctx);
+                try { clip_reserve(out.arena, out.rows, count); }
+                catch (const std::bad_alloc &) { return nullptr; }
+                return out.rows.rows;
+            }};
 #ifdef COACD_CAPTURE_CDT_CAPS
         const size_t prefix = triangles.size;
 #endif
@@ -174,12 +144,12 @@ namespace coacd
 #endif
         if (result == DEPS_NO_RESULT) return 2;
         deps_detail::require(result);
-        border_triangles.resize(triangles.size);
+        border_triangles.count = triangles.size;
 
         return 0;
     }
 
-    static bool FaceOverlap(const std::pmr::vector<char> &overlap_map, vec3i triangle)
+    static bool FaceOverlap(const ClipRows<char> &overlap_map, vec3i triangle)
     {
         // Callers only pass triangles validated against the one-based border indices.
         return !overlap_map.empty() && (overlap_map[triangle[0]] || overlap_map[triangle[1]] || overlap_map[triangle[2]]);
@@ -195,36 +165,37 @@ namespace coacd
 
     struct CapEdge
     {
-        int first_face = -1;
-        int second_face = -1;
-        unsigned char boundary = 0;
-        bool ascending = false;
+        int first_face;
+        int second_face;
+        unsigned char boundary;
+        bool ascending;
     };
+    static constexpr CapEdge empty_cap_edge{-1, -1, 0, false};
 
-    static void RemoveOutlierTriangles(const std::pmr::vector<vec3d> &border, const std::pmr::vector<vec3d> &overlap,
-                                       const std::pmr::vector<deps_edge> &border_edges, const std::pmr::vector<vec3i> &border_triangles,
-                                       int oriN, std::pmr::vector<int> &vertex_map, std::pmr::vector<vec3d> &final_border,
-                                       std::pmr::vector<vec3i> &final_triangles, ClipArena &arena)
+    static void RemoveOutlierTriangles(const ClipRows<vec3d> &border, const ClipRows<vec3d> &overlap,
+                                       const ClipRows<deps_edge> &border_edges, const ClipRows<vec3i> &border_triangles,
+                                       int oriN, ClipRows<int> &vertex_map, ClipRows<vec3d> &final_border,
+                                       ClipRows<vec3i> &final_triangles, ClipArena &arena)
     {
         // Lookup only. Keep the original directed face records and BFS order.
-        std::pmr::unordered_map<std::uint64_t, CapEdge> edges(&arena);
+        ClipTable<CapEdge> edges;
         auto is_frontier = [&](const deps_edge &edge) {
-            const auto entry = edges.find(ClipEdgeKey(edge.first, edge.second));
-            return entry != edges.end() && (entry->second.boundary == 1 || entry->second.boundary == 2);
+            const auto entry = clip_find(edges, ClipEdgeKey(edge.first, edge.second));
+            return entry && (entry->boundary == 1 || entry->boundary == 2);
         };
-        std::pmr::vector<char> overlap_map(&arena);
-        std::pmr::vector<char> add_vertex(border.size(), 0, &arena);
-        std::pmr::vector<char> remove_map(border_triangles.size(), 0, &arena);
+        ClipRows<char> overlap_map, add_vertex, remove_map;
+        clip_zero_rows(arena, add_vertex, border.size());
+        clip_zero_rows(arena, remove_map, border_triangles.size());
 
         if (!overlap.empty())
-            overlap_map.resize(border.size() + 1);
+            clip_zero_rows(arena, overlap_map, border.size() + 1);
         for (int i = 0; i < (int)overlap.size(); i++)
             for (int j = 0; j < (int)border.size(); j++)
                 if (SamePointDetect(overlap[i], border[j]))
                     overlap_map[j + 1] = true;
 
         for (const auto &[from, to] : border_edges)
-            edges[ClipEdgeKey(from, to)].boundary |= from < to ? 1 : from > to ? 2 : 3;
+            clip_claim(arena, edges, ClipEdgeKey(from, to), empty_cap_edge).boundary |= from < to ? 1 : from > to ? 2 : 3;
 
         int borderN = border.size();
         for (int i = 0; i < (int)border_triangles.size(); i++)
@@ -238,7 +209,7 @@ namespace coacd
                 continue;
 
             auto record_face = [&](int from, int to) {
-                auto &edge = edges[ClipEdgeKey(from, to)];
+                auto &edge = clip_claim(arena, edges, ClipEdgeKey(from, to), empty_cap_edge);
                 if (edge.boundary == 3) return;
                 const bool ascending = from < to;
                 if (edge.first_face != -1 && (from == to || edge.ascending != ascending))
@@ -257,23 +228,23 @@ namespace coacd
         }
 
         struct DirectedEdge { int from, to; };
-        std::pmr::vector<DirectedEdge> pending(&arena);
+        ClipRows<DirectedEdge> pending;
         // A face is marked before enqueue and contributes at most two edges.
         // Read seed edges in place; only generated edges need queue storage.
-        if (!border_edges.empty() && border_triangles.size() <= pending.max_size() / 2)
-            pending.reserve(2 * border_triangles.size());
+        if (!border_edges.empty() && border_triangles.size() <= size_t(PTRDIFF_MAX) / sizeof(DirectedEdge) / 2)
+            clip_reserve(arena, pending, 2 * border_triangles.size());
 
         auto emit_face = [&](int face, DirectedEdge incoming, bool seed, bool flip) {
             if (face == -1 || remove_map[face]) return;
             const auto &triangle = border_triangles[face];
             if (seed && FaceOverlap(overlap_map, triangle)) return;
             remove_map[face] = true;
-            final_triangles.push_back(triangle);
+            clip_push(arena, final_triangles, triangle);
             for (int vertex : triangle) add_vertex[vertex - 1] = true;
 
             auto enqueue = [&](int from, int to) {
                 if (flip) std::swap(from, to);
-                if (!seed || !is_frontier({from, to})) pending.push_back({from, to});
+                if (!seed || !is_frontier({from, to})) clip_push(arena, pending, {from, to});
             };
             const auto [a, b, c] = triangle;
             if (c != incoming.from && c != incoming.to) { enqueue(b, c); enqueue(c, a); }
@@ -283,7 +254,7 @@ namespace coacd
 
         for (const auto &[from, to] : border_edges)
         {
-            const auto &edge = edges.find(ClipEdgeKey(from, to))->second; // recorded above
+            const auto &edge = *clip_find(edges, ClipEdgeKey(from, to)); // recorded above
             if (edge.first_face == -1) continue;
             const bool reverse = from == to || edge.ascending != (from < to);
             const int discard = reverse ? edge.second_face : edge.first_face;
@@ -293,26 +264,26 @@ namespace coacd
         for (std::size_t head = 0; head < pending.size(); ++head)
         {
             const DirectedEdge next = pending[head];
-            const auto entry = edges.find(ClipEdgeKey(next.from, next.to));
-            if (entry == edges.end()) continue;
-            emit_face(entry->second.first_face, next, false, false);
-            emit_face(entry->second.second_face, next, false, false);
+            const auto entry = clip_find(edges, ClipEdgeKey(next.from, next.to));
+            if (!entry) continue;
+            emit_face(entry->first_face, next, false, false);
+            emit_face(entry->second_face, next, false, false);
         }
 
         // Border indices are dense and one-based; keep zero for removed points.
-        vertex_map.resize(border.size() + 1);
+        clip_zero_rows(arena, vertex_map, border.size() + 1);
         int index = 0;
         for (int i = 0; i < (int)border.size(); i++)
         {
             if (i < oriN || add_vertex[i] == true)
             {
-                final_border.push_back(border[i]);
+                clip_push(arena, final_border, border[i]);
                 vertex_map[i + 1] = ++index;
             }
         }
     }
 
-    static int InternBorderCoordinate(std::pmr::vector<vec3d> &border, const vec3d &point)
+    static int InternBorderCoordinate(ClipArena &arena, ClipRows<vec3d> &border, const vec3d &point)
     {
         for (int i = 0; i < (int)border.size(); ++i)
         {
@@ -321,58 +292,52 @@ namespace coacd
                 return i;
         }
         const int index = (int)border.size();
-        border.push_back(point);
+        clip_push(arena, border, point);
         return index;
     }
 
-    static int InternBorderPoint(std::pmr::unordered_map<std::uint64_t, int> &indices, std::uint64_t key,
-                                 std::pmr::vector<vec3d> &border, const vec3d &point)
+    static int InternBorderPoint(ClipArena &arena, ClipTable<int> &indices, uint64_t key,
+                                 ClipRows<vec3d> &border, const vec3d &point)
     {
-        const auto [entry, inserted] = indices.try_emplace(key, -1);
-        if (inserted) entry->second = InternBorderCoordinate(border, point);
-        return entry->second;
+        int &index = clip_claim(arena, indices, key, -1);
+        if (index < 0) index = InternBorderCoordinate(arena, border, point);
+        return index;
     }
 
-    struct ClipVertexLookup
-    {
-        clip_vertex_table table{};
-        std::pmr::vector<clip_vertex_slot> backing;
-    };
-
-    static int InternBorderPoint(ClipVertexLookup &indices, int vertex,
-                                 std::pmr::vector<vec3d> &border, const vec3d &point)
+    static int InternBorderPoint(ClipArena &arena, clip_vertex_table &table, int vertex,
+                                 ClipRows<vec3d> &border, const vec3d &point)
     {
         assert(vertex >= 0);
-        auto *slot = clip_vertex_claim(&indices.table, static_cast<std::uint32_t>(vertex));
+        const auto key = static_cast<uint32_t>(vertex);
+        auto *slot = clip_vertex_claim(&table, key);
         if (!slot)
         {
-            auto &old = indices.backing;
-            if (old.size() > old.max_size() / 2) throw std::bad_alloc{};
-            std::pmr::vector<clip_vertex_slot> next(old.empty() ? 4 : old.size() * 2, old.get_allocator());
-            if (!clip_vertex_rehash(&indices.table, next.data(), next.size())) throw std::bad_alloc{};
-            old.swap(next);
-            slot = clip_vertex_claim(&indices.table, static_cast<std::uint32_t>(vertex));
+            if (table.capacity > SIZE_MAX / 2) throw std::bad_alloc{};
+            const size_t n = table.capacity ? 2 * table.capacity : 4;
+            auto *next = clip_take<clip_vertex_slot>(arena, n);
+            std::fill_n(next, n, clip_vertex_slot{});
+            if (!clip_vertex_rehash(&table, next, n)) throw std::bad_alloc{};
+            slot = clip_vertex_claim(&table, key);
             if (!slot) throw std::bad_alloc{};
         }
-        if (slot->border < 0) slot->border = InternBorderCoordinate(border, point);
+        if (slot->border < 0) slot->border = InternBorderCoordinate(arena, border, point);
         return slot->border;
     }
 
-    bool Clip(const Model &mesh, Model &pos, Model &neg, Plane &plane, ClipScratch &scratch)
+    static bool clip_mesh(const Model &mesh, Model &pos, Model &neg, Plane &plane, ClipArena &arena)
     {
-        if (!scratch.buffer)
-            scratch.buffer = std::make_unique_for_overwrite<std::byte[]>(ClipScratch::Capacity);
-        ClipArena arena(scratch.buffer.get(), ClipScratch::Capacity);
-        std::pmr::vector<vec3d> border(&arena), overlap(&arena), final_border(&arena);
-        std::pmr::vector<vec3i> border_triangles(&arena), final_triangles(&arena);
-        std::pmr::vector<deps_edge> border_edges(&arena);
-        std::pmr::vector<int> border_map(&arena);
+        ClipRows<vec3d> border, overlap, final_border;
+        ClipRows<vec3i> border_triangles, final_triangles;
+        ClipRows<deps_edge> border_edges;
+        ClipRows<int> border_map;
 
         const int N = (int)mesh.points.size();
-        std::pmr::vector<bool> pos_map(N, false, &arena), neg_map(N, false, &arena);
+        ClipRows<unsigned char> sides;
+        clip_zero_rows(arena, sides, N);
+        constexpr unsigned char positive = 1, negative = 2;
 
-        std::pmr::unordered_map<std::uint64_t, int> edge_map(&arena);
-        ClipVertexLookup vertex_map{{}, std::pmr::vector<clip_vertex_slot>(&arena)};
+        ClipTable<int> edge_map;
+        clip_vertex_table vertex_map{};
 
         for (int i = 0; i < (int)mesh.triangles.size(); i++)
         {
@@ -390,72 +355,72 @@ namespace coacd
             {
                 s0 = s1 = s2 = plane.CutSide(p0, p1, p2, plane);
                 sum = s0 + s1 + s2;
-                overlap.push_back(p0);
-                overlap.push_back(p1);
-                overlap.push_back(p2);
+                clip_push(arena, overlap, p0);
+                clip_push(arena, overlap, p1);
+                clip_push(arena, overlap, p2);
             }
 
             if (sum == 3 || sum == 2 || (sum == 1 && ((s0 == 1 && s1 == 0 && s2 == 0) || (s0 == 0 && s1 == 1 && s2 == 0) || (s0 == 0 && s1 == 0 && s2 == 1)))) // pos side
             {
-                pos_map[id0] = true;
-                pos_map[id1] = true;
-                pos_map[id2] = true;
+                sides[id0] |= positive;
+                sides[id1] |= positive;
+                sides[id2] |= positive;
                 pos.triangles.push_back(mesh.triangles[i]);
                 // the plane cross the triangle edge
                 if (sum == 1)
                 {
                     if (s0 == 1 && s1 == 0 && s2 == 0)
                     {
-                        const int edge_start = InternBorderPoint(vertex_map, id1, border, p1);
-                        const int edge_end = InternBorderPoint(vertex_map, id2, border, p2);
+                        const int edge_start = InternBorderPoint(arena, vertex_map, id1, border, p1);
+                        const int edge_end = InternBorderPoint(arena, vertex_map, id2, border, p2);
                         if (edge_start != edge_end)
-                            border_edges.emplace_back(edge_start + 1, edge_end + 1);
+                            clip_push(arena, border_edges, {edge_start + 1, edge_end + 1});
                     }
                     else if (s0 == 0 && s1 == 1 && s2 == 0)
                     {
-                        const int edge_start = InternBorderPoint(vertex_map, id2, border, p2);
-                        const int edge_end = InternBorderPoint(vertex_map, id0, border, p0);
+                        const int edge_start = InternBorderPoint(arena, vertex_map, id2, border, p2);
+                        const int edge_end = InternBorderPoint(arena, vertex_map, id0, border, p0);
                         if (edge_start != edge_end)
-                            border_edges.emplace_back(edge_start + 1, edge_end + 1);
+                            clip_push(arena, border_edges, {edge_start + 1, edge_end + 1});
                     }
                     else if (s0 == 0 && s1 == 0 && s2 == 1)
                     {
-                        const int edge_start = InternBorderPoint(vertex_map, id0, border, p0);
-                        const int edge_end = InternBorderPoint(vertex_map, id1, border, p1);
+                        const int edge_start = InternBorderPoint(arena, vertex_map, id0, border, p0);
+                        const int edge_end = InternBorderPoint(arena, vertex_map, id1, border, p1);
                         if (edge_start != edge_end)
-                            border_edges.emplace_back(edge_start + 1, edge_end + 1);
+                            clip_push(arena, border_edges, {edge_start + 1, edge_end + 1});
                     }
                 }
             }
             else if (sum == -3 || sum == -2 || (sum == -1 && ((s0 == -1 && s1 == 0 && s2 == 0) || (s0 == 0 && s1 == -1 && s2 == 0) || (s0 == 0 && s1 == 0 && s2 == -1)))) // neg side
             {
-                neg_map[id0] = true;
-                neg_map[id1] = true;
-                neg_map[id2] = true;
+                sides[id0] |= negative;
+                sides[id1] |= negative;
+                sides[id2] |= negative;
                 neg.triangles.push_back(mesh.triangles[i]);
                 // the plane cross the triangle edge
                 if (sum == -1)
                 {
                     if (s0 == -1 && s1 == 0 && s2 == 0)
                     {
-                        const int edge_start = InternBorderPoint(vertex_map, id2, border, p2);
-                        const int edge_end = InternBorderPoint(vertex_map, id1, border, p1);
+                        const int edge_start = InternBorderPoint(arena, vertex_map, id2, border, p2);
+                        const int edge_end = InternBorderPoint(arena, vertex_map, id1, border, p1);
                         if (edge_start != edge_end)
-                            border_edges.emplace_back(edge_start + 1, edge_end + 1);
+                            clip_push(arena, border_edges, {edge_start + 1, edge_end + 1});
                     }
                     else if (s0 == 0 && s1 == -1 && s2 == 0)
                     {
-                        const int edge_start = InternBorderPoint(vertex_map, id0, border, p0);
-                        const int edge_end = InternBorderPoint(vertex_map, id2, border, p2);
+                        const int edge_start = InternBorderPoint(arena, vertex_map, id0, border, p0);
+                        const int edge_end = InternBorderPoint(arena, vertex_map, id2, border, p2);
                         if (edge_start != edge_end)
-                            border_edges.emplace_back(edge_start + 1, edge_end + 1);
+                            clip_push(arena, border_edges, {edge_start + 1, edge_end + 1});
                     }
                     else if (s0 == 0 && s1 == 0 && s2 == -1)
                     {
-                        const int edge_start = InternBorderPoint(vertex_map, id1, border, p1);
-                        const int edge_end = InternBorderPoint(vertex_map, id0, border, p0);
+                        const int edge_start = InternBorderPoint(arena, vertex_map, id1, border, p1);
+                        const int edge_end = InternBorderPoint(arena, vertex_map, id0, border, p0);
                         if (edge_start != edge_end)
-                            border_edges.emplace_back(edge_start + 1, edge_end + 1);
+                            clip_push(arena, border_edges, {edge_start + 1, edge_end + 1});
                     }
                 }
             }
@@ -469,24 +434,24 @@ namespace coacd
 
                 if (f0 && f1 && !f2)
                 {
-                    const int f0_idx = InternBorderPoint(edge_map, ClipEdgeKey(id0, id1), border, pi0);
-                    const int f1_idx = InternBorderPoint(edge_map, ClipEdgeKey(id1, id2), border, pi1);
+                    const int f0_idx = InternBorderPoint(arena, edge_map, ClipEdgeKey(id0, id1), border, pi0);
+                    const int f1_idx = InternBorderPoint(arena, edge_map, ClipEdgeKey(id1, id2), border, pi1);
                     if (s1 == 1)
                     {
                         if (f1_idx != f0_idx)
                         {
-                            border_edges.emplace_back(f1_idx + 1, f0_idx + 1); // border
-                            pos_map[id1] = true;
-                            neg_map[id0] = true;
-                            neg_map[id2] = true;
+                            clip_push(arena, border_edges, {f1_idx + 1, f0_idx + 1}); // border
+                            sides[id1] |= positive;
+                            sides[id0] |= negative;
+                            sides[id2] |= negative;
                             pos.triangles.push_back({id1, -1 * f1_idx - 1, -1 * f0_idx - 1}); // make sure it is not zero
                             neg.triangles.push_back({id0, -1 * f0_idx - 1, -1 * f1_idx - 1});
                             neg.triangles.push_back({-1 * f1_idx - 1, id2, id0});
                         }
                         else
                         {
-                            neg_map[id0] = true;
-                            neg_map[id2] = true;
+                            sides[id0] |= negative;
+                            sides[id2] |= negative;
                             neg.triangles.push_back({-1 * f1_idx - 1, id2, id0});
                         }
                     }
@@ -494,42 +459,42 @@ namespace coacd
                     {
                         if (f0_idx != f1_idx)
                         {
-                            border_edges.emplace_back(f0_idx + 1, f1_idx + 1); // border
-                            neg_map[id1] = true;
-                            pos_map[id0] = true;
-                            pos_map[id2] = true;
+                            clip_push(arena, border_edges, {f0_idx + 1, f1_idx + 1}); // border
+                            sides[id1] |= negative;
+                            sides[id0] |= positive;
+                            sides[id2] |= positive;
                             neg.triangles.push_back({id1, -1 * f1_idx - 1, -1 * f0_idx - 1});
                             pos.triangles.push_back({id0, -1 * f0_idx - 1, -1 * f1_idx - 1});
                             pos.triangles.push_back({-1 * f1_idx - 1, id2, id0});
                         }
                         else
                         {
-                            pos_map[id0] = true;
-                            pos_map[id2] = true;
+                            sides[id0] |= positive;
+                            sides[id2] |= positive;
                             pos.triangles.push_back({-1 * f1_idx - 1, id2, id0});
                         }
                     }
                 }
                 else if (f1 && f2 && !f0)
                 {
-                    const int f1_idx = InternBorderPoint(edge_map, ClipEdgeKey(id1, id2), border, pi1);
-                    const int f2_idx = InternBorderPoint(edge_map, ClipEdgeKey(id2, id0), border, pi2);
+                    const int f1_idx = InternBorderPoint(arena, edge_map, ClipEdgeKey(id1, id2), border, pi1);
+                    const int f2_idx = InternBorderPoint(arena, edge_map, ClipEdgeKey(id2, id0), border, pi2);
                     if (s2 == 1)
                     {
                         if (f2_idx != f1_idx)
                         {
-                            border_edges.emplace_back(f2_idx + 1, f1_idx + 1);
-                            pos_map[id2] = true;
-                            neg_map[id0] = true;
-                            neg_map[id1] = true;
+                            clip_push(arena, border_edges, {f2_idx + 1, f1_idx + 1});
+                            sides[id2] |= positive;
+                            sides[id0] |= negative;
+                            sides[id1] |= negative;
                             pos.triangles.push_back({id2, -1 * f2_idx - 1, -1 * f1_idx - 1});
                             neg.triangles.push_back({id0, -1 * f1_idx - 1, -1 * f2_idx - 1});
                             neg.triangles.push_back({-1 * f1_idx - 1, id0, id1});
                         }
                         else
                         {
-                            neg_map[id0] = true;
-                            neg_map[id1] = true;
+                            sides[id0] |= negative;
+                            sides[id1] |= negative;
                             neg.triangles.push_back({-1 * f1_idx - 1, id0, id1});
                         }
                     }
@@ -537,42 +502,42 @@ namespace coacd
                     {
                         if (f1_idx != f2_idx)
                         {
-                            border_edges.emplace_back(f1_idx + 1, f2_idx + 1);
-                            neg_map[id2] = true;
-                            pos_map[id0] = true;
-                            pos_map[id1] = true;
+                            clip_push(arena, border_edges, {f1_idx + 1, f2_idx + 1});
+                            sides[id2] |= negative;
+                            sides[id0] |= positive;
+                            sides[id1] |= positive;
                             neg.triangles.push_back({id2, -1 * f2_idx - 1, -1 * f1_idx - 1});
                             pos.triangles.push_back({id0, -1 * f1_idx - 1, -1 * f2_idx - 1});
                             pos.triangles.push_back({-1 * f1_idx - 1, id0, id1});
                         }
                         else
                         {
-                            pos_map[id0] = true;
-                            pos_map[id1] = true;
+                            sides[id0] |= positive;
+                            sides[id1] |= positive;
                             pos.triangles.push_back({-1 * f1_idx - 1, id0, id1});
                         }
                     }
                 }
                 else if (f2 && f0 && !f1)
                 {
-                    const int f2_idx = InternBorderPoint(edge_map, ClipEdgeKey(id2, id0), border, pi2);
-                    const int f0_idx = InternBorderPoint(edge_map, ClipEdgeKey(id0, id1), border, pi0);
+                    const int f2_idx = InternBorderPoint(arena, edge_map, ClipEdgeKey(id2, id0), border, pi2);
+                    const int f0_idx = InternBorderPoint(arena, edge_map, ClipEdgeKey(id0, id1), border, pi0);
                     if (s0 == 1)
                     {
                         if (f0_idx != f2_idx)
                         {
-                            border_edges.emplace_back(f0_idx + 1, f2_idx + 1);
-                            pos_map[id0] = true;
-                            neg_map[id1] = true;
-                            neg_map[id2] = true;
+                            clip_push(arena, border_edges, {f0_idx + 1, f2_idx + 1});
+                            sides[id0] |= positive;
+                            sides[id1] |= negative;
+                            sides[id2] |= negative;
                             pos.triangles.push_back({id0, -1 * f0_idx - 1, -1 * f2_idx - 1});
                             neg.triangles.push_back({id1, -1 * f2_idx - 1, -1 * f0_idx - 1});
                             neg.triangles.push_back({-1 * f2_idx - 1, id1, id2});
                         }
                         else
                         {
-                            neg_map[id1] = true;
-                            neg_map[id2] = true;
+                            sides[id1] |= negative;
+                            sides[id2] |= negative;
                             neg.triangles.push_back({-1 * f2_idx - 1, id1, id2});
                         }
                     }
@@ -580,18 +545,18 @@ namespace coacd
                     {
                         if (f2_idx != f0_idx)
                         {
-                            border_edges.emplace_back(f2_idx + 1, f0_idx + 1);
-                            neg_map[id0] = true;
-                            pos_map[id1] = true;
-                            pos_map[id2] = true;
+                            clip_push(arena, border_edges, {f2_idx + 1, f0_idx + 1});
+                            sides[id0] |= negative;
+                            sides[id1] |= positive;
+                            sides[id2] |= positive;
                             neg.triangles.push_back({id0, -1 * f0_idx - 1, -1 * f2_idx - 1});
                             pos.triangles.push_back({id1, -1 * f2_idx - 1, -1 * f0_idx - 1});
                             pos.triangles.push_back({-1 * f2_idx - 1, id1, id2});
                         }
                         else
                         {
-                            pos_map[id1] = true;
-                            pos_map[id2] = true;
+                            sides[id1] |= positive;
+                            sides[id2] |= positive;
                             pos.triangles.push_back({-1 * f2_idx - 1, id1, id2});
                         }
                     }
@@ -622,17 +587,17 @@ namespace coacd
                     if (corner == 0) // intersect at p0
                     {
                         // f2 = f0 = p0
-                        const int f0_idx = InternBorderPoint(vertex_map, id0, border, p0);
-                        edge_map[ClipEdgeKey(id0, id1)] = f0_idx;
-                        edge_map[ClipEdgeKey(id2, id0)] = f0_idx;
-                        const int f1_idx = InternBorderPoint(edge_map, ClipEdgeKey(id1, id2), border, pi1);
+                        const int f0_idx = InternBorderPoint(arena, vertex_map, id0, border, p0);
+                        clip_claim(arena, edge_map, ClipEdgeKey(id0, id1), -1) = f0_idx;
+                        clip_claim(arena, edge_map, ClipEdgeKey(id2, id0), -1) = f0_idx;
+                        const int f1_idx = InternBorderPoint(arena, edge_map, ClipEdgeKey(id1, id2), border, pi1);
                         if (s1 == 1)
                         {
                             if (f1_idx != f0_idx)
                             {
-                                border_edges.emplace_back(f1_idx + 1, f0_idx + 1);
-                                pos_map[id1] = true;
-                                neg_map[id2] = true;
+                                clip_push(arena, border_edges, {f1_idx + 1, f0_idx + 1});
+                                sides[id1] |= positive;
+                                sides[id2] |= negative;
                                 pos.triangles.push_back({id1, -1 * f1_idx - 1, -1 * f0_idx - 1});
                                 neg.triangles.push_back({id2, -1 * f0_idx - 1, -1 * f1_idx - 1});
                             }
@@ -641,9 +606,9 @@ namespace coacd
                         {
                             if (f0_idx != f1_idx)
                             {
-                                border_edges.emplace_back(f0_idx + 1, f1_idx + 1);
-                                neg_map[id1] = true;
-                                pos_map[id2] = true;
+                                clip_push(arena, border_edges, {f0_idx + 1, f1_idx + 1});
+                                sides[id1] |= negative;
+                                sides[id2] |= positive;
                                 neg.triangles.push_back({id1, -1 * f1_idx - 1, -1 * f0_idx - 1});
                                 pos.triangles.push_back({id2, -1 * f0_idx - 1, -1 * f1_idx - 1});
                             }
@@ -652,17 +617,17 @@ namespace coacd
                     else if (corner == 1) // intersect at p1
                     {
                         // f0 = f1 = p1
-                        const int f1_idx = InternBorderPoint(vertex_map, id1, border, p1);
-                        edge_map[ClipEdgeKey(id0, id1)] = f1_idx;
-                        edge_map[ClipEdgeKey(id1, id2)] = f1_idx;
-                        const int f2_idx = InternBorderPoint(edge_map, ClipEdgeKey(id2, id0), border, pi2);
+                        const int f1_idx = InternBorderPoint(arena, vertex_map, id1, border, p1);
+                        clip_claim(arena, edge_map, ClipEdgeKey(id0, id1), -1) = f1_idx;
+                        clip_claim(arena, edge_map, ClipEdgeKey(id1, id2), -1) = f1_idx;
+                        const int f2_idx = InternBorderPoint(arena, edge_map, ClipEdgeKey(id2, id0), border, pi2);
                         if (s0 == 1)
                         {
                             if (f1_idx != f2_idx)
                             {
-                                border_edges.emplace_back(f1_idx + 1, f2_idx + 1);
-                                pos_map[id0] = true;
-                                neg_map[id2] = true;
+                                clip_push(arena, border_edges, {f1_idx + 1, f2_idx + 1});
+                                sides[id0] |= positive;
+                                sides[id2] |= negative;
                                 pos.triangles.push_back({id0, -1 * f1_idx - 1, -1 * f2_idx - 1});
                                 neg.triangles.push_back({id2, -1 * f2_idx - 1, -1 * f1_idx - 1});
                             }
@@ -671,9 +636,9 @@ namespace coacd
                         {
                             if (f2_idx != f1_idx)
                             {
-                                border_edges.emplace_back(f2_idx + 1, f1_idx + 1);
-                                neg_map[id0] = true;
-                                pos_map[id2] = true;
+                                clip_push(arena, border_edges, {f2_idx + 1, f1_idx + 1});
+                                sides[id0] |= negative;
+                                sides[id2] |= positive;
                                 neg.triangles.push_back({id0, -1 * f1_idx - 1, -1 * f2_idx - 1});
                                 pos.triangles.push_back({id2, -1 * f2_idx - 1, -1 * f1_idx - 1});
                             }
@@ -682,17 +647,17 @@ namespace coacd
                     else // intersect at p2
                     {
                         // f1 = f2 = p2
-                        const int f1_idx = InternBorderPoint(vertex_map, id2, border, p2);
-                        edge_map[ClipEdgeKey(id1, id2)] = f1_idx;
-                        edge_map[ClipEdgeKey(id2, id0)] = f1_idx;
-                        const int f0_idx = InternBorderPoint(edge_map, ClipEdgeKey(id0, id1), border, pi0);
+                        const int f1_idx = InternBorderPoint(arena, vertex_map, id2, border, p2);
+                        clip_claim(arena, edge_map, ClipEdgeKey(id1, id2), -1) = f1_idx;
+                        clip_claim(arena, edge_map, ClipEdgeKey(id2, id0), -1) = f1_idx;
+                        const int f0_idx = InternBorderPoint(arena, edge_map, ClipEdgeKey(id0, id1), border, pi0);
                         if (s0 == 1)
                         {
                             if (f0_idx != f1_idx)
                             {
-                                border_edges.emplace_back(f0_idx + 1, f1_idx + 1);
-                                pos_map[id0] = true;
-                                neg_map[id1] = true;
+                                clip_push(arena, border_edges, {f0_idx + 1, f1_idx + 1});
+                                sides[id0] |= positive;
+                                sides[id1] |= negative;
                                 pos.triangles.push_back({id0, -1 * f0_idx - 1, -1 * f1_idx - 1});
                                 neg.triangles.push_back({id1, -1 * f1_idx - 1, -1 * f0_idx - 1});
                             }
@@ -701,9 +666,9 @@ namespace coacd
                         {
                             if (f1_idx != f0_idx)
                             {
-                                border_edges.emplace_back(f1_idx + 1, f0_idx + 1);
-                                neg_map[id0] = true;
-                                pos_map[id1] = true;
+                                clip_push(arena, border_edges, {f1_idx + 1, f0_idx + 1});
+                                sides[id0] |= negative;
+                                sides[id1] |= positive;
                                 neg.triangles.push_back({id0, -1 * f0_idx - 1, -1 * f1_idx - 1});
                                 pos.triangles.push_back({id1, -1 * f1_idx - 1, -1 * f0_idx - 1});
                             }
@@ -734,10 +699,12 @@ namespace coacd
         double neg_x_min = INF, neg_x_max = -INF, neg_y_min = INF, neg_y_max = -INF, neg_z_min = INF, neg_z_max = -INF;
 
         int pos_idx = 0, neg_idx = 0;
-        std::pmr::vector<int> pos_proj(N, 0, &arena), neg_proj(N, 0, &arena);
+        ClipRows<int> pos_proj, neg_proj;
+        clip_zero_rows(arena, pos_proj, N);
+        clip_zero_rows(arena, neg_proj, N);
         for (int i = 0; i < N; i++)
         {
-            if (pos_map[i] == true)
+            if (sides[i] & positive)
             {
                 pos.points.push_back(mesh.points[i]);
                 pos_proj[i] = ++pos_idx; // 0 means not exist, so all plus 1
@@ -749,7 +716,7 @@ namespace coacd
                 pos_z_min = min(pos_z_min, mesh.points[i][2]);
                 pos_z_max = max(pos_z_max, mesh.points[i][2]);
             }
-            if (neg_map[i] == true)
+            if (sides[i] & negative)
             {
                 neg.points.push_back(mesh.points[i]);
                 neg_proj[i] = ++neg_idx;
@@ -849,4 +816,23 @@ namespace coacd
 
         return true;
     }
+    bool Clip(const Model &mesh, Model &pos, Model &neg, Plane &plane, ClipScratch &scratch)
+    {
+        if (!scratch.buffer)
+            scratch.buffer = std::make_unique_for_overwrite<std::byte[]>(ClipScratch::Capacity);
+        ClipSpill *overflow = nullptr;
+        ClipArena arena{scratch.buffer.get(), ClipScratch::Capacity, &overflow, allocate_clip_spill};
+        try
+        {
+            const bool result = clip_mesh(mesh, pos, neg, plane, arena);
+            release_clip_spills(overflow);
+            return result;
+        }
+        catch (...)
+        {
+            release_clip_spills(overflow);
+            throw;
+        }
+    }
+
 }

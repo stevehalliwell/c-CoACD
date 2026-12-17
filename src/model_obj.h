@@ -83,11 +83,11 @@ namespace coacd
         double *GetBBox() { return bbox; }
         void ComputeAPX(Model &convex, const string &apx_mode, HullScratch &scratch);
         void ComputeBOX(Model &convex);
-        void ComputeCH(Model &convex, QuickHullWorkspace &workspace);
+        void ComputeCH(Model &convex, QuickHullWorkspace &workspace) const;
         void ComputeVCH(Model &convex, HullScratch &scratch);
     };
 
-    double MeshVolume(Model &mesh);
+    double MeshVolume(const Model &mesh);
     void RecoverParts(vector<Model> &meshes, vector<double> bbox, array<array<double, 3>, 3> rot, Params &params);
     bool ComputeOverlapFace(Model &convex1, Model &convex2, Plane &plane);
     void MergeMesh(const Model &mesh1, const Model &mesh2, Model &merge);

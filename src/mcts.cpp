@@ -1,45 +1,57 @@
-#include <stdint.h>
+#include <span>
 #include <utility>
 #include "mcts.h"
 #include "process.h"
 
 namespace coacd
 {
-    struct ScoredPart
+    static std::size_t ReserveParts(MctsWorkspace &workspace, std::size_t count)
     {
-        Model mesh;
-        double score;
-    };
+        const std::size_t start = workspace.parts_used;
+        if (count > workspace.parts.max_size() - start)
+            throw std::length_error("Too many MCTS parts");
+        const std::size_t end = start + count;
+        if (workspace.parts.size() < end)
+            workspace.parts.resize(end);
+        for (std::size_t i = start; i < end; ++i)
+            workspace.parts[i].mesh.Clear();
+        workspace.parts_used = end;
+        return start;
+    }
 
     static double PathCost(const Model &root, double rv_k, Plane &first_plane, vector<Plane> &path,
-                           vector<ScoredPart> &parts, ClipScratch &scratch, QuickHullWorkspace &hull)
+                           ClipScratch &scratch, MctsWorkspace &workspace)
     {
+        // Tree evaluation is over. Reuse its mesh slots for this probe only.
+        workspace.parts_used = 0;
+        auto &parts = workspace.refine_parts;
         parts.clear();
         size_t worst = 0, step = 0;
         double total = 0;
         do
         {
-            const Model &parent = step == 0 ? root : parts[worst].mesh;
+            const auto first = ReserveParts(workspace, 2);
+            const Model &parent = step == 0 ? root : workspace.parts[parts[worst].part].mesh;
             Plane &plane = step == 0 ? first_plane : path[path.size() - 1 - step];
-            ScoredPart pos, neg;
-            Model pos_hull, neg_hull;
-            if (!Clip(parent, pos.mesh, neg.mesh, plane, scratch)) return INF;
-            pos.mesh.ComputeCH(pos_hull, hull);
-            neg.mesh.ComputeCH(neg_hull, hull);
-            pos.score = ComputeRv(pos.mesh, pos_hull, rv_k);
-            neg.score = ComputeRv(neg.mesh, neg_hull, rv_k);
+            auto &pos = workspace.parts[first].mesh;
+            auto &neg = workspace.parts[first + 1].mesh;
+            if (!Clip(parent, pos, neg, plane, scratch)) return INF;
+            pos.ComputeCH(workspace.hull_pos, workspace.hull);
+            neg.ComputeCH(workspace.hull_neg, workspace.hull);
+            const double pos_score = ComputeRv(pos, workspace.hull_pos, rv_k);
+            const double neg_score = ComputeRv(neg, workspace.hull_neg, rv_k);
 
             if (step == 0)
             {
-                total = max(pos.score, neg.score);
+                total = max(pos_score, neg_score);
                 if (path.size() <= 1) break;
-                worst = pos.score > neg.score ? 0 : 1;
+                worst = pos_score > neg_score ? 0 : 1;
             }
             else
                 parts.erase(parts.begin() + worst);
 
-            parts.push_back(std::move(pos));
-            parts.push_back(std::move(neg));
+            parts.push_back({first, pos_score});
+            parts.push_back({first + 1, neg_score});
             if (step != 0)
             {
                 // The last score above the prior total wins, not the maximum.
@@ -52,13 +64,11 @@ namespace coacd
         return total / path.size();
     }
 
-    static void TernaryMCTS(Model &mesh, const Params &params, Plane &best, vector<Plane> &path,
-                            double best_cost, ClipScratch &scratch, QuickHullWorkspace &hull)
+    static void TernaryMCTS(const Model &mesh, const Params &params, Plane &best, vector<Plane> &path,
+                            double best_cost, ClipScratch &scratch, MctsWorkspace &workspace)
     {
-        vector<ScoredPart> parts;
-        if (path.size() > 1) parts.reserve(path.size() + 1);
-        const auto cost = [&](Plane &plane) { return PathCost(mesh, params.rv_k, plane, path, parts, scratch, hull); };
-        const double *bbox = mesh.GetBBox();
+        const auto cost = [&](Plane &plane) { return PathCost(mesh, params.rv_k, plane, path, scratch, workspace); };
+        const double *bbox = mesh.bbox;
         for (int axis = 0; axis < 3; ++axis)
         {
             const double normal = axis == 0 ? best.a : axis == 1 ? best.b : best.c;
@@ -85,9 +95,9 @@ namespace coacd
         }
     }
 
-    static void ComputeAxesAlignedClippingPlanes(Model &m, int mcts_nodes, vector<Plane> &planes, unsigned cut_axes, bool shuffle = false)
+    static void AppendAxisPlanes(const Model &mesh, int mcts_nodes, vector<Plane> &planes, unsigned cut_axes)
     {
-        const double *bbox = m.GetBBox();
+        const double *bbox = mesh.bbox;
         const CutAxis axes[] = {CutX, CutY, CutZ};
         for (int axis = 0; axis < 3; ++axis)
         {
@@ -100,48 +110,38 @@ namespace coacd
                 planes.emplace_back(axis == 0 ? 1.0 : 0.0, axis == 1 ? 1.0 : 0.0, axis == 2 ? 1.0 : 0.0, -i);
             }
         }
-
-        if (shuffle)
-        {
-            std::shuffle(planes.begin(), planes.end(), coacd::random_engine);
-        }
     }
 
-    static std::size_t ReserveParts(MctsWorkspace &workspace, std::size_t count)
+    static void InitMoves(MctsWorkspace &workspace, SearchPart &part, const Model &mesh, const Params &params)
     {
-        const std::size_t start = workspace.parts_used;
-        if (count > workspace.parts.max_size() - start)
-            throw std::length_error("Too many MCTS parts");
-        workspace.parts_used += count;
-        if (workspace.parts.size() < workspace.parts_used)
-            workspace.parts.resize(workspace.parts_used);
-        for (std::size_t i = start; i < workspace.parts_used; ++i)
-            workspace.parts[i].mesh.Clear();
-        return start;
+        auto &moves = workspace.moves;
+        const auto start = moves.size();
+        AppendAxisPlanes(mesh, params.mcts_nodes, moves, params.cut_axes);
+        if (start != moves.size()) std::shuffle(moves.begin() + start, moves.end(), coacd::random_engine);
+        part.first_move = start;
+        part.move_count = moves.size() - start;
     }
 
-    static void InitPart(SearchPart &part, const Params &params)
+    static const Model &SearchMesh(const MctsWorkspace &workspace, const Model &root, std::size_t part)
     {
-        part.moves.clear();
-        ComputeAxesAlignedClippingPlanes(part.mesh, params.mcts_nodes, part.moves, params.cut_axes, true);
+        return part == 0 ? root : workspace.parts[part].mesh;
+    }
+
+    static void ReserveChoices(MctsWorkspace &workspace, SearchState &state, std::size_t count)
+    {
+        const auto start = workspace.choices.size();
+        if (count > workspace.choices.max_size() - start)
+            throw std::length_error("Too many MCTS choices");
+        workspace.choices.resize(start + count);
+        state.first_choice = start;
+        state.choice_count = count;
     }
 
     static std::size_t AddNode(MctsWorkspace &workspace, std::size_t parent)
     {
-        const std::size_t i = workspace.nodes_used++;
-        if (i == workspace.nodes.size())
-            workspace.nodes.emplace_back();
-        auto &node = workspace.nodes[i];
-        node.state.parts.clear();
-        node.state.plane = Plane{};
-        node.state.worst = 0;
-        node.state.depth = 0;
-        node.state.cost = 0;
-        node.parent = parent;
-        node.first_child = node.last_child = node.next_sibling = NoSearchNode;
-        node.child_count = 0;
-        node.visits = 0;
-        node.quality = INF;
+        const std::size_t i = workspace.nodes.size();
+        workspace.nodes.emplace_back();
+        workspace.nodes[i].parent = parent;
         if (parent != NoSearchNode)
         {
             auto &p = workspace.nodes[parent];
@@ -155,21 +155,21 @@ namespace coacd
         return i;
     }
 
-    static double WorstCost(SearchState &state)
+    static double WorstCost(std::span<const PartChoice> choices, std::size_t &worst)
     {
         double cost = 0;
-        for (std::size_t i = 0; i < state.parts.size(); ++i)
-            if (state.parts[i].cost > cost)
+        for (std::size_t i = 0; i < choices.size(); ++i)
+            if (choices[i].cost > cost)
             {
-                cost = state.parts[i].cost;
-                state.worst = i;
+                cost = choices[i].cost;
+                worst = i;
             }
         return cost;
     }
 
-    static bool Terminal(const MctsWorkspace &workspace, const SearchState &state, const Params &params)
+    static bool Terminal(const MctsWorkspace &workspace, int depth, std::size_t part, const Params &params)
     {
-        return state.depth >= params.mcts_max_depth || workspace.parts[state.parts[state.worst].part].moves.empty();
+        return depth >= params.mcts_max_depth || workspace.parts[part].move_count == 0;
     }
 
     static void ScorePair(Model &pos, Model &neg, const Params &params, MctsWorkspace &workspace,
@@ -181,20 +181,24 @@ namespace coacd
         cost_neg = ComputeRv(neg, workspace.hull_neg, params.rv_k);
     }
 
-    static std::size_t Expand(MctsWorkspace &workspace, std::size_t parent, const Params &params, ClipScratch &clip)
+    static std::size_t Expand(MctsWorkspace &workspace, const Model &root, std::size_t parent,
+                              const Params &params, ClipScratch &clip)
     {
         const auto child = AddNode(workspace, parent);
-        auto &source = workspace.nodes[parent].state;
+        const auto &source = workspace.nodes[parent].state;
         auto &target = workspace.nodes[child].state;
-        auto &selected = source.parts[source.worst];
-        Plane plane = workspace.parts[selected.part].moves[selected.next_move++];
+        auto &selected = workspace.choices[source.first_choice + source.worst];
+        const auto selected_part = selected.part;
+        Plane plane = workspace.moves[workspace.parts[selected_part].first_move + selected.next_move++];
         const auto first = ReserveParts(workspace, 2);
         auto &pos = workspace.parts[first];
         auto &neg = workspace.parts[first + 1];
-        if (!Clip(workspace.parts[selected.part].mesh, pos.mesh, neg.mesh, plane, clip))
+        if (!Clip(SearchMesh(workspace, root, selected_part), pos.mesh, neg.mesh, plane, clip))
         {
             workspace.parts_used = first;
-            target.parts = source.parts;
+            ReserveChoices(workspace, target, source.choice_count);
+            std::copy_n(workspace.choices.data() + source.first_choice, source.choice_count,
+                        workspace.choices.data() + target.first_choice);
             target.depth = params.mcts_max_depth;
             target.cost = INF;
             return child;
@@ -202,15 +206,18 @@ namespace coacd
 
         double cost_pos, cost_neg;
         ScorePair(pos.mesh, neg.mesh, params, workspace, cost_pos, cost_neg);
-        InitPart(pos, params);
-        InitPart(neg, params);
-        for (std::size_t i = 0; i < source.parts.size(); ++i)
+        InitMoves(workspace, pos, pos.mesh, params);
+        InitMoves(workspace, neg, neg.mesh, params);
+        ReserveChoices(workspace, target, source.choice_count + 1);
+        auto *next = workspace.choices.data() + target.first_choice;
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < source.choice_count; ++i)
             if (i != source.worst)
-                target.parts.push_back(source.parts[i]);
-        target.parts.push_back({first, 0, cost_pos});
-        target.parts.push_back({first + 1, 0, cost_neg});
+                next[count++] = workspace.choices[source.first_choice + i];
+        next[count++] = {first, 0, cost_pos};
+        next[count++] = {first + 1, 0, cost_neg};
         target.plane = plane;
-        target.cost = source.cost + WorstCost(target);
+        target.cost = source.cost + WorstCost({next, count}, target.worst);
         target.depth = source.depth + 1;
         return child;
     }
@@ -236,20 +243,21 @@ namespace coacd
         return best;
     }
 
-    static std::size_t Select(MctsWorkspace &workspace, const Params &params, double initial_cost, ClipScratch &clip)
+    static std::size_t Select(MctsWorkspace &workspace, const Model &root, const Params &params,
+                              double initial_cost, ClipScratch &clip)
     {
         std::size_t i = 0;
-        while (!Terminal(workspace, workspace.nodes[i].state, params))
+        for (;;)
         {
             const auto &node = workspace.nodes[i];
-            const auto part = node.state.parts[node.state.worst].part;
-            if (node.child_count != workspace.parts[part].moves.size())
-                return Expand(workspace, i, params, clip);
+            const auto part = workspace.choices[node.state.first_choice + node.state.worst].part;
+            if (Terminal(workspace, node.state.depth, part, params)) return i;
+            if (node.child_count != workspace.parts[part].move_count)
+                return Expand(workspace, root, i, params, clip);
             i = BestChild(workspace, i, true, initial_cost);
             if (i == NoSearchNode)
                 throw runtime_error("Wrong MCTS clip proposal!");
         }
-        return i;
     }
 
     static bool RolloutSplit(MctsWorkspace &workspace, const Model &mesh, SearchPart &pos, SearchPart &neg,
@@ -284,19 +292,23 @@ namespace coacd
         return best_cost < INF;
     }
 
-    static double Rollout(MctsWorkspace &workspace, const SearchState &from, const Params &params, ClipScratch &clip)
+    static double Rollout(MctsWorkspace &workspace, const Model &root, const SearchState &from,
+                          const Params &params, ClipScratch &clip)
     {
         const std::size_t mark = workspace.parts_used;
-        auto &state = workspace.rollout;
-        state.parts = from.parts;
-        state.depth = from.depth;
-        state.cost = from.cost;
-        state.worst = from.worst;
-        while (!Terminal(workspace, state, params))
+        const std::size_t move_mark = workspace.moves.size();
+        auto &choices = workspace.rollout_choices;
+        const auto *begin = workspace.choices.data() + from.first_choice;
+        choices.assign(begin, begin + from.choice_count);
+        int depth = from.depth;
+        double cost = from.cost;
+        std::size_t worst = from.worst;
+        for (;;)
         {
-            const auto part = state.parts[state.worst].part;
+            const auto part = choices[worst].part;
+            if (Terminal(workspace, depth, part, params)) break;
             workspace.planes.clear();
-            ComputeAxesAlignedClippingPlanes(workspace.parts[part].mesh, 1, workspace.planes, params.cut_axes);
+            AppendAxisPlanes(SearchMesh(workspace, root, part), 1, workspace.planes, params.cut_axes);
             if (workspace.planes.empty())
                 break;
             const auto first = ReserveParts(workspace, 2);
@@ -304,19 +316,20 @@ namespace coacd
             auto &neg = workspace.parts[first + 1];
             Plane plane{};
             double cost_pos, cost_neg;
-            if (!RolloutSplit(workspace, workspace.parts[part].mesh, pos, neg, params, plane, cost_pos, cost_neg, clip))
+            if (!RolloutSplit(workspace, SearchMesh(workspace, root, part), pos, neg, params, plane, cost_pos, cost_neg, clip))
                 throw runtime_error("Wrong MCTS clip proposal!");
             workspace.path.push_back(plane);
-            state.parts.erase(state.parts.begin() + state.worst);
-            InitPart(pos, params);
-            InitPart(neg, params);
-            state.parts.push_back({first, 0, cost_pos});
-            state.parts.push_back({first + 1, 0, cost_neg});
-            state.cost += WorstCost(state);
-            ++state.depth;
+            choices.erase(choices.begin() + worst);
+            InitMoves(workspace, pos, pos.mesh, params);
+            InitMoves(workspace, neg, neg.mesh, params);
+            choices.push_back({first, 0, cost_pos});
+            choices.push_back({first + 1, 0, cost_neg});
+            cost += WorstCost(choices, worst);
+            ++depth;
         }
         workspace.parts_used = mark;
-        return state.cost / params.mcts_max_depth;
+        workspace.moves.resize(move_mark);
+        return cost / params.mcts_max_depth;
     }
 
     static void Backup(MctsWorkspace &workspace, std::size_t at, double reward)
@@ -335,36 +348,38 @@ namespace coacd
         }
     }
 
-    bool FindMctsCut(Model &mesh, Params &params, Plane &cut, ClipScratch &clip, MctsWorkspace &workspace)
+    bool FindMctsCut(const Model &mesh, const Params &params, Plane &cut, ClipScratch &clip, MctsWorkspace &workspace)
     {
         // Reserve for ordinary profiles; indices remain valid if a larger budget grows the arrays.
         const std::size_t visits = static_cast<std::size_t>(std::clamp(params.mcts_iteration, 0, 255));
         const std::size_t depth = static_cast<std::size_t>(std::clamp(params.mcts_max_depth, 0, 8));
         workspace.nodes.reserve(visits + 1);
         workspace.parts.reserve(1 + 2 * (visits + depth));
-        workspace.nodes_used = 0;
+        workspace.nodes.clear();
+        workspace.moves.clear();
+        workspace.choices.clear();
+        workspace.choices.reserve((visits + 1) * (depth + 1));
         workspace.parts_used = 0;
         workspace.best_path.clear();
         const auto root = AddNode(workspace, NoSearchNode);
         const auto initial = ReserveParts(workspace, 1);
-        auto &part = workspace.parts[initial];
-        part.mesh = mesh;
-        InitPart(part, params);
-        workspace.nodes[root].state.parts.push_back({initial, 0, INF});
-        part.mesh.ComputeCH(workspace.hull_pos, workspace.hull);
-        const double cost = ComputeRv(part.mesh, workspace.hull_pos, params.rv_k) / params.mcts_max_depth;
+        InitMoves(workspace, workspace.parts[initial], mesh, params);
+        ReserveChoices(workspace, workspace.nodes[root].state, 1);
+        workspace.choices[0] = {initial, 0, INF};
+        mesh.ComputeCH(workspace.hull_pos, workspace.hull);
+        const double cost = ComputeRv(mesh, workspace.hull_pos, params.rv_k) / params.mcts_max_depth;
         for (int i = 0; i < params.mcts_iteration; ++i)
         {
             workspace.path.clear();
-            const auto node = Select(workspace, params, cost, clip);
-            const double reward = Rollout(workspace, workspace.nodes[node].state, params, clip);
+            const auto node = Select(workspace, mesh, params, cost, clip);
+            const double reward = Rollout(workspace, mesh, workspace.nodes[node].state, params, clip);
             Backup(workspace, node, reward);
         }
         const auto best = BestChild(workspace, root, false, 0.1);
         if (best == NoSearchNode)
             return false;
         cut = workspace.nodes[best].state.plane;
-        TernaryMCTS(mesh, params, cut, workspace.best_path, workspace.nodes[best].quality, clip, workspace.hull);
+        TernaryMCTS(mesh, params, cut, workspace.best_path, workspace.nodes[best].quality, clip, workspace);
         return true;
     }
 }

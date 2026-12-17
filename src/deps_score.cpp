@@ -1,5 +1,8 @@
-#include "deps_score_faces.h"
 #include "score_kd3.h"
+
+#include <algorithm>
+#include <cfloat>
+#include <new>
 
 #ifdef COACD_PROFILE_SCORE_GATES
 #include "../bench/probes/score_gate_capture.h"
@@ -9,7 +12,7 @@ struct deps_score_workspace
 {
     unsigned char *trees;
     size_t tree_bytes;
-    coacd::score_detail::KdFrame *frames;
+    KdFrame *frames;
     size_t frame_count;
 };
 
@@ -44,7 +47,7 @@ namespace coacd::score_detail
             frames = scratch.frames ? scratch.frames : inline_frames;
             auto status = kd_build(sa.points, scratch.trees, bytes_a, frames, count, &first);
             if (status == DEPS_OK)
-                status = kd_build(sb.points, scratch.trees + bytes_a, bytes_b, frames, count, &second);
+                status = kd_build(sb.points, bytes_a ? scratch.trees + bytes_a : scratch.trees, bytes_b, frames, count, &second);
             if (status == DEPS_OK) break;
             if (status != DEPS_OUT_OF_MEMORY) return status;
 
@@ -60,10 +63,7 @@ namespace coacd::score_detail
             scratch.frame_count = next_count;
         }
 
-        const auto query_a = [&](const double *q, size_t k, size_t *ids, double *sq) { return kd_nearest(&first, q, k, ids, sq, frames); };
-        const auto query_b = [&](const double *q, size_t k, size_t *ids, double *sq) { return kd_nearest(&second, q, k, ids, sq, frames); };
-        const double cmax = FacePass(sb.points, query_a, a, sa.faces, 0);
-        *distance = FacePass(sa.points, query_b, b, sb.faces, cmax);
+        *distance = score_face_pair(a, sa, &first, b, sb, &second, frames);
         return DEPS_OK;
     }
 }
@@ -87,7 +87,7 @@ extern "C" deps_status deps_min_point_distance(deps_rows a, deps_rows b, double 
     // Median captured pair: 45 and 67 vertices. Linear scan won the median
     // in all 12 real-pair replay groups; the old tree won only 2 of 72 group
     // rounds. Only 22 of 16,915 calls had a side above 256 vertices.
-    *distance = coacd::score_detail::linear_gate(a, b);
+    *distance = linear_gate(a, b);
 #ifdef COACD_PROFILE_SCORE_GATES
     coacd::gate_capture::record(a, b, *distance);
 #endif
@@ -99,7 +99,7 @@ extern "C" deps_status deps_sampled_face_distance(deps_mesh_view a, deps_sample_
                                                   deps_score_workspace *workspace, double *distance)
 {
     if (!sa.points.count || !sb.points.count) {
-        *distance = coacd::INF;
+        *distance = DBL_MAX;
         return DEPS_OK;
     }
     deps_score_workspace local{};

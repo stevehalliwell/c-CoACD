@@ -112,7 +112,7 @@ namespace coacd
         }
     }
 
-    void Model::ComputeCH(Model &convex, QuickHullWorkspace &workspace)
+    void Model::ComputeCH(Model &convex, QuickHullWorkspace &workspace) const
     {
         convex.Clear();
         auto output_points = deps_detail::output(convex.points);
@@ -525,7 +525,7 @@ namespace coacd
         os.close();
     }
 
-    double MeshVolume(Model &mesh)
+    double MeshVolume(const Model &mesh)
     {
         double volume = 0;
         for (int i = 0; i < (int)mesh.triangles.size(); i++)

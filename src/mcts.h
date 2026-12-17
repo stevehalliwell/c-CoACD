@@ -11,7 +11,7 @@ namespace coacd
     struct SearchPart
     {
         Model mesh;
-        vector<Plane> moves;
+        std::size_t first_move = 0, move_count = 0;
     };
 
     struct PartChoice
@@ -23,7 +23,7 @@ namespace coacd
 
     struct SearchState
     {
-        vector<PartChoice> parts;
+        std::size_t first_choice = 0, choice_count = 0;
         Plane plane{};
         std::size_t worst = 0;
         int depth = 0;
@@ -42,19 +42,25 @@ namespace coacd
         double quality = INF;
     };
 
-    // Owner: one decomposition worker. Nodes and meshes are addressed by index
-    // until the search resets. Keep backing capacity between searches.
+    struct PathPart
+    {
+        std::size_t part;
+        double score;
+    };
+
+    // One per worker. Node choice slices and child meshes use indices, not
+    // addresses. The input mesh is borrowed for the search, never pooled.
     struct MctsWorkspace
     {
         vector<SearchNode> nodes;
         vector<SearchPart> parts;
-        std::size_t nodes_used = 0;
+        vector<PartChoice> choices, rollout_choices;
+        vector<PathPart> refine_parts;
         std::size_t parts_used = 0;
-        SearchState rollout;
-        vector<Plane> planes, path, best_path, backtrack;
+        vector<Plane> moves, planes, path, best_path, backtrack;
         Model trial_pos, trial_neg, hull_pos, hull_neg;
         QuickHullWorkspace hull;
     };
 
-    bool FindMctsCut(Model &mesh, Params &params, Plane &cut, ClipScratch &clip, MctsWorkspace &workspace);
+    bool FindMctsCut(const Model &mesh, const Params &params, Plane &cut, ClipScratch &clip, MctsWorkspace &workspace);
 }

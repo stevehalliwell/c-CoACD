@@ -3,7 +3,6 @@
 #include "model_obj.h"
 #include <cstddef>
 #include <memory>
-#include <memory_resource>
 
 namespace coacd
 {

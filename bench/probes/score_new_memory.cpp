@@ -2,6 +2,7 @@
 // overhead, direct C malloc, reserved pages, or process peak. Never time this binary.
 #include "tests/score_fixture.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -102,7 +103,6 @@ int check_workload(const char *name, const score_fixture &a, const score_fixture
 
 int check_fixed_kd()
 {
-    using namespace coacd::score_detail;
     alignas(KdNode) unsigned char block[4096];
     KdFrame frames[kd_inline_frames];
     double a[13][4]{}, b[33][4]{};
