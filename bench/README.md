@@ -189,6 +189,8 @@ Both use the normal benchmark target at their respective revisions. The current 
 
 The Windows runner checks manifest OBJ hashes, exact ordered hull output and collision probes, then summarizes fresh-process ABBA/BAAB blocks. Add optional `hullSha256` to pin output to an earlier run. Cold solve wall time is separate from whole-process CPU, peak working set, and peak private commit. For allocation diagnostics, build **both** executables separately with `-Dcount-cold-new=true` and pass `--allocation-diagnostic` to the runner. Ordinary C++ requests and cumulative payload are not peaks. Do not time diagnostic runs.
 
+Add `-Dprofile-phases=true` to both counted builds to measure live requested C++ payload. Use one fresh serial `--cold-only --no-controls --repeat 1` process per mesh. Stderr rows: `phase_payload<TAB>boundary<TAB>live_bytes<TAB>peak_bytes_since_previous_boundary`. The first peak covers preparation. Live bytes include tracked backing capacity, not suballocated rows, direct C allocations, over-aligned allocations, or heap overhead. Compare OS peaks and timings from separate clean builds.
+
 ## Export hulls for comparison
 
 Add `--hull-obj-dir NEW_DIR` to a `--cold-only` run. Export runs after timing. Each hull has one `o hull_N` object with full-precision XYZ in input space. Valid geometry that fails the fit gate still exports with the failing grade and exit code. Existing directories are never overwritten.

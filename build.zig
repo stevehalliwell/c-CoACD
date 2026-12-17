@@ -34,6 +34,7 @@ pub fn build(b: *std.Build) void {
     const windows = target.result.os.tag == .windows;
     const cold_allocations = b.option(bool, "count-cold-new", "Count ordinary new requests in cold benchmark solves") orelse false;
     const phase_timing = b.option(bool, "profile-phases", "Print coarse static solver phase timings for diagnostics") orelse false;
+    const phase_payload = phase_timing and cold_allocations;
     const gate_capture = b.option(bool, "profile-score-gates", "Enable serial gate capture via COACD_SCORE_GATE_CAPTURE") orelse false;
     const cdt_capture = b.option(bool, "capture-cdt-caps", "Enable serial CDT cap capture via COACD_CDT_CAP_CAPTURE") orelse false;
     const cdt_oracle_include = b.option([]const u8, "cdt-oracle-include", "External pinned CDT include directory for differential tests only");
@@ -43,6 +44,7 @@ pub fn build(b: *std.Build) void {
         .root_module = libraryModule(b, target, optimize, "COACD_STATIC"),
     });
     if (phase_timing) static.root_module.addCMacro("COACD_PROFILE_PHASES", "1");
+    if (phase_payload) static.root_module.addCMacro("COACD_PROFILE_PHASE_PAYLOAD", "1");
     if (gate_capture) {
         static.root_module.addIncludePath(b.path("."));
         static.root_module.addCMacro("COACD_PROFILE_SCORE_GATES", "1");
@@ -164,6 +166,7 @@ pub fn build(b: *std.Build) void {
     }
 
     const mesh_bench = addMeshBench(b, target, optimize, static, cold_allocations);
+    if (phase_payload) mesh_bench.root_module.addCMacro("COACD_PROFILE_PHASE_PAYLOAD", "1");
     const run_bench = b.addRunArtifact(mesh_bench);
     run_bench.addPassthruArgs();
     b.step("bench", "Measure decomposition, exact reuse, and hull fit").dependOn(&run_bench.step);

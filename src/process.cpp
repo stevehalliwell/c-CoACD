@@ -9,7 +9,12 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <utility>
 #include <vector>
+
+#ifdef COACD_PROFILE_PHASE_PAYLOAD
+#include "../bench/probes/allocation_scope.h"
+#endif
 
 #if defined(WITH_STD_THREADS)
 #include <thread>
@@ -20,10 +25,16 @@ namespace coacd
 {
     thread_local std::mt19937 random_engine;
 
-    void Compute(Model &&mesh, Params &params, CutCache *cuts, vector<Model> &parts)
+    struct FinalizationScratch
     {
-        parts.clear();
-        vector<Model> InputParts, next_parts, pmeshs;
+        HullScratch hull;
+        ScoreScratch scoring;
+    };
+
+    static FinalizationScratch Partition(Model &&mesh, Params &params, CutCache *cuts,
+                                         vector<Model> &parts, vector<Model> &part_meshes)
+    {
+        vector<Model> InputParts, next_parts;
         InputParts.push_back(std::move(mesh));
         vector<int> input_ids, next_ids;
         if (cuts)
@@ -33,18 +44,6 @@ namespace coacd
             cuts->searched = cuts->reused = 0;
             cuts->output = {};
         }
-        const auto partition_start = std::chrono::steady_clock::now();
-
-#if defined(_OPENMP)
-        double start, end;
-        start = omp_get_wtime();
-#elif defined(WITH_STD_THREADS)
-        auto start_time = std::chrono::steady_clock::now();
-#else
-        clock_t start, end;
-        start = clock();
-#endif
-
         logger::info("# Points: {}", InputParts.front().points.size());
         logger::info("# Triangles: {}", InputParts.front().triangles.size());
         logger::info(" - Decomposition (MCTS)");
@@ -224,7 +223,7 @@ namespace coacd
                 if (!slot.row.split)
                 {
                     parts.push_back(std::move(slot.pos));
-                    if (params.merge) pmeshs.push_back(std::move(InputParts[p]));
+                    if (params.merge) part_meshes.push_back(std::move(InputParts[p]));
                     continue;
                 }
                 if (!slot.pos.triangles.empty())
@@ -244,13 +243,51 @@ namespace coacd
             input_ids.swap(next_ids);
             iter++;
         }
-        const auto finalize_start = std::chrono::steady_clock::now();
-        auto &ordered_hull = MctsOrderedHullScratch(partition_workspace.mcts);
-        if (params.merge)
-            MergeConvexHulls(pmeshs, parts, params, partition_workspace.scoring, ordered_hull,
-                              0.01, cuts ? &cuts->output : nullptr);
+#ifdef COACD_PROFILE_PHASE_PAYLOAD
+        allocation_probe::phase_payload("partition_exit");
+#endif
+        // The remaining partition scratch and frontier rows have no readers.
+        return {std::move(MctsOrderedHullScratch(partition_workspace.mcts)),
+                std::move(partition_workspace.scoring)};
+    }
+
+    void Compute(Model &&mesh, Params &params, CutCache *cuts, vector<Model> &parts)
+    {
+#ifdef COACD_PROFILE_PHASE_PAYLOAD
+        allocation_probe::phase_payload("partition_entry");
+#endif
+        parts.clear();
+        const auto partition_start = std::chrono::steady_clock::now();
+#if defined(_OPENMP)
+        const double start = omp_get_wtime();
+#elif defined(WITH_STD_THREADS)
+        const auto start_time = std::chrono::steady_clock::now();
+#else
+        const clock_t start = clock();
+#endif
+        std::chrono::steady_clock::time_point finalize_start;
+        HullScratch ordered_hull;
+        {
+            vector<Model> part_meshes;
+            auto scratch = Partition(std::move(mesh), params, cuts, parts, part_meshes);
+            finalize_start = std::chrono::steady_clock::now();
+#ifdef COACD_PROFILE_PHASE_PAYLOAD
+            allocation_probe::phase_payload("merge_entry");
+#endif
+            if (params.merge)
+                MergeConvexHulls(part_meshes, parts, params, scratch.scoring, scratch.hull,
+                                  0.01, cuts ? &cuts->output : nullptr);
+#ifdef COACD_PROFILE_PHASE_PAYLOAD
+            allocation_probe::phase_payload("merge_exit");
+#endif
+            // Postprocessing reuses only the hull backing, not source parts or scores.
+            ordered_hull = std::move(scratch.hull);
+        }
 #ifdef COACD_PROFILE_PHASES
         const auto after_merge = std::chrono::steady_clock::now();
+#endif
+#ifdef COACD_PROFILE_PHASE_PAYLOAD
+        allocation_probe::phase_payload("post_entry");
 #endif
 
         if (params.decimate)
@@ -273,6 +310,9 @@ namespace coacd
 
         if (params.extrude)
             ExtrudeConvexHulls(parts, params, ordered_hull);
+#ifdef COACD_PROFILE_PHASE_PAYLOAD
+        allocation_probe::phase_payload("post_exit");
+#endif
 #ifdef COACD_PROFILE_PHASES
         const auto phase_end = std::chrono::steady_clock::now();
         using Milliseconds = std::chrono::duration<double, std::milli>;
@@ -290,14 +330,14 @@ namespace coacd
         }
 
 #if defined(_OPENMP)
-        end = omp_get_wtime();
-        logger::info("Compute Time: {}s", double(end - start));
+        const double end = omp_get_wtime();
+        logger::info("Compute Time: {}s", end - start);
 #elif defined(WITH_STD_THREADS)
         auto end_time = std::chrono::steady_clock::now();
         std::chrono::duration<double> diff = end_time - start_time;
         logger::info("Compute Time: {}s", diff.count());
 #else
-        end = clock();
+        const clock_t end = clock();
         logger::info("Compute Time: {}s", double(end - start) / CLOCKS_PER_SEC);
 #endif
         logger::info("# Convex Hulls: {}", (int)parts.size());
