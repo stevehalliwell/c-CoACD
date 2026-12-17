@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <compare>
 #include <cstddef>
 #include <new>
 #include <type_traits>
@@ -15,9 +14,6 @@ namespace coacd::decimate_detail
     {
         double cost;
         int first, second;
-
-        // Keep the old pair order: length, larger endpoint, smaller endpoint.
-        auto operator<=>(const EdgeCost &) const = default;
     };
 
     inline size_t scratch_bytes(size_t point_ids, size_t edges)
