@@ -1,6 +1,10 @@
 #include "bvh.h"
+#include "scratch_arena.h"
 #include "triangle_intersection.h"
+#include <memory>
+#include <new>
 #include <stdexcept>
+#include <type_traits>
 
 namespace coacd
 {
@@ -15,28 +19,55 @@ namespace coacd
         BuildBVH();
     }
 
+    BVH::BVH(std::span<const vec3d> vertices, std::span<const vec3i> faces, scratch_arena &scratch)
+        : points(vertices), triangles(faces.begin(), faces.end())
+    {
+        BuildBVH(&scratch);
+    }
+
     void BVH::BuildBVH()
+    {
+        BuildBVH(nullptr);
+    }
+
+    void BVH::BuildBVH(scratch_arena *scratch)
     {
         const int N = triangles.size();
         bvhNode.resize(N * 2 - 1);
         rootNodeIdx = 0;
         nodesUsed = 1;
 
-        // compute triangle centroids
-        centroids.resize(N);
-        for (int i = 0; i < N; i++)
+        const size_t mark = scratch ? scratch->used : 0;
         {
-            const vec3i tri = triangles[i];
-            for (int j = 0; j < 3; j++)
-                centroids[i][j] = (points[tri[0]][j] + points[tri[1]][j] + points[tri[2]][j]) / 3.0f;
+            static_assert(std::is_trivial_v<vec3d>);
+            std::unique_ptr<vec3d[]> owned;
+            std::span<vec3d> centroids;
+            if (scratch)
+            {
+                void *rows = scratch_take(scratch, N, sizeof(vec3d), alignof(vec3d));
+                if (!rows) throw std::bad_alloc{};
+                centroids = {::new (rows) vec3d[N], size_t(N)};
+            }
+            else
+            {
+                owned = std::make_unique_for_overwrite<vec3d[]>(N);
+                centroids = {owned.get(), size_t(N)};
+            }
+
+            // No allocations after taking the centroid rows. Queries do not need them.
+            for (int i = 0; i < N; i++)
+            {
+                const vec3i tri = triangles[i];
+                for (int j = 0; j < 3; j++)
+                    centroids[i][j] = (points[tri[0]][j] + points[tri[1]][j] + points[tri[2]][j]) / 3.0f;
+            }
+            BVHNode &root = bvhNode[rootNodeIdx];
+            root.left = root.right = 0;
+            root.firstTri = 0, root.numTri = N;
+            UpdateNodeBounds(rootNodeIdx);
+            Subdivide(rootNodeIdx, centroids);
         }
-        // assign all triangles to root node
-        BVHNode &root = bvhNode[rootNodeIdx];
-        root.left = root.right = 0;
-        root.firstTri = 0, root.numTri = N;
-        UpdateNodeBounds(rootNodeIdx);
-        // subdivide recursively
-        Subdivide(rootNodeIdx);
+        if (scratch) scratch_rewind(scratch, mark);
     }
 
     void BVH::UpdateNodeBounds(int nodeIdx)
@@ -58,7 +89,7 @@ namespace coacd
         }
     }
 
-    void BVH::Subdivide(int nodeIdx)
+    void BVH::Subdivide(int nodeIdx, std::span<vec3d> centroids)
     {
         // terminate recursion
         BVHNode &node = bvhNode[nodeIdx];
@@ -137,8 +168,8 @@ namespace coacd
             UpdateNodeBounds(leftChildIdx);
             UpdateNodeBounds(rightChildIdx);
             // recurse
-            Subdivide(leftChildIdx);
-            Subdivide(rightChildIdx);
+            Subdivide(leftChildIdx, centroids);
+            Subdivide(rightChildIdx, centroids);
             break;
         }
     }
