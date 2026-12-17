@@ -21,6 +21,7 @@ struct Bounds {
 struct TriangleRow {
     Bounds bounds;
     size_t id;
+    Point midpoint;
 };
 struct Node {
     Bounds bounds;
@@ -145,7 +146,10 @@ void build_tree(deps_mesh_view mesh, TriangleRow *rows, Node *nodes, size_t node
         Bounds bounds{t[0], t[0]};
         grow(bounds, {t[1], t[1]});
         grow(bounds, {t[2], t[2]});
-        rows[i] = {bounds, i};
+        Point midpoint;
+        for (size_t axis = 0; axis < midpoint.size(); ++axis)
+            midpoint[axis] = 0.5 * bounds.lo[axis] + 0.5 * bounds.hi[axis];
+        rows[i] = {bounds, i, midpoint};
     }
     nodes[0] = {{}, 0, count};
     for (size_t i = 0; i < node_count; ++i) {
@@ -163,8 +167,8 @@ void build_tree(deps_mesh_view mesh, TriangleRow *rows, Node *nodes, size_t node
         const size_t mid = node.begin + (node.end - node.begin) / 2;
         std::nth_element(rows + node.begin, rows + mid, rows + node.end,
                          [axis](const TriangleRow &a, const TriangleRow &b) {
-            const double ca = 0.5 * a.bounds.lo[axis] + 0.5 * a.bounds.hi[axis];
-            const double cb = 0.5 * b.bounds.lo[axis] + 0.5 * b.bounds.hi[axis];
+            const double ca = a.midpoint[axis];
+            const double cb = b.midpoint[axis];
             return ca < cb || (ca == cb && a.id < b.id);
         });
         nodes[left] = {{}, node.begin, mid};
