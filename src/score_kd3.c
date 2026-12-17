@@ -222,7 +222,7 @@ deps_status kd_build(deps_rows points, void *block, size_t capacity, KdFrame *fr
 }
 
 typedef struct KdQuery {
-    const double *point;
+    double point[3];
     double axis_dist[3];
     size_t *ids, count, limit;
     double *squared;
@@ -299,12 +299,13 @@ size_t kd_nearest(const KdTree *tree, const double *p, size_t k, size_t *ids, do
     if (!k) return 0;
     squared[k - 1] = DBL_MAX;
     if (!tree->points.count) return 0;
-    KdQuery query = {p, {0}, ids, 0, k, squared};
+    KdQuery query = {{p[0], p[1], p[2]}, {0}, ids, 0, k, squared};
     double bound = 0;
     for (unsigned i = 0; i < 3; ++i) {
+        const double coord = query.point[i];
         double delta;
-        if (p[i] < tree->bounds.low[i]) delta = p[i] - tree->bounds.low[i];
-        else if (p[i] > tree->bounds.high[i]) delta = p[i] - tree->bounds.high[i];
+        if (coord < tree->bounds.low[i]) delta = coord - tree->bounds.low[i];
+        else if (coord > tree->bounds.high[i]) delta = coord - tree->bounds.high[i];
         else continue;
         query.axis_dist[i] = delta * delta;
         bound += query.axis_dist[i];

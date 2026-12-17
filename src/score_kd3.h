@@ -40,7 +40,8 @@ typedef union KdFrame { KdBuildFrame build; KdSearchFrame search; } KdFrame;
 bool kd_bytes(size_t n, size_t *bytes);
 /* Borrow input and aligned backing. On failure, do not publish out. */
 deps_status kd_build(deps_rows points, void *block, size_t capacity, KdFrame *frames, size_t frame_capacity, KdTree *out);
-/* Use the frame span that was sufficient to build the tree. */
+/* Use the frame span that was sufficient to build the tree.
+ * For nonzero k and a nonempty tree, p points to three doubles disjoint from results and frames. */
 size_t kd_nearest(const KdTree *tree, const double *p, size_t k, size_t *ids, double *squared, KdFrame *frames);
 
 double linear_gate(deps_rows a, deps_rows b);
