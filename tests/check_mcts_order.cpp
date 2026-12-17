@@ -70,7 +70,9 @@ int main(int argc, char **argv)
     auto mesh = prism();
     const auto original = mesh;
     uint64_t digest = UINT64_C(14695981039346656037);
+    // Exhaust both tree reserve hints, then reuse the workspace for smaller searches.
     for (const Case c : {Case{0, 3, 80, coacd::CutX | coacd::CutY | coacd::CutZ},
+                         Case{123, 12, 600, coacd::CutX | coacd::CutY},
                          Case{77, 1, 15, coacd::CutY}, Case{1, 2, 10, 0},
                          Case{123, 4, 260, coacd::CutX | coacd::CutY}, Case{0, 2, 3, coacd::CutZ}}) {
         coacd::ClipScratch fresh_clip;

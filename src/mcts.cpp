@@ -24,7 +24,7 @@ namespace coacd
     {
         // Tree evaluation is over. Reuse its mesh slots for this probe only.
         workspace.parts_used = 0;
-        auto &parts = workspace.refine_parts;
+        auto &parts = workspace.path_parts;
         parts.clear();
         size_t worst = 0, step = 0;
         double total = 0;
@@ -57,8 +57,8 @@ namespace coacd
                 // The last score above the prior total wins, not the maximum.
                 worst = 0;
                 for (size_t i = 1; i < parts.size(); ++i)
-                    if (parts[i].score > total) worst = i;
-                total += parts[worst].score;
+                    if (parts[i].cost > total) worst = i;
+                total += parts[worst].cost;
             }
         } while (++step < path.size());
         return total / path.size();
@@ -187,9 +187,12 @@ namespace coacd
         const auto child = AddNode(workspace, parent);
         const auto &source = workspace.nodes[parent].state;
         auto &target = workspace.nodes[child].state;
-        auto &selected = workspace.choices[source.first_choice + source.worst];
-        const auto selected_part = selected.part;
-        Plane plane = workspace.moves[workspace.parts[selected_part].first_move + selected.next_move++];
+        const auto selected_part = workspace.choices[source.first_choice + source.worst].part;
+        // Only the worst choice advances. Successful children replace it;
+        // declined children are terminal. AddNode counted this attempt.
+        const auto move = workspace.nodes[parent].child_count - 1;
+        assert(move < workspace.parts[selected_part].move_count);
+        Plane plane = workspace.moves[workspace.parts[selected_part].first_move + move];
         const auto first = ReserveParts(workspace, 2);
         auto &pos = workspace.parts[first];
         auto &neg = workspace.parts[first + 1];
@@ -214,8 +217,8 @@ namespace coacd
         for (std::size_t i = 0; i < source.choice_count; ++i)
             if (i != source.worst)
                 next[count++] = workspace.choices[source.first_choice + i];
-        next[count++] = {first, 0, cost_pos};
-        next[count++] = {first + 1, 0, cost_neg};
+        next[count++] = {first, cost_pos};
+        next[count++] = {first + 1, cost_neg};
         target.plane = plane;
         target.cost = source.cost + WorstCost({next, count}, target.worst);
         target.depth = source.depth + 1;
@@ -297,7 +300,7 @@ namespace coacd
     {
         const std::size_t mark = workspace.parts_used;
         const std::size_t move_mark = workspace.moves.size();
-        auto &choices = workspace.rollout_choices;
+        auto &choices = workspace.path_parts;
         const auto *begin = workspace.choices.data() + from.first_choice;
         choices.assign(begin, begin + from.choice_count);
         int depth = from.depth;
@@ -322,8 +325,8 @@ namespace coacd
             choices.erase(choices.begin() + worst);
             InitMoves(workspace, pos, pos.mesh, params);
             InitMoves(workspace, neg, neg.mesh, params);
-            choices.push_back({first, 0, cost_pos});
-            choices.push_back({first + 1, 0, cost_neg});
+            choices.push_back({first, cost_pos});
+            choices.push_back({first + 1, cost_neg});
             cost += WorstCost(choices, worst);
             ++depth;
         }
@@ -365,7 +368,7 @@ namespace coacd
         const auto initial = ReserveParts(workspace, 1);
         InitMoves(workspace, workspace.parts[initial], mesh, params);
         ReserveChoices(workspace, workspace.nodes[root].state, 1);
-        workspace.choices[0] = {initial, 0, INF};
+        workspace.choices[0] = {initial, INF};
         mesh.ComputeCH(workspace.hull_pos, workspace.hull);
         const double cost = ComputeRv(mesh, workspace.hull_pos, params.rv_k) / params.mcts_max_depth;
         for (int i = 0; i < params.mcts_iteration; ++i)

@@ -17,7 +17,6 @@ namespace coacd
     struct PartChoice
     {
         std::size_t part = 0;
-        std::size_t next_move = 0;
         double cost = 0;
     };
 
@@ -42,20 +41,14 @@ namespace coacd
         double quality = INF;
     };
 
-    struct PathPart
-    {
-        std::size_t part;
-        double score;
-    };
-
     // One per worker. Node choice slices and child meshes use indices, not
     // addresses. The input mesh is borrowed for the search, never pooled.
     struct MctsWorkspace
     {
         vector<SearchNode> nodes;
         vector<SearchPart> parts;
-        vector<PartChoice> choices, rollout_choices;
-        vector<PathPart> refine_parts;
+        vector<PartChoice> choices;
+        vector<PartChoice> path_parts; // Rollouts and refinement probes do not overlap.
         std::size_t parts_used = 0;
         vector<Plane> moves, planes, path, best_path, backtrack;
         Model trial_pos, trial_neg, hull_pos, hull_neg;
