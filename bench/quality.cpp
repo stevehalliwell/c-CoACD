@@ -52,9 +52,9 @@ double box_distance2(Point p, const coacd::BVHNode &node) {
     return result;
 }
 
-// The existing BVH partitions triangle indices without changing the geometry.
-void nearest(const coacd::BVH &tree, int id, Point p, double &best) {
-    const auto &node = tree.bvhNode[id];
+// Traverse only borrowed rows; construction partitions indices without changing geometry.
+void nearest(const coacd::BVHView &tree, int id, Point p, double &best) {
+    const auto &node = tree.nodes[id];
     if (box_distance2(p, node) >= best) return;
     if (node.numTri > 0) {
         for (int i = node.firstTri; i < node.firstTri + node.numTri; ++i) {
@@ -65,7 +65,7 @@ void nearest(const coacd::BVH &tree, int id, Point p, double &best) {
         return;
     }
     int a = node.left, b = node.right;
-    if (box_distance2(p, tree.bvhNode[b]) < box_distance2(p, tree.bvhNode[a])) std::swap(a,b);
+    if (box_distance2(p, tree.nodes[b]) < box_distance2(p, tree.nodes[a])) std::swap(a,b);
     nearest(tree, a, p, best);
     nearest(tree, b, p, best);
 }
@@ -200,6 +200,7 @@ Fit measure_fit(const coacd::Mesh &mesh, const Parts &parts) {
     source.reserve(mesh.vertices.size());
     for (auto p : mesh.vertices) source.push_back(normalize(p));
     const coacd::BVH tree(source, mesh.indices);
+    const coacd::BVHView view = tree.view();
     auto normalized = parts;
     for (auto &h : normalized) for (auto &p : h.vertices) p = normalize(p);
     const auto solids = solid_union(normalized);
@@ -235,7 +236,7 @@ Fit measure_fit(const coacd::Mesh &mesh, const Parts &parts) {
             if (j != picked.hull && contains(solids[j],outer)) { buried = true; break; }
         if (buried) continue;
         best = inf;
-        nearest(tree,tree.rootNodeIdx,q,best);
+        nearest(view,0,q,best);
         excess.push_back(best);
     }
     if (excess.empty()) throw std::runtime_error("no exposed hull samples");
