@@ -231,17 +231,19 @@ typedef struct KdQuery {
 static inline void kd_insert(KdQuery *query, double distance, size_t id)
 {
     size_t i = query->count;
+    if (i == query->limit) {
+        // A full list drops the last row only for a strict improvement.
+        --i;
+        if (!(query->squared[i] > distance)) return;
+    } else {
+        ++query->count;
+    }
     for (; i && query->squared[i - 1] > distance; --i) {
-        if (i < query->limit) {
-            query->squared[i] = query->squared[i - 1];
-            query->ids[i] = query->ids[i - 1];
-        }
+        query->squared[i] = query->squared[i - 1];
+        query->ids[i] = query->ids[i - 1];
     }
-    if (i < query->limit) {
-        query->squared[i] = distance;
-        query->ids[i] = id;
-    }
-    if (query->count < query->limit) ++query->count;
+    query->squared[i] = distance;
+    query->ids[i] = id;
 }
 
 // The successful build already proved the same frame span is large enough.
