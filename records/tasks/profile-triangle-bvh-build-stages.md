@@ -4,7 +4,7 @@
 "created_at": "2026-12-17T22:56:01.871Z"
 "desc": "Attribute remaining merge BVH build cost after the last-hit hint. Separate triangle row preparation, bounds reduction, and median selection."
 "tags": []
-"status": "review"
+"status": "done"
 "priority": 0
 "depends_on": ["tasks/test-triangle-bvh-last-hit"]
 ---
