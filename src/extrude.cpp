@@ -1,11 +1,14 @@
 #include "process.h"
+#include "hull_workspace.h"
 
+#include <array>
 #include <cmath>
-#include <vector>
+#include <memory>
+#include <span>
 
 namespace coacd
 {
-    static bool ComputeOverlapFace(Model &convex1, Model &convex2, Plane &plane)
+    static bool ComputeOverlapFace(const Model &convex1, const Model &convex2, Plane &plane)
     {
         bool flag;
         for (int i = 0; i < (int)convex1.triangles.size(); i++)
@@ -53,27 +56,31 @@ namespace coacd
         return false;
     }
 
-    void ExtrudeCH(Model &ch, Plane overlap_plane, Params &params, HullScratch &hull, double margin)
+    static void OffsetPoints(std::span<vec3d> points, Plane overlap_plane, double margin)
     {
         vec3d normal = {overlap_plane.a, overlap_plane.b, overlap_plane.c};
 
         // decide the extrude direction by other points of the ch
         int side = 0;
-        for (int i = 0; i < (int)ch.points.size(); i++)
+        for (int i = 0; i < (int)points.size(); i++)
         {
-            vec3d p = ch.points[i];
+            vec3d p = points[i];
             side += overlap_plane.Side(p, 1e-4);
         }
         side = side > 0 ? 1 : -1;
 
-        for (int i = 0; i < (int)ch.points.size(); i++)
+        for (int i = 0; i < (int)points.size(); i++)
         {
-            if (overlap_plane.Side(ch.points[i], 1e-4) == 0)
-                ch.points[i] = {ch.points[i][0] - side * margin * normal[0],
-                                ch.points[i][1] - side * margin * normal[1],
-                                ch.points[i][2] - side * margin * normal[2]};
+            if (overlap_plane.Side(points[i], 1e-4) == 0)
+                points[i] = {points[i][0] - side * margin * normal[0],
+                             points[i][1] - side * margin * normal[1],
+                             points[i][2] - side * margin * normal[2]};
         }
+    }
 
+    void ExtrudeCH(Model &ch, Plane overlap_plane, Params &params, HullScratch &hull, double margin)
+    {
+        OffsetPoints(ch.points, overlap_plane, margin);
         Model tmp;
         ch.ComputeAPX(tmp, params.apx_mode, hull);
         ch = tmp;
@@ -82,24 +89,37 @@ namespace coacd
     void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, HullScratch &hull, double eps)
     {
         logger::info(" - Extrude Convex Hulls");
+        // Reuse small point storage; a large pair owns its spill only until both writes finish.
+        std::array<vec3d, 128> inline_points;
         for (int i = 0; i < (int)cvxs.size(); i++)
         {
             for (int j = 0; j < (int)cvxs.size(); j++)
             {
-                Model convex1 = cvxs[i], convex2 = cvxs[j];
                 Plane overlap_plane;
+                double dist = MeshDist(cvxs[i], cvxs[j]);
+                bool flag = ComputeOverlapFace(cvxs[i], cvxs[j], overlap_plane);
+                if (!(dist < eps && flag)) continue;
 
-                double dist = MeshDist(convex1, convex2);
-                bool flag = ComputeOverlapFace(convex1, convex2, overlap_plane);
+                const size_t first_count = cvxs[i].points.size();
+                const size_t second_count = cvxs[j].points.size();
+                if (second_count > std::numeric_limits<size_t>::max() - first_count) throw std::bad_alloc{};
+                const size_t count = first_count + second_count;
+                std::unique_ptr<vec3d[]> spill;
+                if (count > inline_points.size()) spill = std::make_unique_for_overwrite<vec3d[]>(count);
+                std::span<vec3d> rows(spill ? spill.get() : inline_points.data(), count);
+                auto first = rows.first(first_count);
+                auto second = rows.subspan(first_count);
+                // Snapshot both inputs before the first publication, even when i == j.
+                std::copy(cvxs[i].points.begin(), cvxs[i].points.end(), first.begin());
+                std::copy(cvxs[j].points.begin(), cvxs[j].points.end(), second.begin());
 
-                // only extrude the convex hulls along the normal of overlap plane
-                if (dist < eps && flag)
-                {
-                    ExtrudeCH(convex1, overlap_plane, params, hull, params.extrude_margin);
-                    cvxs[i] = convex1;
-                    ExtrudeCH(convex2, overlap_plane, params, hull, params.extrude_margin);
-                    cvxs[j] = convex2;
-                }
+                Model result;
+                OffsetPoints(first, overlap_plane, params.extrude_margin);
+                ComputeApxPoints(first, result, params.apx_mode, hull);
+                cvxs[i] = result;
+                OffsetPoints(second, overlap_plane, params.extrude_margin);
+                ComputeApxPoints(second, result, params.apx_mode, hull);
+                cvxs[j] = result;
             }
         }
     }
