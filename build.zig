@@ -16,6 +16,7 @@ const core_sources: []const []const u8 = &.{
     "src/mesh_validation.cpp",
     "src/mcts.cpp",
     "src/model_obj.cpp",
+    "src/preprocess.cpp",
     "src/process.cpp",
     "src/shape.cpp",
 };
@@ -153,7 +154,7 @@ pub fn build(b: *std.Build) void {
         "check_sobol_2d",       "check_quickhull_reuse",       "check_score_scratch", "check_legacy_mesh_release",
         "check_validation_bvh", "check_triangle_intersection", "check_clip_order",    "check_mcts_order",
         "check_finalize_order", "merge_order",                 "decimate_order",      "extrude_order",
-        "check_merge_score",
+        "check_merge_score",    "check_preprocess",
     }) |name| {
         const check = b.createModule(.{ .target = target, .optimize = optimize, .link_libcpp = true });
         check.addCMacro("COACD_STATIC", "1");

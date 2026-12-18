@@ -1,6 +1,7 @@
 #include "coacd_c.h"
 #include "../src/decompose.h"
 #include "../src/model_obj.h"
+#include "../src/preprocess.h"
 
 #include <cmath>
 #include <limits>
@@ -26,11 +27,9 @@ constexpr size_t core_index_limit = std::numeric_limits<int>::max();
 constexpr double float_limit = std::numeric_limits<float>::max();
 
 const char *validate_preprocess(int32_t preprocess, int32_t resolution) {
-    if (preprocess < COACD_C_PREPROCESS_AUTO || preprocess > COACD_C_PREPROCESS_OFF ||
-        resolution < 5 || resolution > 1000) return "Invalid preprocessing settings.";
-    if (preprocess == COACD_C_PREPROCESS_ON)
-        return "This CoACD build does not support mesh preprocessing.";
-    return nullptr;
+    if (preprocess < COACD_C_PREPROCESS_AUTO || preprocess > COACD_C_PREPROCESS_OFF)
+        return "Invalid preprocessing settings.";
+    return coacd::PreprocessSettingsError(preprocess_modes[preprocess], resolution);
 }
 
 bool valid_axes(uint32_t axes) {
@@ -190,6 +189,8 @@ const char *coacd_c_generate(const coacd_c_settings *settings, const float *xyz,
         std::vector<coacd::Model> parts;
         coacd::DecomposeModels(mesh, p, nullptr, nullptr, parts);
         return copy_hulls(parts, *result, size_t(s.max_hulls), size_t(s.max_vertices));
+    } catch (const coacd::MeshPreparationError &error) {
+        return error.what();
     } catch (const std::bad_alloc &) {
         return "CoACD exhausted memory.";
     } catch (...) {
@@ -218,6 +219,8 @@ const char *coacd_c_context_create(const coacd_c_config *config, const float *xy
         *out_context = new coacd_c_context{config->search,
             coacd::PrepareMesh(mesh, preprocess_modes[config->preprocess], config->prep_resolution), {}};
         return nullptr;
+    } catch (const coacd::MeshPreparationError &error) {
+        return error.what();
     } catch (const std::bad_alloc &) {
         return "CoACD exhausted memory.";
     } catch (...) {

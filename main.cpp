@@ -8,6 +8,7 @@
 
 #include "src/process.h"
 #include "src/logger.h"
+#include "src/preprocess.h"
 
 using namespace std;
 using namespace coacd;
@@ -108,7 +109,7 @@ int main(int argc, char *argv[])
       }
       if (strcmp(argv[i], "--dualmc-threshold") == 0)
       {
-        logger::critical("This build does not support DualMC mesh repair.");
+        logger::critical("This build does not accept a custom repair isovalue.");
         return 1;
       }
       if (strcmp(argv[i], "-rm") == 0 || strcmp(argv[i], "--real-metric") == 0)
@@ -158,9 +159,9 @@ int main(int argc, char *argv[])
     params.threshold = min(params.threshold, 1.0);
   }
 
-  if (params.preprocess_mode == "on")
+  if (const char *issue = PreprocessSettingsError(params.preprocess_mode, params.prep_resolution))
   {
-    logger::critical("This build does not support mesh preprocessing.");
+    std::cerr << issue << '\n';
     return 1;
   }
 
@@ -188,11 +189,10 @@ int main(int argc, char *argv[])
   }
   // m.SaveOBJ("normalized.obj");
 
-  bool is_manifold = IsManifold(m);
-  logger::info("Mesh Manifoldness: {}", is_manifold);
-  if (!is_manifold)
-  {
-    logger::critical("The mesh is not a 2-manifold. Repair it before running CoACD.");
+  try {
+    PrepareModel(m, params.preprocess_mode, params.prep_resolution);
+  } catch (const std::exception &error) {
+    std::cerr << "CoACD preparation failed: " << error.what() << '\n';
     return 1;
   }
 

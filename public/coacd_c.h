@@ -50,7 +50,9 @@ typedef struct coacd_c_result {
 COACD_API coacd_c_settings coacd_c_defaults(void);
 
 /* Synchronous decomposition of a welded, consistently wound triangle mesh.
-   Without preprocessing, supply a closed, non-self-intersecting manifold.
+   OFF or builds without OpenVDB require a closed, non-self-intersecting
+   manifold. With OpenVDB, AUTO repairs geometry that fails qualification;
+   ON forces remeshing. The repaired geometry must also pass qualification.
    Borrow xyz (3 floats per point) and indices (index_count scalar indices in
    triples) for this call. All input and output storage must be nonoverlapping.
    Supply hulls and xyz buffers via result. max_hulls hull slots and

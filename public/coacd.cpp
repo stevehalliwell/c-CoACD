@@ -1,5 +1,6 @@
 #include "../src/decompose.h"
 #include "../src/logger.h"
+#include "../src/preprocess.h"
 #include "../src/process.h"
 #include <algorithm>
 
@@ -12,20 +13,13 @@ void RecoverParts(vector<Model> &meshes, vector<double> bbox,
   }
 }
 
-static void ValidateManifold(Model &m) {
-  bool is_manifold = IsManifold(m);
-  if (!is_manifold)
-    throw std::runtime_error("The mesh is not a 2-manifold!");
-}
-
-PreparedMesh PrepareMesh(Mesh const &input, std::string, int prep_resolution) {
-  if (prep_resolution < 5 || prep_resolution > 1000) {
-    throw std::invalid_argument("Preprocess resolution outside 5..1000.");
-  }
+PreparedMesh PrepareMesh(Mesh const &input, std::string preprocess, int prep_resolution) {
+  if (const char *issue = PreprocessSettingsError(preprocess, prep_resolution))
+    throw MeshPreparationError(issue);
   Model m;
   m.Load(input.vertices, input.indices);
   auto bounds = m.Normalize();
-  ValidateManifold(m);
+  PrepareModel(m, preprocess, prep_resolution);
   PreparedMesh prepared;
   std::copy(bounds.begin(), bounds.end(), prepared.asset_bounds.begin());
   std::copy(m.bbox, m.bbox + 6, prepared.search_bounds.begin());
@@ -66,13 +60,8 @@ std::vector<Mesh> CoACD(Mesh const &input, double threshold,
     throw std::runtime_error("CoACD threshold > 1 (should be 0-1).");
   }
 
-  if (prep_resolution > 1000) {
-    throw std::runtime_error("CoACD prep resolution > 1000, this is probably a "
-                             "bug (should be 30-100).");
-  } else if (prep_resolution < 5) {
-    throw std::runtime_error("CoACD prep resolution < 5, this is probably a "
-                             "bug (should be 20-100).");
-  }
+  if (const char *issue = PreprocessSettingsError(preprocess_mode, prep_resolution))
+    throw MeshPreparationError(issue);
 
   Params params;
   params.input_model = "";
@@ -129,7 +118,7 @@ void DecomposeModels(const Mesh &input, Params &params, const PreparedMesh *prep
   array<array<double, 3>, 3> rot{
       {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}}};
 
-  if (!prepared) ValidateManifold(m);
+  if (!prepared) PrepareModel(m, params.preprocess_mode, params.prep_resolution);
 
   if (params.pca) {
     rot = m.PCA();

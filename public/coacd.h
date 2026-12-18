@@ -13,7 +13,8 @@ struct Mesh {
   std::vector<std::array<int, 3>> indices;
 };
 
-// Workbench-only cache boundary before PCA and threshold-dependent search.
+// Cache boundary before PCA and threshold-dependent search. With OpenVDB,
+// auto checks then repairs rejected geometry; on forces repair. Off never repairs.
 struct PreparedMesh {
   Mesh mesh;
   std::array<double, 6> asset_bounds;

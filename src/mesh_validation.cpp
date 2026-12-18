@@ -10,7 +10,7 @@
 
 namespace coacd
 {
-    bool IsManifold(Model &input)
+    MeshQualification QualifyMesh(Model &input)
     {
         logger::info(" - Manifold Check");
         clock_t start, end;
@@ -55,7 +55,7 @@ namespace coacd
                 logger::info("\tWrong triangle orientation");
                 end = clock();
                 logger::info("Manifold Check Time: {}s", double(end - start) / CLOCKS_PER_SEC);
-                return false;
+                return MeshQualification::topology;
             }
             for (size_t i = 0; i < edges.size();)
             {
@@ -67,7 +67,7 @@ namespace coacd
                     logger::info("\tUnclosed mesh");
                     end = clock();
                     logger::info("Manifold Check Time: {}s", double(end - start) / CLOCKS_PER_SEC);
-                    return false;
+                    return MeshQualification::topology;
                 }
                 ++i;
             }
@@ -87,7 +87,7 @@ namespace coacd
                 logger::info("\tTriangle self-intersection");
                 end = clock();
                 logger::info("Manifold Check Time: {}s", double(end - start) / CLOCKS_PER_SEC);
-                return false;
+                return MeshQualification::self_intersection;
             }
         }
         logger::info("[2/3] Self-intersection check finish");
@@ -105,6 +105,6 @@ namespace coacd
         logger::info("[3/3] Triangle orientation check finish. Reversed: {}", mesh_vol < 0);
         logger::info("Manifold Check Time: {}s", double(end - start) / CLOCKS_PER_SEC);
 
-        return true;
+        return MeshQualification::pass;
     }
 }

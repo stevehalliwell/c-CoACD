@@ -19,7 +19,24 @@ zig build test --release=fast
 
 On Windows x64, link `zig-out/lib/_coacd.lib` and place `zig-out/bin/lib_coacd.dll` beside the executable. `zig-out/lib/coacd.lib` is the static archive. Headers install to `zig-out/include/CoACD`.
 
-The build runs single-threaded and requires manifold meshes. Repair non-manifold input before passing it to CoACD. The Zig Windows DLL works with MSVC C callers through `coacd_c.h`. It is not a drop-in replacement for Workbench’s MSVC C++ DLL.
+The Zig build runs single-threaded and requires closed, non-self-intersecting manifold meshes. The Zig Windows DLL works with MSVC C callers through `coacd_c.h`. It is not a drop-in replacement for Workbench’s MSVC C++ DLL.
+
+### Native build with optional repair
+
+Supply an OpenVDB package built for the same compiler, C++ runtime, architecture, and configuration. Point CMake at its toolchain or prefix; if it provides `FindOpenVDB.cmake` rather than a package config, add the module directory to `CMAKE_MODULE_PATH`. The package or parent CMake project must provide `OpenVDB::openvdb`. CoACD does not fetch or bundle it.
+
+```sh
+cmake -S . -B build/native -DCOACD_WITH_OPENVDB=ON
+cmake --build build/native --config Release
+ctest --test-dir build/native -C Release --output-on-failure
+cmake --install build/native --config Release --prefix build/native-install
+```
+
+Use `-DCMAKE_BUILD_TYPE=Release` at configure time for a single-config generator. On Windows, build the worker and CoACD with matching MSVC toolsets and CRT. Distribute any required OpenVDB runtime dependencies and their notices with the repair build. Native Windows qualification used OpenVDB 8.2.0 with oneTBB 2022.0.0, Boost 1.81.0, and zlib 1.2.11 from the existing Workbench dependency build. The decomposition solver remains serial; OpenVDB can use threads during repair.
+
+- `auto` checks topology and self-intersections first. On geometric refusal, a repair-enabled build logs the reason, attempts OpenVDB remeshing once, and rechecks the derivative before solving. An already valid mesh skips repair.
+- `on` forces remeshing in a repair-enabled build. Other builds refuse it. `off` is strict validation without repair.
+- Repair can change surfaces, topology and mesh size. It does not modify caller input. Run repair off latency-sensitive threads; failure does not publish partial hulls. A successful remesh is not a fit or clearance guarantee.
 
 ## Performance benchmark
 
@@ -47,7 +64,7 @@ Input is a welded, consistently wound triangle mesh: `xyz` holds three floats pe
 
 ### Reuse preparation and scored cuts from C
 
-Create one context per mesh and search profile. Preprocessing and search knobs (PCA, seed, volume weight, sampling, approximation, MCTS, cut axes) are init settings. Threshold, units, merge, decimation, extrusion, and output targets are run parameters. Mesh paths and output formats stay in the CLI. The Zig build does not support forced mesh repair.
+Create one context per mesh and search profile. Preprocessing and search knobs (PCA, seed, volume weight, sampling, approximation, MCTS, cut axes) are init settings. Threshold, units, merge, decimation, extrusion, and output targets are run parameters. Mesh paths and output formats stay in the CLI. A repair-enabled context stores the qualified derivative and does not repeat repair on later runs.
 
 ```c
 coacd_c_config config = coacd_c_config_defaults();
@@ -74,13 +91,13 @@ Serialize calls. Destroy handles with the library that created them. Input array
 
 ## Native CLI
 
-Use a closed, manifold triangle mesh in OBJ format. On Windows, the executable is `main.exe`.
+Use a triangle mesh in OBJ format. Without repair, it must be closed and non-self-intersecting. On Windows, the executable is `main.exe`.
 
 ```sh
 ./zig-out/bin/main -i input.obj -o output.obj
 ```
 
-The CLI writes both `output.obj` and `output.wrl`. Run `bash run_example.sh` to decompose the two manifold [Thingi10K](https://ten-thousand-models.appspot.com/) examples and write results to `outputs/`. The retained Bottle, Kettle, and KitchenPot examples are from [PartNet-M](https://sapien.ucsd.edu/browse) and need repair before use with this build.
+The CLI writes both `output.obj` and `output.wrl`. Run `bash run_example.sh` to decompose the two manifold [Thingi10K](https://ten-thousand-models.appspot.com/) examples and write results to `outputs/`. The retained Bottle, Kettle, and KitchenPot examples are from [PartNet-M](https://sapien.ucsd.edu/browse) and need repair.
 
 ### CLI parameters
 
@@ -88,7 +105,9 @@ The CLI writes both `output.obj` and `output.wrl`. Run `bash run_example.sh` to 
 - `-o` / `--output`: output path (`.obj` or `.wrl`).
 - `-t` / `--threshold`: normalized concavity threshold, default `0.05`. Higher values generally produce fewer hulls.
 - `-rm` / `--real-metric`: interpret the threshold in meters for a mesh scaled in meters.
-- `-pm` / `--preprocess-mode`: `auto` (default) and `off` both require a manifold input. `on` is not supported by this build.
+- `-pm` / `--preprocess-mode`: `auto` (default), `off`, or `on`. See [repair behavior](#native-build-with-optional-repair).
+- `-pr` / `--prep-resolution`: OpenVDB grid scale, 5 through 1000, default `50`. Higher values can increase cost and output mesh size.
+- `-ro` / `--remesh-output`: save qualified geometry as an OBJ in normalized solver coordinates.
 - `-nm` / `--no-merge`: disable merging hulls.
 - `-c` / `--max-convex-hull`: hull cap with merge enabled, default `-1` (no cap). Enforcing a cap can exceed the concavity threshold.
 - `-mi` / `--mcts-iteration`, `-md` / `--mcts-depth`, `-mn` / `--mcts-node`: search iterations, depth, and child nodes. Increase them to spend more time searching for cuts.

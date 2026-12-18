@@ -35,7 +35,9 @@ namespace coacd
   void ExtrudeConvexHulls(vector<Model> &cvxs, Params &params, HullScratch &hull, double eps = 1e-4);
       // Consumes mesh storage; fills parts in decomposition order.
       void Compute(Model &&mesh, Params &params, CutCache *cuts, vector<Model> &parts);
-  bool IsManifold(Model &input);
+  enum class MeshQualification { pass, topology, self_intersection };
+  MeshQualification QualifyMesh(Model &input);
+  inline bool IsManifold(Model &input) { return QualifyMesh(input) == MeshQualification::pass; }
 
   inline int32_t FindMinimumElement(const vector<double> &d, double *const m, const int32_t begin, const int32_t end)
   {
