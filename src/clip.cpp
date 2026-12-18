@@ -321,8 +321,13 @@ namespace coacd
 
         const int N = (int)mesh.points.size();
         ClipRows<unsigned char> sides;
-        clip_zero_rows(arena, sides, N);
+        clip_reserve(arena, sides, N);
+        sides.count = N;
         constexpr unsigned char positive = 1, negative = 2;
+        constexpr unsigned side_shift = 2;
+        // Upper bits store the fixed plane side; low bits track emitted membership.
+        for (int i = 0; i < N; ++i)
+            sides[i] = static_cast<unsigned char>((plane.Side(mesh.points[i]) + 1) << side_shift);
 
         ClipTable<int> edge_map;
         clip_vertex_table vertex_map{};
@@ -337,7 +342,9 @@ namespace coacd
             p0 = mesh.points[id0];
             p1 = mesh.points[id1];
             p2 = mesh.points[id2];
-            short s0 = plane.Side(p0), s1 = plane.Side(p1), s2 = plane.Side(p2);
+            short s0 = (sides[id0] >> side_shift) - 1;
+            short s1 = (sides[id1] >> side_shift) - 1;
+            short s2 = (sides[id2] >> side_shift) - 1;
             short sum = s0 + s1 + s2;
             if (s0 == 0 && s1 == 0 && s2 == 0)
             {

@@ -70,6 +70,8 @@ Simulate delaying Hausdorff until the existing volume score, a lower bound on `m
 
 Classify each vertex once per cut, then load its side at each incident triangle. Keep coplanar face handling and traversal order. Exact with the native benchmark and Spot holdout. Three cold samples per batch: lid `1,305 / 1,301 / 1,293 ms`, body `3,984 / 3,987 / 3,940 ms`, repaired Voron `3,293 / 3,251 / 3,236 ms` (baseline / candidate / replay). Candidate did not beat the unchanged brackets. Do not add the side array. Raw local reports: `build/bench/perf/clip-plane-sides/`.
 
+The later [packed side comparison](../records/tasks/compare-packed-clip-plane-sides.md) reused the existing scratch byte instead of adding an array. Different solver checkpoint and fixture settings; not a direct comparison with this result.
+
 ## 09 — Reuse the point-to-triangle plane normal
 
 Use the three normalized components already computed for the plane. `CalFaceNormal` recomputed the same cross product and normalization. Do not change projection, direction tests, or ties. Exact on the five tuning fixtures, Spot, and repaired Voron.

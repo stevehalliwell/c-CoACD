@@ -101,7 +101,11 @@ static bool check_split_constraint(coacd::ClipScratch &scratch)
     points.push_back({1, 1, 1});
     const std::vector<coacd::vec3i> faces{{0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}, {0, 2, 4}, {1, 3, 4}};
     coacd::Model mesh, pos, neg;
-    mesh.Load(points, faces);
+    auto input = points;
+    // Classified but unreferenced vertices must not appear in either child.
+    input.push_back({1, 1, -1});
+    input.push_back({1, 1, 2});
+    mesh.Load(std::move(input), faces);
     coacd::Plane plane(0, 0, 1, 0);
     points.insert(points.end(), border.begin(), border.end());
     return coacd::Clip(mesh, pos, neg, plane, scratch) && plane.pFlag &&
