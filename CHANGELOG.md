@@ -6,10 +6,11 @@
 
 - Reusable C99 mesh contexts for prepared geometry and scored cuts. Callers can vary run settings without preparing the mesh again.
 - Native benchmark checks for ordered hull output, collision probes, and cold and warm solves.
-- Restore opt-in OpenVDB repair in native CMake builds. Auto repairs only after topology or intersection refusal, then qualifies the derivative before solving.
+- Restore opt-in OpenVDB repair. Auto repairs only after topology or intersection refusal, then qualifies the derivative before solving.
 
 ### Changed
 
+- Build CoACD with Zig only. Replaced the temporary CMake build with an opt-in Windows x64 MSVC ABI profile for prebuilt OpenVDB. The default Zig build still needs no OpenVDB package.
 - Use explicit scratch for clipping, tree search, validation, and hull finalization. Release partition scratch before merge and release merge scratch before decimation and extrusion. Keep outputs and cut caches independently owned. The default build remains serial.
 - Score merge samples against target triangles through a scratch-backed BVH. Reuse the previous triangle proof and cache split keys without changing the BVH score. Final hulls can differ from the older sampled-face scorer.
 - Replace nanoflann with an allocation-free linear pair gate and a scratch-backed ordered 3D KD tree for partition scoring.

@@ -2,7 +2,7 @@
 #define COACD_CDT_CAP_ARENA_H
 
 #include <stddef.h>
-#include "deps.h"
+#include "../deps.h"
 
 /* C99 spelling of the existing max_align_t scratch requirement. */
 union cdt_cap_alignment_value { long double floating; long long integer; void *pointer; };

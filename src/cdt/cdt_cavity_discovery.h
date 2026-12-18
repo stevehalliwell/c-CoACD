@@ -7,7 +7,7 @@
 #include "cdt_constraint_fan.h"
 #include "cdt_edge_table.h"
 #include "cdt_segment.h"
-#include "deps.h"
+#include "../deps.h"
 
 struct cdt_cavity_id_alignment { char pad; unsigned id; };
 

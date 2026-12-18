@@ -7,7 +7,7 @@
 #include <float.h>
 #include <math.h>
 #include "cdt_bulk_order.h"
-#include "deps.h"
+#include "../deps.h"
 
 enum { CDT_SUPER_VERTICES = 3 };
 

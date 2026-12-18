@@ -7,7 +7,7 @@
 #include "cdt_edge_table.h"
 #include "cdt_predicates.h"
 #include "cdt_triangle_rows.h"
-#include "deps.h"
+#include "../deps.h"
 
 typedef struct cdt_cavity_task {
     unsigned first, last, triangle, parent;

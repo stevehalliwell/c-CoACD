@@ -19,20 +19,36 @@ zig build test --release=fast
 
 On Windows x64, link `zig-out/lib/_coacd.lib` and place `zig-out/bin/lib_coacd.dll` beside the executable. `zig-out/lib/coacd.lib` is the static archive. Headers install to `zig-out/include/CoACD`.
 
-The Zig build runs single-threaded and requires closed, non-self-intersecting manifold meshes. The Zig Windows DLL works with MSVC C callers through `coacd_c.h`. It is not a drop-in replacement for Workbench’s MSVC C++ DLL.
+The default build requires closed, non-self-intersecting manifold meshes. Its Windows GNU ABI DLL works with MSVC C callers through `coacd_c.h`, but is not a drop-in replacement for Workbench’s MSVC C++ DLL.
 
-### Native build with optional repair
+### Optional OpenVDB repair
 
-Supply an OpenVDB package built for the same compiler, C++ runtime, architecture, and configuration. Point CMake at its toolchain or prefix; if it provides `FindOpenVDB.cmake` rather than a package config, add the module directory to `CMAKE_MODULE_PATH`. The package or parent CMake project must provide `OpenVDB::openvdb`. CoACD does not fetch or bundle it.
+Repair builds support `x86_64-windows-msvc` with `ReleaseFast` only. Supply prebuilt static OpenVDB and its dependency libraries for x64 Release with the matching MSVC STL and dynamic CRT (`/MD`). Stage the matching source and generated headers under `include/` and the `.lib` files under `lib/` in one package prefix. CoACD does not build, fetch, or bundle the package.
 
-```sh
-cmake -S . -B build/native -DCOACD_WITH_OPENVDB=ON
-cmake --build build/native --config Release
-ctest --test-dir build/native -C Release --output-on-failure
-cmake --install build/native --config Release --prefix build/native-install
+Create `msvc-libc.txt` with absolute paths to your matching MSVC toolset and Windows SDK. Replace the placeholders; leave the unused keys empty. Do not quote values inside the file, even if paths have spaces.
+
+```ini
+include_dir=<Windows SDK>/Include/<version>/ucrt
+sys_include_dir=<MSVC toolset>/include
+crt_dir=<Windows SDK>/Lib/<version>/ucrt/x64
+msvc_lib_dir=<MSVC toolset>/lib/x64
+kernel32_lib_dir=<Windows SDK>/Lib/<version>/um/x64
+cc_dir=
+darwin_sdk_dir=
 ```
 
-Use `-DCMAKE_BUILD_TYPE=Release` at configure time for a single-config generator. On Windows, build the worker and CoACD with matching MSVC toolsets and CRT. Distribute any required OpenVDB runtime dependencies and their notices with the repair build. Native Windows qualification used OpenVDB 8.2.0 with oneTBB 2022.0.0, Boost 1.81.0, and zlib 1.2.11 from the existing Workbench dependency build. The decomposition solver remains serial; OpenVDB can use threads during repair.
+Example in a POSIX shell on Windows. Pass one `-Dopenvdb-library` per `.lib`, without the extension. The names shown are from the tested package: OpenVDB 8.2.0, oneTBB 2022.0.0, Boost 1.81.0, and zlib 1.2.11 with MSVC 14.38.
+
+```sh
+zig build test install -Dtarget=x86_64-windows-msvc -Doptimize=ReleaseFast \
+  -Dmsvc-libc="C:/path/to/msvc-libc.txt" -Dopenvdb-prefix="C:/path/to/package" \
+  -Dopenvdb-library=libopenvdb -Dopenvdb-library=tbb12 \
+  -Dopenvdb-library=libboost_iostreams-vc143-mt-x64-1_81 \
+  -Dopenvdb-library=libboost_random-vc143-mt-x64-1_81 -Dopenvdb-library=zlibstatic \
+  --prefix zig-out-repair
+```
+
+Build C++ consumers such as the Workbench worker with the same MSVC ABI, STL and CRT. Do not link the repair archive into a Windows GNU C++ binary. Static consumers also link the package's libraries. If the package uses dependency DLLs, make them available for tests and deploy them with the repair build. Review OpenVDB and transitive licenses and include required notices before redistribution. Only repair can use OpenVDB threads; the solver remains serial.
 
 - `auto` checks topology and self-intersections first. On geometric refusal, a repair-enabled build logs the reason, attempts OpenVDB remeshing once, and rechecks the derivative before solving. An already valid mesh skips repair.
 - `on` forces remeshing in a repair-enabled build. Other builds refuse it. `off` is strict validation without repair.
@@ -105,7 +121,7 @@ The CLI writes both `output.obj` and `output.wrl`. Run `bash run_example.sh` to 
 - `-o` / `--output`: output path (`.obj` or `.wrl`).
 - `-t` / `--threshold`: normalized concavity threshold, default `0.05`. Higher values generally produce fewer hulls.
 - `-rm` / `--real-metric`: interpret the threshold in meters for a mesh scaled in meters.
-- `-pm` / `--preprocess-mode`: `auto` (default), `off`, or `on`. See [repair behavior](#native-build-with-optional-repair).
+- `-pm` / `--preprocess-mode`: `auto` (default), `off`, or `on`. See [repair behavior](#optional-openvdb-repair).
 - `-pr` / `--prep-resolution`: OpenVDB grid scale, 5 through 1000, default `50`. Higher values can increase cost and output mesh size.
 - `-ro` / `--remesh-output`: save qualified geometry as an OBJ in normalized solver coordinates.
 - `-nm` / `--no-merge`: disable merging hulls.

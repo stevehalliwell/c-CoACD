@@ -142,8 +142,14 @@ int main(int argc, char **argv)
             }
         }
     }
-    // Frozen from 65bce2e on Windows and Linux before replacing the map.
-    const bool exact = succeeded == 216 && failed == 0 && digest == UINT64_C(0x24d55c3ab0b34bb8);
+    // libc++ digest frozen before replacing the map. Freeze the separate Windows
+    // MSVC ABI digest from the same solver with OpenVDB disabled.
+#ifdef _MSC_VER
+    constexpr uint64_t expected = UINT64_C(0xc2e1841ea8b92918);
+#else
+    constexpr uint64_t expected = UINT64_C(0x24d55c3ab0b34bb8);
+#endif
+    const bool exact = succeeded == 216 && failed == 0 && digest == expected;
     if (!exact || (argc == 2 && std::string_view(argv[1]) == "--digest"))
         std::printf("%u %u %016llx\n", succeeded, failed, static_cast<unsigned long long>(digest));
     return exact ? 0 : 1;

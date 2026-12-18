@@ -6,15 +6,26 @@
 // Count array ownership in the statically linked legacy export. Fail individual
 // packing allocations without changing the allocator used by the solver's vectors.
 static std::size_t attempts, live, fail_at;
+static void *tracked[64];
+
+static std::size_t find_allocation(const void *p)
+{
+    std::size_t i = 0;
+    while (i < live && tracked[i] != p) ++i;
+    return i;
+}
+
 void *operator new[](std::size_t n)
 {
-    if (++attempts == fail_at) throw std::bad_alloc();
-    if (void *p = std::malloc(n ? n : 1)) { ++live; return p; }
+    if (++attempts == fail_at || live == sizeof tracked / sizeof *tracked) throw std::bad_alloc();
+    if (void *p = std::malloc(n ? n : 1)) { tracked[live++] = p; return p; }
     throw std::bad_alloc();
 }
 void operator delete[](void *p) noexcept
 {
-    if (p) --live;
+    // MSVC may send a CRT allocation that bypassed the test's new[] here.
+    const auto i = find_allocation(p);
+    if (i < live) tracked[i] = tracked[--live];
     std::free(p);
 }
 void operator delete[](void *p, std::size_t) noexcept { ::operator delete[](p); }
@@ -35,6 +46,9 @@ int main()
     auto mesh = run();
     if (mesh.meshes_count != 1 || mesh.meshes_ptr[0].vertices_count != 4 ||
         mesh.meshes_ptr[0].triangles_count != 4) return 1;
+    if (find_allocation(mesh.meshes_ptr) == live ||
+        find_allocation(mesh.meshes_ptr[0].vertices_ptr) == live ||
+        find_allocation(mesh.meshes_ptr[0].triangles_ptr) == live) return 1;
     const auto last = attempts;
     CoACD_freeMeshArray(mesh);
     if (last < 3 || live != initial) {
