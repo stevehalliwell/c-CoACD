@@ -1,4 +1,6 @@
-# Dependency surfaces and cold call cadence
+# Historical dependency surfaces and cold call cadence
+
+This map predates the local kernels. See the [serial solver update](serial-solver-update.md#dependencies-and-kernels) for current production dependencies and ownership. The old counts are retained as benchmark evidence, not a current profile.
 
 Scope: CoACD `cedb6e0`, serial Zig build, CDT pinned at `ec03b309fd18102ab1da069f2edf3b37be5d1fb3`. Source line numbers refer to that snapshot. The map covers what code outside each dependency consumes, not everything compiled inside it. These are candidate seams, not API decisions or latency claims. The public C99 interface exposes none of these vendor types.
 

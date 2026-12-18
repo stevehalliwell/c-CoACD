@@ -4,19 +4,18 @@
 "created_at": "2026-12-15T21:21:29.596Z"
 "desc": "Convert dependency internals to plain state structs and static functions using caller-supplied workspaces."
 "tags": []
-"status": "needs-refinement"
+"status": "split"
 "priority": 0
 ---
 ## Outcome
 
-Attempt the same ownership refactor across all dependency implementations behind `src/deps.h`. Change the internals, not just the adapter signatures. Keep the original production backends.
+Original umbrella for the dependency workspace conversion. Implementation is complete in the linked slices. Local kernels preserve the applicable geometry contracts; the later triangle merge scorer change was a separate adoption. SI remains a [separate refinement](define-explicit-source-unit-scale.md).
 
-## Technical contract
+## Original technical contract
 
 - Replace C++ objects with plain state structs and static or namespace-scoped functions. Pass inputs and workspaces explicitly. Do not hide allocation, reset, or cleanup in constructors or destructors.
 - Give each dependency a caller-supplied allocator or memory block. Use it for internal scratch, with explicit arena reset and cleanup. Do not reset memory while a live result still uses it.
 - Write outputs needed by later phases into separate caller-owned storage. In-place operations mutate storage the caller owns; they do not take ownership.
-- Use SI for physical quantities. Mesh coordinates entering the solve and hull coordinates leaving it are in meters. Convert non-meter inputs once, before processing, using an explicit meters-per-input-unit factor. Do not infer units from mesh size or edit borrowed vertices in place.
 - Keep unit conversion separate from existing dimensionless solver normalization. Convert physical length parameters consistently. Preserve exact default output for meter inputs and keep existing algorithms and backend selection.
 
 ## Proposed memory contract
@@ -37,21 +36,13 @@ deps_status build(deps_rows input, workspace *scratch,
 - Start each dependency with a deterministic dataset, contract tests through `deps.h`, and an opt-in benchmark against unchanged internals. Use the `c-tool-starter` test and bench helpers. Freeze observed behavior before swapping implementations. If the private interface moves, port calls without changing expected results.
 - Convert one production dependency at a time. Preserve floating-point behavior, traversal and tie order, output order, fallback, and vendor notices. Keep an independent old implementation or frozen oracle available for verification.
 - Compare old vs. new on direct empty, degenerate, typical, and growth cases plus frozen solver cases. Exercise fixed storage, exact capacity, injected allocator failure, reuse after failure, alternating sizes, and two independent workspaces. Check results after scratch rewind and release. Trace allocations to confirm scratch uses only supplied memory. Report latency and peaks separately; do not infer a speedup.
-- Keep SI ingress separate from the first dependency conversion. CoACD already normalizes internally and recovers geometry after the solve. Apply source-unit conversion before normalization and leave the existing meter path unchanged. Settle the API/CLI scale contract before that slice.
 - Production inventory: QuickHull owns per-worker face, edge, queue, and point buffers; Bullet owns per-call aligned pools and arrays; nanoflann owns clouds and a PMR arena with system-heap overflow; CDT builds call-local triangulation and container state; Sobol already uses pure helpers and an immutable table. Assess opt-in adapters after production slices. Do not fork vendor internals for them without a separate scope decision.
 
-## Continuation after CDT adoption
+## Split records
 
-KD, ordered hull, QuickHull, and CDT now use local implementations in production. The earlier dependency inventory above is historical. Resume at the first unfinished implementation in this order; task records own scope and validation:
-
-1. [Remove unused geometry and logging backends](remove-unused-geometry-and-logging-backends.md).
-2. [Simplify mesh validation](simplify-mesh-validation.md).
-3. [Convert clipping](convert-clipping-to-explicit-scratch.md).
-4. [Port ordered hull](port-ordered-hull-to-c99.md).
-5. [Port KD scoring](port-kd-scoring-to-c99.md).
-6. [Convert MCTS](convert-mcts-to-explicit-scratch.md).
-
-Keep each checkpoint reviewable. Preserve the installed C and C++ APIs, serial default, exact ordered results and RNG. Keep SI separate.
+- Kernels: [C99 cap triangulation](adopt-c99-cdt-cap.md), [ordered hull](port-ordered-hull-to-c99.md), [trial QuickHull](adopt-arena-quickhull.md), and [KD scoring](port-kd-scoring-to-c99.md).
+- Solver: [dependency removal](remove-unused-geometry-and-logging-backends.md), [mesh validation](simplify-mesh-validation.md), [clipping](convert-clipping-to-explicit-scratch.md), [MCTS](convert-mcts-to-explicit-scratch.md), [remaining solver stages](arena-back-remaining-solver-stages.md), and [scratch lifetimes](release-solver-scratch-at-phase-boundaries.md).
+- Separate follow-ups: [triangle merge scorer](adopt-triangle-bvh-merge-score.md) shipped; [source-unit scale](define-explicit-source-unit-scale.md) remains unrefined. See the [combined solver comparison](../../bench/serial-solver-update.md) for measured results.
 
 ## Conversion results
 
@@ -62,6 +53,3 @@ Final conversion vs. `d80640f`: exact hulls, quality rows and probes in 12 Windo
 Ordinary `new` requests: 65,080→4,976 / 26,188→4,511 / 284,424→10,937. Cumulative requested payload: 237,439,784→63,302,572 / 477,374,564→198,976,468 / 2,845,719,096→606,787,280 B. These totals exclude arena suballocations and do not measure live memory.
 
 Static archive: Windows 617,798→549,968 B; Linux 590,610→529,744 B. Shared library: Windows 738,304→714,752 B; Linux 768,344→735,344 B. Evidence: `build/bench/local-cleanup/c-style/final-flat*`.
-
-## Open questions
-- For the SI slice, define how API and CLI callers declare source units or scale. Document which parameters are physical lengths and which are dimensionless.

@@ -9,17 +9,18 @@
 
 ### Changed
 
-- Reduced work and allocation traffic in clipping, hull search, scoring, and merge. Default build remains serial.
-- Replaced vendored nearest-neighbor code with an allocation-free linear pair gate and a scratch-backed ordered 3D KD tree for partition scoring.
-- Score merges by measuring samples against target triangles through a scratch-backed BVH. Merge costs and final hulls can differ from the previous sampled-face scorer.
-- Replace vendored Bullet with the fixed-scratch local hull port. Emit directly into final output buffers.
-- Use the fixed-arena C99 QuickHull port for trial hulls. Preserve float predicates and ordered output. Keep the vendor implementation as a test oracle only.
-- Use the local C99 cap triangulator in static and shared builds. Remove the CDT submodule and duplicate benchmark solver.
-- Remove Box3D, Qhull, and convhull_3d benchmark backends, and dormant OpenVDB and spdlog integrations. Default validation and logging behavior are unchanged.
-- Replaced the general Sobol sampler with the two-dimensional solver path.
+- Use explicit scratch for clipping, tree search, validation, and hull finalization. Release partition scratch before merge and release merge scratch before decimation and extrusion. Keep outputs and cut caches independently owned. The default build remains serial.
+- Score merge samples against target triangles through a scratch-backed BVH. Reuse the previous triangle proof and cache split keys without changing the BVH score. Final hulls can differ from the older sampled-face scorer.
+- Replace nanoflann with an allocation-free linear pair gate and a scratch-backed ordered 3D KD tree for partition scoring.
+- Replace vendored Bullet with the fixed-scratch C99 ordered hull. Emit directly into final output buffers.
+- Use fixed-arena C99 QuickHull for trial hulls. Preserve float predicates and ordered output. Keep the old C++ implementation for tests and benchmarks only.
+- Use the local C99 cap triangulator with per-worker scratch. Remove the CDT submodule and duplicate benchmark solver.
+- Remove Box3D, Qhull, and `convhull_3d` benchmark backends and dormant OpenVDB and spdlog integrations. Keep the local manifold check and logging.
+- Use the two-dimensional Sobol path for surface sampling. See the [serial solver update](bench/serial-solver-update.md) for dependencies and measured results.
 
 ### Fixed
 
 - Release owned KD-tree pool blocks and legacy mesh-array descriptors.
 - Build the native CLI against the current decomposition entry point.
 - Reject nonrepresentable cap seed triangles instead of entering the radius correction loop with an infinite center.
+- Bound packed merge-pair indexing and skip extrusion faces whose side cannot be determined.

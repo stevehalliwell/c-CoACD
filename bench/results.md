@@ -1,4 +1,6 @@
-# First benchmark results
+# First benchmark results (historical)
+
+See the [serial solver update](serial-solver-update.md#matched-cold-comparison) for the later cold comparison. The timings below are the original cache and hotspot evidence, not the current solver baseline.
 
 Windows 11 x64, Ryzen 5 7600, Zig 0.17.0. Native CPU target `znver4`. See [benchmark guide](README.md) for settings, fixture hashes, probes, and commands.
 

@@ -1,6 +1,6 @@
-# Serial core pass
+# Historical serial core pass
 
-Branch `perf/serial-core`, dedicated worktree `D:/Repos/CoACD-serial-core`, base `c246d6f`. Offline HTML report requested. Checkpoint each reviewed slice. Do not merge or publish.
+Original isolated branch `perf/serial-core`, base `c246d6f`. See the [offline report](../reports/serial-core.html) for this pass and the [serial solver update](serial-solver-update.md) for later changes.
 
 ## Contract
 

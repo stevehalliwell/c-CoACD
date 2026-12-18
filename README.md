@@ -23,7 +23,9 @@ The build runs single-threaded and requires manifold meshes. Repair non-manifold
 
 ## Performance benchmark
 
-Run `zig build bench --release=fast` for generated controls. See [benchmark guide](bench/README.md) for pinned CC0 meshes, cache timings, and exact and equivalent quality gates.
+Run `zig build bench --release=fast` for generated controls. The [serial solver comparison](bench/serial-solver-update.md) shows 23–49% lower cold solve wall time across six fixtures on one Windows host, versus the Dec 15 serial checkpoint. Merge scoring now measures samples against triangles and can produce different hulls from the older scorer.
+
+See the [benchmark guide](bench/README.md) for fixtures, cache timings, and quality gates.
 
 ## C99 interface
 

@@ -1,6 +1,6 @@
 # Native CoACD benchmark
 
-Run from repository root with Zig 0.17. `zig build bench --release=fast` runs cube, L-prism, and torus controls. No downloads or Workbench process required. See [first results](results.md) for cache reuse, hot spots, and build comparisons. Timings use the C++ interface. To verify cache reuse across the C ABI, run `zig build test --release=fast`.
+Run from repository root with Zig 0.17. `zig build bench --release=fast` runs cube, L-prism, and torus controls. No downloads or Workbench process required. See the [serial solver update](serial-solver-update.md) for current kernels and the matched cold comparison. The [first results](results.md) document historical cache reuse and hot spots. Timings use the C++ interface. To verify cache reuse across the C ABI, run `zig build test --release=fast`.
 
 ## Public fixtures
 
@@ -76,11 +76,11 @@ Fixed seed `0`. Threshold `0.12`; hull cap `8`; vertex cap `32` per hull; sampli
 
 [Native symbol audit](native-symbol-usage.md): call graph, type-use locations, unresolved references, removal decisions and replay command.
 
-[Dependency surfaces](dependency-surfaces.md): production call sites, cold call counts, buffer ownership, and candidate C boundaries.
+[Historical dependency surfaces](dependency-surfaces.md): old call sites, cold call counts, buffer ownership, and proposed boundaries. See the [shipped map](serial-solver-update.md#dependencies-and-kernels) for current code.
 
 ## Score backends
 
-Production uses an allocation-free linear 1-NN pair gate and a scratch-backed 3D KD tree for ordered 10-NN face scoring. Tied 1-NN IDs do not reach the solver. Tied 10-NN IDs can select different triangles; preserve their order and squared-distance bits.
+Production uses an allocation-free linear 1-NN pair gate, a scratch-backed 3D KD tree for ordered 10-NN partition scoring, and a direct triangle BVH for merge scoring. Tied 1-NN IDs do not reach the solver. Tied 10-NN IDs can select different triangles; preserve their order and squared-distance bits. `zig build test --release=fast` includes [triangle scorer checks](../tests/check_merge_score.cpp) for distance, scratch, and last-hit behavior.
 
 - `zig build test-deps-score`: frozen scores and ordered-neighbor digests, fixed scratch, injected failures, and reuse.
 - `zig build bench-deps-score --release=fast -- -tsv`: whole score calls. Includes 34×34 and 257×263 pair gates and 2,000 face samples per side. Reuse retains storage, not built trees.
@@ -100,9 +100,9 @@ python scripts/measure-score-gate-scale.py --exe zig-out/bin/score-gate-replay.e
 
 Pass one or more captures. On non-Windows, omit `.exe`. `--baseline-exe` optionally compares a saved replay executable. `summary.json` records per-mesh percentiles, larger-side counts, and timing for deterministic real and synthetic pairs. Zero-distance calls are separate because linear scan exits early. Replay validates exact scores outside timing; a two-way run alternates backend order. Gate timings alone do not measure cold solver latency.
 
-### Merge top-ten query replay
+### Historical merge top-ten query replay
 
-Apply `bench/probes/merge_kd_query_capture.patch` in a disposable source copy. Run one serial cold mesh per new absolute `COACD_MERGE_KD_QUERY_CAPTURE` path. Capture records hull sample XYZ and a rotating 1-in-31 sample of source mesh queries. Keep captures under ignored `build/`. Require the cold ordered hash, fit and probes to match. Do not time capture builds.
+Merge no longer uses KD top-ten queries. For the historical experiment, apply `bench/probes/merge_kd_query_capture.patch` in a disposable source copy of its original base. Run one serial cold mesh per new absolute `COACD_MERGE_KD_QUERY_CAPTURE` path. Capture records hull sample XYZ and a rotating 1-in-31 sample of source mesh queries. Keep captures under ignored `build/`. Require the cold ordered hash, fit and probes to match. Do not time capture builds.
 
 Compile baseline `src/score_kd3.c` and the candidate as separate C99 objects with identical optimization and CPU flags. Export the candidate query as `kd_candidate_nearest` with the `kd_nearest` signature. Rename other candidate KD exports or keep them private to avoid duplicate symbols. Link the replay from project root:
 
