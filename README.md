@@ -48,7 +48,9 @@ zig build test install -Dtarget=x86_64-windows-msvc -Doptimize=ReleaseFast \
   --prefix zig-out-repair
 ```
 
-Build C++ consumers such as the Workbench worker with the same MSVC ABI, STL and CRT. Do not link the repair archive into a Windows GNU C++ binary. Static consumers also link the package's libraries. If the package uses dependency DLLs, make them available for tests and deploy them with the repair build. Review OpenVDB and transitive licenses and include required notices before redistribution. Only repair can use OpenVDB threads; the solver remains serial.
+Workbench: build CoACD with Zig, link the worker against `zig-out-repair/lib/_coacd.lib`, and stage `zig-out-repair/bin/lib_coacd.dll` beside it. Use matching MSVC STL and CRT for C++ consumers. Do not add CoACD as a CMake subproject or link the MSVC archive into a Windows GNU C++ binary. Static consumers also link the package libraries.
+
+If the package uses dependency DLLs, make them available for tests and deploy them with the repair build. Review OpenVDB and transitive licenses and include required notices before redistribution. OpenVDB can use threads during repair; the solver remains serial.
 
 - `auto` checks topology and self-intersections first. On geometric refusal, a repair-enabled build logs the reason, attempts OpenVDB remeshing once, and rechecks the derivative before solving. An already valid mesh skips repair.
 - `on` forces remeshing in a repair-enabled build. Other builds refuse it. `off` is strict validation without repair.
@@ -56,7 +58,7 @@ Build C++ consumers such as the Workbench worker with the same MSVC ABI, STL and
 
 ## Performance benchmark
 
-Run `zig build bench --release=fast` for generated controls. The [serial solver comparison](bench/serial-solver-update.md) shows 23–49% lower cold solve wall time across six fixtures on one Windows host, versus the Dec 15 serial checkpoint. Merge scoring now measures samples against triangles and can produce different hulls from the older scorer.
+Run `zig build bench --release=fast` for generated controls. The [serial solver comparison](bench/serial-solver-update.md) shows 23–49% lower cold solve wall time across six fixtures on one Windows host, versus the Dec 15 serial checkpoint. Merge scoring now measures samples against triangles and can produce different hulls from the older scorer. Later [Clip timings](bench/serial-solver-update.md#follow-up-clip-comparison) use a separate baseline and settings.
 
 See the [benchmark guide](bench/README.md) for fixtures, cache timings, and quality gates.
 

@@ -1,6 +1,6 @@
 # Serial solver update
 
-Current checkpoint: `e0206da`. Local geometry kernels replace the old production dependencies. CoACD remains a C++20 host with a C99 API and serial defaults. The triangle merge scorer is the deliberate scoring change; the later BVH tuning preserves its output.
+Matched comparison endpoint: `e0206da`. The [follow-up Clip comparison](#follow-up-clip-comparison) uses a later baseline. Local geometry kernels replace the old production dependencies. CoACD remains a C++20 host with a C99 API and serial defaults. The triangle merge scorer is the deliberate scoring change; the later BVH tuning preserves its output.
 
 ## Dependencies and kernels
 
@@ -8,7 +8,7 @@ Current checkpoint: `e0206da`. Local geometry kernels replace the old production
 - **Ordered hulls:** [Fixed-scratch C99 hull](../src/deps_local_hull.c) replaces the Bullet production path. The adapter measures output and emits ordered vertices and triangles into final buffers. The host handles growth and keeps outputs independent of scratch.
 - **Trial hulls:** [Fixed-arena C99 QuickHull](../src/deps_quickhull_arena.c) preserves the float path and ordered emission. It falls back to the local ordered hull only on geometric decline, not a scratch shortage. The [old C++ QuickHull](../src/quickhull/QuickHull.cpp) is test and benchmark only.
 - **Distance:** [Local 3D KD kernel](../src/score_kd3.c) replaces nanoflann for partition face scoring. Borrow sample rows and preserve ordered top-ten neighbors and ties. The pair gate scans vertex distances without building a tree. MCTS trial scoring still uses the volume term.
-- **Other paths:** Keep the specialized [2D Sobol sampler](../src/deps_sobol.cpp). Production no longer compiles Box3D, Qhull, `convhull_3d`, OpenVDB, or spdlog paths. Box3D is used separately to validate exported hulls, not to solve them. Keep kernel provenance and license notices.
+- **Other paths:** Keep the specialized [2D Sobol sampler](../src/deps_sobol.cpp). Production no longer compiles Box3D, Qhull, `convhull_3d`, or spdlog paths. Box3D is used separately to validate exported hulls. The default build does not use OpenVDB; [optional repair](../README.md#optional-openvdb-repair) uses it before the solver. Keep kernel provenance and license notices.
 
 ## CoACD changes
 
@@ -37,10 +37,16 @@ Median cold solve wall time in seconds. Public fixtures only; the aggregate also
 - **Cumulative:** Wall time fell 23.44–48.64%; process CPU fell 22.31–47.71%. Final KD beat Dec 15 wall time by 16.79–23.61%. The merge scorer switch cut Menger wall time by another 30.62% versus final KD. Voron wall time did not improve at that switch.
 - **Exact BVH tuning:** Versus first BVH, tuned Menger used 11.02% less wall and 10.37% less process CPU. Teapot used 8.10% less wall and 7.19% less process CPU. Both blocks agreed on direction for both fixtures. Voron tuning did not show a clear gain.
 - **Quality:** 40/40 smoke solves and 96/96 cold solves passed hard hull and native checks, including applicable frozen probes. Dec 15 vs final KD and first BVH vs tuned BVH were each exact on all ten smoke fixtures. The only changed outputs appeared at the KD-to-BVH switch: Menger and one local holdout. Menger missed RMS improved by 4.08%; excess p95 grew by 5.51%. Native cooking does not establish identical contact behavior. Teapot probes cover only the frozen forward rays.
-- **Memory:** On Menger, median peak working set fell from 182.51 to 172.89 MiB and peak private commit from 238.26 to 226.53 MiB from Dec 15 to current. These are process peaks, not arena capacity. Cached midpoint keys add 1.50 MiB to the largest Menger BVH scratch request compared with first BVH.
+- **Memory:** On Menger, median peak working set fell from 182.51 to 172.89 MiB and peak private commit from 238.26 to 226.53 MiB from Dec 15 to tuned BVH. These are process peaks, not arena capacity. Cached midpoint keys add 1.50 MiB to the largest Menger BVH scratch request compared with first BVH.
 
 Do not generalize to warm calls, other hardware, seeds, input populations, or thread modes. Setup, build and query diagnostics, allocation traffic, and process peaks are distinct measures. Local raw evidence and the runbook are under `build/bench/recent-serial-comparison/`; private inputs and hashes are not in this report.
 
+## Follow-up Clip comparison
+
+Compared `342b75c` with `965c7ec` on Windows x64, Zig 0.17 ReleaseFast, MSVC ABI. Cold solver wall time fell 7.45–10.66% on three repaired meshes and 2.92–3.37% on two valid-mesh controls. All 20 paired runs improved. The existing scratch byte stores the input plane side and output membership; full-precision shadow matched all 17,612 Clip calls. Remesh time is not part of the solve clock. Do not combine these figures with the earlier benchmark or extrapolate to Workbench defaults. See [settings and checks](../records/tasks/compare-packed-clip-plane-sides.md).
+
 ## Not adopted
+
+The trial QuickHull [threshold cache](../records/tasks/compare-trial-hull-face-threshold.md) and [staged face planes](../records/tasks/compare-trial-hull-staged-planes.md) matched ordered output but did not show a repeatable cold solve win. Neither changed production code.
 
 Sample BVH did not improve solve timing. Point-only merge sampling was exact but had repeated timing regressions. Partitioning triangle IDs instead of full BVH rows was exact but increased build cycles in both run orders. Keep these as experiment records, not runtime options.

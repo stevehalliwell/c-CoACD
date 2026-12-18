@@ -10,7 +10,8 @@
 
 ### Changed
 
-- Build CoACD with Zig only. Replaced the temporary CMake build with an opt-in Windows x64 MSVC ABI profile for prebuilt OpenVDB. The default Zig build still needs no OpenVDB package.
+- Build CoACD with Zig only. The opt-in OpenVDB profile uses an existing Windows x64 MSVC ABI package. The default build still needs no OpenVDB package.
+- Classify each source vertex once per cut without allocating new scratch. Ordered Clip output is unchanged. See the [paired cold comparison](bench/serial-solver-update.md#follow-up-clip-comparison).
 - Use explicit scratch for clipping, tree search, validation, and hull finalization. Release partition scratch before merge and release merge scratch before decimation and extrusion. Keep outputs and cut caches independently owned. The default build remains serial.
 - Score merge samples against target triangles through a scratch-backed BVH. Reuse the previous triangle proof and cache split keys without changing the BVH score. Final hulls can differ from the older sampled-face scorer.
 - Replace nanoflann with an allocation-free linear pair gate and a scratch-backed ordered 3D KD tree for partition scoring.
